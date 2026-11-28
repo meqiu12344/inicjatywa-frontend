@@ -9,7 +9,7 @@ import {
   Clock, Eye, MousePointer, TrendingUp, Loader2
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { apiClient } from '@/lib/api/client';
+import { apiClient, getErrorMessage } from '@/lib/api/client';
 import toast from 'react-hot-toast';
 import { PromotionStatus } from '@/components/events/PromotionStatus';
 import type { EventStatus, PromotionStatus as PromotionStatusData } from '@/types';
@@ -106,7 +106,7 @@ export default function PromoteEventPage() {
       }
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.error || 'Błąd podczas tworzenia promocji');
+      toast.error(getErrorMessage(error, 'Nie udało się rozpocząć płatności za promocję.'));
     },
   });
 
@@ -122,7 +122,7 @@ export default function PromoteEventPage() {
       }
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.error || 'Błąd podczas ulepszania promocji');
+      toast.error(getErrorMessage(error, 'Nie udało się rozpocząć płatności za ulepszenie promocji.'));
     },
   });
 

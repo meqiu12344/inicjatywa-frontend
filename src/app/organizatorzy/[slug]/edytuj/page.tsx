@@ -117,7 +117,7 @@ export default function EditOrganizerPage() {
       queryClient.invalidateQueries({ queryKey: ['organizer-edit', slug] });
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.detail || 'Nie udało się zaktualizować logo');
+      toast.error(getErrorMessage(error, 'Nie udało się zaktualizować logo'));
     },
   });
 

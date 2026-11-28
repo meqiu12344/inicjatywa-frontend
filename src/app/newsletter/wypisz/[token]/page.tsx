@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { CheckCircle, XCircle, Loader2 } from 'lucide-react';
-import { post } from '@/lib/api/client';
+import { post, getErrorMessage } from '@/lib/api/client';
 
 export default function UnsubscribeNewsletterPage() {
   const params = useParams();
@@ -28,7 +28,7 @@ export default function UnsubscribeNewsletterPage() {
         }
       } catch (error: any) {
         setStatus('error');
-        setMessage(error.response?.data?.error || 'Wystapil blad podczas wypisywania z newslettera');
+        setMessage(getErrorMessage(error, 'Nie udało się wypisać z newslettera. Spróbuj otworzyć link ponownie.'));
       }
     };
 
@@ -56,13 +56,13 @@ export default function UnsubscribeNewsletterPage() {
             <div className="w-20 h-20 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-6">
               <XCircle className="h-10 w-10 text-red-600" />
             </div>
-            <h1 className="text-2xl font-bold text-gray-900 mb-4">Wypisanie nie powiodlo sie</h1>
+            <h1 className="text-2xl font-bold text-gray-900 mb-4">Wypisanie nie powiodło się</h1>
             <p className="text-gray-600 mb-6">{message}</p>
             <Link
               href="/newsletter"
               className="inline-block bg-indigo-600 text-white px-6 py-3 rounded-lg hover:bg-indigo-700 transition-colors"
             >
-              Wroc do newslettera
+              Wróć do newslettera
             </Link>
           </div>
         </div>
@@ -92,10 +92,10 @@ export default function UnsubscribeNewsletterPage() {
               href="/newsletter"
               className="block bg-indigo-600 text-white px-6 py-3 rounded-lg hover:bg-indigo-700 transition-colors"
             >
-              Zapisz sie ponownie
+              Zapisz się ponownie
             </Link>
             <Link href="/" className="block text-gray-600 hover:text-gray-900">
-              Wroc do strony glownej
+              Wróć do strony głównej
             </Link>
           </div>
         </div>

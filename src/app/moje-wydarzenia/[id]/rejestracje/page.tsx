@@ -182,7 +182,7 @@ export default function EventRegistrationsPage() {
       setMessageBody('');
     },
     onError: (error: any) => {
-      const message = error?.response?.data?.error || 'Nie udało się wysłać wiadomości';
+      const message = getErrorMessage(error, 'Nie udało się wysłać wiadomości');
       toast.error(message);
     },
   });

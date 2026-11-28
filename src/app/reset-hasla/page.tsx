@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { authApi } from '@/lib/api/auth';
+import { getErrorMessage } from '@/lib/api/client';
 
 interface FormData {
   email: string;
@@ -44,12 +45,7 @@ export default function ResetPasswordRequestPage() {
         toast.error(String(fieldErr));
         return;
       }
-      const msg =
-        data?.message ||
-        data?.detail ||
-        data?.error ||
-        error?.message ||
-        'Nie udało się wysłać linku. Spróbuj ponownie.';
+      const msg = getErrorMessage(error, 'Nie udało się wysłać linku. Spróbuj ponownie.');
       toast.error(String(msg));
       setError('root', { message: String(msg) });
     },

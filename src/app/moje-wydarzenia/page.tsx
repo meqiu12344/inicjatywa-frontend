@@ -100,7 +100,7 @@ export default function MyEventsPage() {
       setStatusMenuOpen(null);
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.error || 'Nie udało się zmienić statusu');
+      toast.error(getErrorMessage(error, 'Nie udało się zmienić statusu'));
       setStatusMenuOpen(null);
     },
   });

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
-import { apiClient } from '@/lib/api/client';
+import { apiClient, getErrorMessage } from '@/lib/api/client';
 import type { OrganizerTrustLevel } from '@/lib/api/admin';
 import OrganizerTrustPanel from '@/components/admin/OrganizerTrustPanel';
 import {
@@ -104,7 +104,7 @@ export default function AdminRequestDetailPage(props: { params: Promise<{ id: st
         setRequest(response.data);
         setAdminNotes(response.data.admin_notes || '');
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Nie udało się załadować danych';
+        const message = getErrorMessage(err, 'Nie udało się załadować danych');
         setError(message);
         console.error('Error fetching request:', err);
       } finally {
@@ -130,7 +130,7 @@ export default function AdminRequestDetailPage(props: { params: Promise<{ id: st
       setSuccess('Wniosek zatwierdzony! Użytkownik otrzyma potwierdzenie e-mailem.');
       setTimeout(() => router.back(), 2000);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Błąd podczas zatwierdzania';
+      const message = getErrorMessage(err, 'Nie udało się zatwierdzić wniosku');
       setError(message);
     } finally {
       setIsSubmitting(false);
@@ -153,7 +153,7 @@ export default function AdminRequestDetailPage(props: { params: Promise<{ id: st
       setSuccess('Wniosek odrzucony. Użytkownik otrzyma powiadomienie e-mailowe.');
       setTimeout(() => router.back(), 2000);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Błąd podczas odrzucania';
+      const message = getErrorMessage(err, 'Nie udało się odrzucić wniosku');
       setError(message);
     } finally {
       setIsSubmitting(false);

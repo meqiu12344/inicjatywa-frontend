@@ -15,7 +15,7 @@ import {
   Mail,
   MessageSquare,
 } from 'lucide-react';
-import { apiClient } from '@/lib/api/client';
+import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 
@@ -77,8 +77,7 @@ export default function ReportErrorPage() {
       setIsSuccess(true);
     },
     onError: (error: unknown) => {
-      const axiosError = error as { response?: { data?: { error?: string } } };
-      toast.error(axiosError.response?.data?.error || 'Nie udało się wysłać zgłoszenia');
+      toast.error(getErrorMessage(error, 'Nie udało się wysłać zgłoszenia'));
     },
   });
 

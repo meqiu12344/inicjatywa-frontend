@@ -25,7 +25,7 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
-import { apiClient } from '@/lib/api/client';
+import { apiClient, getErrorMessage } from '@/lib/api/client';
 
 interface UserTicket {
   id: number;
@@ -395,7 +395,7 @@ export default function MyTicketsPage() {
       });
       queryClient.invalidateQueries({ queryKey: ['my-tickets'] });
     } catch (error: any) {
-      const message = error?.response?.data?.message || 'Nie udało się zlecić zwrotu.';
+      const message = getErrorMessage(error, 'Nie udało się zlecić zwrotu.');
       setRefundMessage({ type: 'error', text: message });
     } finally {
       setIsRefunding(false);

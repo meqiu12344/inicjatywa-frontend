@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { RotateCcw } from 'lucide-react';
-import { apiClient } from '@/lib/api/client';
+import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 
@@ -77,7 +77,7 @@ export default function RefundRequestPage({ params }: Props) {
       });
       setMessage(response.data?.message || 'Zwrot został zlecony.');
     } catch (error: any) {
-      setMessage(error?.response?.data?.message || 'Nie udało się zlecić zwrotu.');
+      setMessage(getErrorMessage(error, 'Nie udało się zlecić zwrotu.'));
     } finally {
       setIsSubmitting(false);
     }

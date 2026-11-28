@@ -484,7 +484,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                     <span>
                       {event.event_type === 'platform'
                         ? 'Zakup biletow przez platforme jest chwilowo wylaczony.'
-                        : 'Rejestracja odbywa sie poprzez zakup biletu.'}
+                        : 'Rejestracja odbywa się przez zakup biletu.'}
                     </span>
                   </div>
                 )}

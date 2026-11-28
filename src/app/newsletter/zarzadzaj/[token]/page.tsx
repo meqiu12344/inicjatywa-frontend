@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { Check, Loader2, Mail, Save, XCircle } from 'lucide-react';
-import { get, put, post } from '@/lib/api/client';
+import { get, put, post, getErrorMessage } from '@/lib/api/client';
 import { useClassification } from '@/hooks/useEvents';
 import { ClassificationPicker } from '@/components/events/ClassificationPicker';
 import { choiceFromIds, emptyChoice } from '@/lib/classification';
@@ -45,7 +45,7 @@ export default function ManageNewsletterPage() {
         setStatus('ready');
       } catch (error: any) {
         setStatus('error');
-        setErrorMessage(error.response?.data?.error || 'Nie udalo sie pobrac preferencji subskrypcji');
+        setErrorMessage(getErrorMessage(error, 'Nie udało się pobrać ustawień subskrypcji. Spróbuj otworzyć link ponownie.'));
       }
     };
 
@@ -71,9 +71,9 @@ export default function ManageNewsletterPage() {
         audiences: choice.audiences,
         topics: choice.topics,
       });
-      toast.success('Preferencje zostaly zapisane');
+      toast.success('Zmiany zostały zapisane');
     } catch (error: any) {
-      toast.error(error.response?.data?.error || 'Nie udalo sie zapisac preferencji');
+      toast.error(getErrorMessage(error, 'Nie udało się zapisać zmian'));
     } finally {
       setIsSaving(false);
     }
@@ -86,7 +86,7 @@ export default function ManageNewsletterPage() {
       setIsActive(false);
       toast.success(response.message || 'Wypisano z newslettera');
     } catch (error: any) {
-      toast.error(error.response?.data?.error || 'Nie udalo sie wypisac z newslettera');
+      toast.error(getErrorMessage(error, 'Nie udało się wypisać z newslettera'));
     } finally {
       setIsUnsubscribing(false);
     }
@@ -111,13 +111,13 @@ export default function ManageNewsletterPage() {
             <div className="w-20 h-20 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-6">
               <XCircle className="h-10 w-10 text-red-600" />
             </div>
-            <h1 className="text-2xl font-bold text-gray-900 mb-4">Nie mozna otworzyc ustawien</h1>
+            <h1 className="text-2xl font-bold text-gray-900 mb-4">Nie można otworzyć ustawień</h1>
             <p className="text-gray-600 mb-6">{errorMessage}</p>
             <Link
               href="/newsletter"
               className="inline-block bg-indigo-600 text-white px-6 py-3 rounded-lg hover:bg-indigo-700 transition-colors"
             >
-              Wroc do newslettera
+              Wróć do newslettera
             </Link>
           </div>
         </div>

@@ -30,6 +30,7 @@ import { LOCATION_TYPE_ICONS } from '@/components/events/locationTypeIcons';
 import { TicketType, ClassificationChoice, ClassificationField, EventType, GraphicType, LocationType, RecurrenceRule } from '@/types';
 import { RecurrenceFields } from '@/components/events/RecurrenceFields';
 import { DEFAULT_IK_CARD_VARIANT, EventGraphicPicker, IkCardPreview } from '@/components/events/EventGraphicPicker';
+import { getErrorMessage } from '@/lib/api/client';
 
 // Dynamic import for CKEditor (uses window)
 const CKEditorComponent = dynamic(
@@ -801,7 +802,7 @@ export default function CreateEventPage() {
       window.location.href = response.checkout_url;
     },
     onError: (error: any) => {
-      const message = error?.response?.data?.error || error?.message || 'Nie udało się utworzyć wydarzenia';
+      const message = getErrorMessage(error, 'Nie udało się utworzyć wydarzenia');
       toast.error(message);
     },
   });
@@ -886,7 +887,7 @@ export default function CreateEventPage() {
       router.push('/moje-wydarzenia');
     },
     onError: (error: any) => {
-      const message = error?.response?.data?.error || error?.message || 'Nie udało się utworzyć wydarzenia';
+      const message = getErrorMessage(error, 'Nie udało się utworzyć wydarzenia');
       toast.error(message);
     },
   });
