@@ -16,6 +16,29 @@ export function splitTags(raw: string): string[] {
     .filter((t) => t.length > 0);
 }
 
+/** Backend limit of a tag name (Tag.name in CategoryService); longer tags fail the whole event save. */
+export const TAG_MAX_LENGTH = 50;
+
+export const TAG_TOO_LONG_MESSAGE =
+  `Tag może mieć maksymalnie ${TAG_MAX_LENGTH} znaków. Skróć go albo rozdziel przecinkami na kilka krótszych.`;
+
+/**
+ * Add the tags from a raw (typed or pasted) string to the current ones, skipping duplicates.
+ * Tags over TAG_MAX_LENGTH are not added but returned in `tooLong`, so the form can keep them for editing.
+ */
+export function mergeTags(current: string[], raw: string): { tags: string[]; tooLong: string[] } {
+  const tags = [...current];
+  const tooLong: string[] = [];
+  for (const tag of splitTags(raw)) {
+    if (tag.length > TAG_MAX_LENGTH) {
+      tooLong.push(tag);
+    } else if (!tags.includes(tag)) {
+      tags.push(tag);
+    }
+  }
+  return { tags, tooLong };
+}
+
 export interface ParsedDateTime {
   /** Date in `yyyy-MM-dd` format (the value expected by <input type="date">) or null. */
   date: string | null;

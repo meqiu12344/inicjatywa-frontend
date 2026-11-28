@@ -22,7 +22,7 @@ import { authApi } from '@/lib/api/auth';
 import { paymentsApi } from '@/lib/api/payments';
 import { locationsApi, normalizeAddressQuery } from '@/lib/api/locations';
 import { getBackendUrl, getPublicApiBaseUrl } from '@/lib/env';
-import { splitTags, parsePastedDateTime } from '@/lib/utils/datetime';
+import { TAG_MAX_LENGTH, TAG_TOO_LONG_MESSAGE, mergeTags, parsePastedDateTime } from '@/lib/utils/datetime';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 import { LOCATION_TYPE_CHOICES, buildEventEnd, buildEventStart, getLocationTypeLabel, isEventStartInPast, needsOnlineLink, needsVenue } from '@/lib/eventUtils';
@@ -932,16 +932,15 @@ export default function CreateEventPage() {
   const addTag = (raw: string) => {
     // Split pasted / typed lists on commas, semicolons and newlines so each
     // keyword becomes its own tag instead of one long tag.
-    const merged = [...watchTags];
-    for (const tag of splitTags(raw)) {
-      if (!merged.includes(tag)) {
-        merged.push(tag);
-      }
+    const { tags, tooLong } = mergeTags(watchTags, raw);
+    if (tags.length !== watchTags.length) {
+      setValue('tags', tags);
     }
-    if (merged.length !== watchTags.length) {
-      setValue('tags', merged);
+    // Too-long tags stay in the input so they can be shortened instead of retyped.
+    setTagInput(tooLong.join(', '));
+    if (tooLong.length) {
+      toast.error(TAG_TOO_LONG_MESSAGE);
     }
-    setTagInput('');
     setTagSuggestions([]);
   };
 
@@ -1943,7 +1942,7 @@ export default function CreateEventPage() {
                   </div>
                   <p className="text-sm text-gray-500 mt-2 flex items-center gap-1">
                     <Info className="w-4 h-4" />
-                    Podaj znaczniki rozdzielone przecinkami, wielowyrazowe w cudzysłowie, np. &quot;muzyka klasyczna&quot;
+                    Podaj znaczniki rozdzielone przecinkami (każdy do {TAG_MAX_LENGTH} znaków), wielowyrazowe w cudzysłowie, np. &quot;muzyka klasyczna&quot;
                   </p>
                 </div>
               </div>
