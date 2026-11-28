@@ -17,7 +17,7 @@ import { useClassification } from '@/hooks/useEvents';
 import { ClassificationPicker } from '@/components/events/ClassificationPicker';
 import { EVENT_FIELDS, choiceFromEvent, emptyChoice, validateEventChoice } from '@/lib/classification';
 import { getErrorMessage } from '@/lib/api/client';
-import { splitTags, parsePastedDateTime } from '@/lib/utils/datetime';
+import { TAG_MAX_LENGTH, TAG_TOO_LONG_MESSAGE, mergeTags, parsePastedDateTime } from '@/lib/utils/datetime';
 import { getBackendUrl, getPublicApiBaseUrl } from '@/lib/env';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
@@ -383,16 +383,15 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
   const addTag = (raw: string) => {
     // Split pasted / typed lists on commas, semicolons and newlines so each
     // keyword becomes its own tag instead of one long tag.
-    const merged = [...watchTags];
-    for (const tag of splitTags(raw)) {
-      if (!merged.includes(tag)) {
-        merged.push(tag);
-      }
+    const { tags, tooLong } = mergeTags(watchTags, raw);
+    if (tags.length !== watchTags.length) {
+      setValue('tags', tags);
     }
-    if (merged.length !== watchTags.length) {
-      setValue('tags', merged);
+    // Too-long tags stay in the input so they can be shortened instead of retyped.
+    setTagInput(tooLong.join(', '));
+    if (tooLong.length) {
+      toast.error(TAG_TOO_LONG_MESSAGE);
     }
-    setTagInput('');
     setTagSuggestions([]);
   };
 
@@ -990,7 +989,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                   </div>
                   <p className="text-sm text-gray-500 mt-2">
                     <Info className="w-4 h-4 inline mr-1" />
-                    Podaj znaczniki rozdzielone przecinkami, wielowyrazowe w cudzysłowie
+                    Podaj znaczniki rozdzielone przecinkami (każdy do {TAG_MAX_LENGTH} znaków), wielowyrazowe w cudzysłowie
                   </p>
                 </div>
               </div>
