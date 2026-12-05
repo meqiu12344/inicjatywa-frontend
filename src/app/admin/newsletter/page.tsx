@@ -171,9 +171,12 @@ function NewslettersTab() {
                   <div>
                     <h3 className="font-medium text-gray-900">{newsletter.title}</h3>
                     <div className="flex items-center gap-4 mt-1 text-sm text-gray-500">
-                      <span>
-                        {format(parseISO(newsletter.created_at), 'd MMM yyyy', { locale: pl })}
-                      </span>
+                      {/* Bez daty format() rzuca RangeError i wywraca całą stronę. */}
+                      {newsletter.created_at && (
+                        <span>
+                          {format(parseISO(newsletter.created_at), 'd MMM yyyy', { locale: pl })}
+                        </span>
+                      )}
                       <span className={`px-2 py-0.5 rounded-full text-xs ${
                         newsletter.status === 'sent' ? 'bg-green-100 text-green-800' :
                         newsletter.status === 'scheduled' ? 'bg-blue-100 text-blue-800' :

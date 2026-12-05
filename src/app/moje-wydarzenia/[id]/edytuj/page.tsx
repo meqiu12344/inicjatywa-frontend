@@ -14,7 +14,7 @@ import { eventsApi } from '@/lib/api/events';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { locationsApi, normalizeAddressQuery } from '@/lib/api/locations';
 import { parsePastedDateTime } from '@/lib/utils/datetime';
-import { useAuthStore } from '@/stores/authStore';
+import { useAuthStore, useHydration } from '@/stores/authStore';
 import dynamic from 'next/dynamic';
 import {
   STATUS_CHOICES,
@@ -80,6 +80,7 @@ export default function EditEventPage({ params }: Props) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { isAuthenticated, user } = useAuthStore();
+  const hydrated = useHydration();
   const [activeTab, setActiveTab] = useState<'basic' | 'tickets' | 'stats'>('basic');
   const [description, setDescription] = useState('');
   const [locationType, setLocationType] = useState<'poland' | 'foreign'>('poland');
@@ -237,11 +238,12 @@ export default function EditEventPage({ params }: Props) {
     }
   };
 
+  // Sesja jest w localStorage — przed hydratacją store'a isAuthenticated jest zawsze false.
   useEffect(() => {
-    if (!isAuthenticated) {
-      router.push('/logowanie?redirect=/moje-wydarzenia');
+    if (hydrated && !isAuthenticated) {
+      router.push(`/logowanie?redirect=/moje-wydarzenia/${eventId}/edytuj`);
     }
-  }, [isAuthenticated, router]);
+  }, [hydrated, isAuthenticated, router, eventId]);
 
   useEffect(() => {
     if (!event) return;
@@ -584,7 +586,7 @@ export default function EditEventPage({ params }: Props) {
     updateMutation.mutate(data);
   };
 
-  if (!isAuthenticated) return null;
+  if (!hydrated || !isAuthenticated) return null;
 
   const backHref = event?.slug
     ? `/wydarzenia/${event.slug}`

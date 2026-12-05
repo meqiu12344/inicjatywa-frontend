@@ -20,27 +20,12 @@ interface NewsletterFormData {
 export default function NewNewsletterPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [formData, setFormData] = useState<NewsletterFormData>({
     title: '',
     content: '',
   });
   const [showPreview, setShowPreview] = useState(false);
-
-  // Sprawdź czy użytkownik jest adminem
-  if (!isAuthenticated || !user?.is_staff) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold text-gray-900 mb-4">Brak dostępu</h1>
-          <p className="text-gray-600 mb-4">Ta strona jest dostępna tylko dla administratorów.</p>
-          <Link href="/" className="text-primary-600 hover:underline">
-            Wróć do strony głównej
-          </Link>
-        </div>
-      </div>
-    );
-  }
 
   const saveDraftMutation = useMutation({
     mutationFn: async (data: NewsletterFormData) => {
@@ -91,6 +76,24 @@ export default function NewNewsletterPage() {
       sendNewsletterMutation.mutate(formData);
     }
   };
+
+  // Sprawdzenie uprawnień dopiero po wszystkich hookach — wcześniejszy return zmieniał ich liczbę
+  // między renderami (React #310) zaraz po wczytaniu sesji z localStorage.
+  if (authLoading) return null;
+
+  if (!isAuthenticated || !user?.is_staff) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center">
+          <h1 className="text-2xl font-bold text-gray-900 mb-4">Brak dostępu</h1>
+          <p className="text-gray-600 mb-4">Ta strona jest dostępna tylko dla administratorów.</p>
+          <Link href="/" className="text-primary-600 hover:underline">
+            Wróć do strony głównej
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
