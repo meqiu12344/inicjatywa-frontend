@@ -9,6 +9,7 @@ import { apiClient } from '@/lib/api/client';
 import { useAuthStore } from '@/lib/auth/store';
 import * as gate from '@/lib/gate/scanner';
 import toast from 'react-hot-toast';
+import { TICKET_FORMS, pluralPl } from '@/lib/utils/polish';
 
 // Dynamically import QRScanner to avoid SSR issues with html5-qrcode
 const QRScanner = dynamic(() => import('@/components/QRScanner'), { ssr: false });
@@ -353,7 +354,7 @@ export default function TicketScannerPage({ params }: Props) {
                   <p className="text-white font-medium">Bramka połączona</p>
                   {manifestInfo ? (
                     <p className="text-xs text-gray-400">
-                      Cache offline: {manifestInfo.valid_count} biletów ·{' '}
+                      Cache offline: {manifestInfo.valid_count} {pluralPl(manifestInfo.valid_count, TICKET_FORMS)} ·{' '}
                       {new Date(manifestInfo.generated_at).toLocaleString('pl-PL')}
                     </p>
                   ) : (

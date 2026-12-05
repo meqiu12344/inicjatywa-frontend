@@ -1715,6 +1715,7 @@ export default function CreateEventPage() {
                       <label className="form-label-small">Data rozpoczęcia *</label>
                       <input
                         type="date"
+                        aria-label="Data rozpoczęcia"
                         {...register('start_date', { required: 'Data jest wymagana' })}
                         onPaste={(e) => handleDatePaste(e, 'start_date', 'start_time')}
                         onKeyDown={(e) => handleDateKeyDown(e, 'start_date', 'start_time')}
@@ -1728,6 +1729,7 @@ export default function CreateEventPage() {
                       <label className="form-label-small">Godzina rozpoczęcia (opcjonalnie)</label>
                       <input
                         type="time"
+                        aria-label="Godzina rozpoczęcia"
                         {...register('start_time')}
                         onPaste={(e) => handleTimePaste(e, 'start_time')}
                         onKeyDown={(e) => handleTimeKeyDown(e, 'start_time')}
@@ -1779,6 +1781,7 @@ export default function CreateEventPage() {
                         <label className="form-label-small">Data zakończenia</label>
                         <input
                           type="date"
+                          aria-label="Data zakończenia"
                           {...register('end_date')}
                           onPaste={(e) => handleDatePaste(e, 'end_date', 'end_time')}
                           onKeyDown={(e) => handleDateKeyDown(e, 'end_date', 'end_time')}
@@ -1795,6 +1798,7 @@ export default function CreateEventPage() {
                         <label className="form-label-small">Godzina zakończenia</label>
                         <input
                           type="time"
+                          aria-label="Godzina zakończenia"
                           {...register('end_time')}
                           onPaste={(e) => handleTimePaste(e, 'end_time')}
                           onKeyDown={(e) => handleTimeKeyDown(e, 'end_time')}
@@ -1972,10 +1976,12 @@ export default function CreateEventPage() {
                           key={value}
                           className={`
                             flex flex-col items-center gap-2 p-4 border-2 rounded-xl cursor-pointer transition-all text-center
+                            focus-within:ring-2 focus-within:ring-blue-500 focus-within:ring-offset-2
                             ${watchLocationType === value ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-blue-300'}
                           `}
                         >
-                          <input type="radio" value={value} {...register('location_type')} className="hidden" />
+                          {/* sr-only zamiast hidden: display:none wyłączało wybór z klawiatury i czytników ekranu. */}
+                          <input type="radio" value={value} {...register('location_type')} className="sr-only" />
                           <Icon className="w-6 h-6 text-blue-500" />
                           <span className="font-medium text-sm">{label}</span>
                           <span className="text-xs text-gray-500">{description}</span>
@@ -2623,6 +2629,7 @@ export default function CreateEventPage() {
                         <div className="grid grid-cols-2 gap-2">
                           <input
                             type="date"
+                            aria-label="Bilety dostępne od — data"
                             {...register('available_from_date')}
                             onPaste={(e) => handleDatePaste(e, 'available_from_date', 'available_from_time')}
                             onKeyDown={(e) => handleDateKeyDown(e, 'available_from_date', 'available_from_time')}
@@ -2630,6 +2637,7 @@ export default function CreateEventPage() {
                           />
                           <input
                             type="time"
+                            aria-label="Bilety dostępne od — godzina"
                             {...register('available_from_time')}
                             onPaste={(e) => handleTimePaste(e, 'available_from_time')}
                             onKeyDown={(e) => handleTimeKeyDown(e, 'available_from_time')}
@@ -2645,6 +2653,7 @@ export default function CreateEventPage() {
                         <div className="grid grid-cols-2 gap-2">
                           <input
                             type="date"
+                            aria-label="Bilety dostępne do — data"
                             {...register('available_to_date')}
                             onPaste={(e) => handleDatePaste(e, 'available_to_date', 'available_to_time')}
                             onKeyDown={(e) => handleDateKeyDown(e, 'available_to_date', 'available_to_time')}
@@ -2652,6 +2661,7 @@ export default function CreateEventPage() {
                           />
                           <input
                             type="time"
+                            aria-label="Bilety dostępne do — godzina"
                             {...register('available_to_time')}
                             onPaste={(e) => handleTimePaste(e, 'available_to_time')}
                             onKeyDown={(e) => handleTimeKeyDown(e, 'available_to_time')}

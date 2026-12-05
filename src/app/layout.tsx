@@ -6,7 +6,7 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { MarketingTags } from "@/components/analytics/MarketingTags";
 import { ComingSoonCounter } from "../components/ComingSoonCounter";
-import { IS_TEST_ENV } from "@/lib/env";
+import { IS_TEST_ENV, getSiteUrl } from "@/lib/env";
 import "@/lib/logger"; // Initialize console logger
 
 const inter = Inter({
@@ -21,6 +21,7 @@ const poppins = Poppins({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(getSiteUrl()),
   title: {
     default: "Inicjatywa Katolicka",
     template: "%s | Inicjatywa Katolicka",

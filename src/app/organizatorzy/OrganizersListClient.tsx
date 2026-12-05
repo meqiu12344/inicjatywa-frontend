@@ -10,6 +10,7 @@ import {
 import Link from 'next/link';
 import Image from 'next/image';
 import { apiClient } from '@/lib/api/client';
+import { ORGANIZER_FORMS, pluralPl } from '@/lib/utils/polish';
 
 interface Organizer {
   id: number;
@@ -257,7 +258,7 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
           {!isLoading && (
             <div className="mt-4 pt-4 border-t border-gray-100">
               <p className="text-sm text-gray-500">
-                Znaleziono <span className="font-semibold text-gray-700">{totalCount}</span> organizatorów
+                Znaleziono <span className="font-semibold text-gray-700">{totalCount}</span> {pluralPl(totalCount, ORGANIZER_FORMS)}
               </p>
             </div>
           )}

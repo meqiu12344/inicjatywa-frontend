@@ -800,11 +800,13 @@ export default function ProfilePage() {
 
                   <form onSubmit={handleSubmitPassword(onSubmitPassword)} className="space-y-4">
                     <div>
-                      <label className="block text-sm font-medium text-slate-300 mb-2">
+                      <label htmlFor="profile-current-password" className="block text-sm font-medium text-slate-300 mb-2">
                         Aktualne hasło
                       </label>
                       <div className="relative">
                         <input
+                          id="profile-current-password"
+                          autoComplete="current-password"
                           type={showCurrentPassword ? 'text' : 'password'}
                           {...registerPassword('current_password', { required: 'Pole wymagane' })}
                           className="w-full px-4 py-3 pr-12 bg-slate-700/50 border border-slate-600 rounded-lg text-white placeholder-slate-400 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-colors"
@@ -812,6 +814,7 @@ export default function ProfilePage() {
                         <button
                           type="button"
                           onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                          aria-label={showCurrentPassword ? 'Ukryj hasło' : 'Pokaż hasło'}
                           className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
                         >
                           {showCurrentPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
@@ -823,11 +826,13 @@ export default function ProfilePage() {
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-slate-300 mb-2">
+                      <label htmlFor="profile-new-password" className="block text-sm font-medium text-slate-300 mb-2">
                         Nowe hasło
                       </label>
                       <div className="relative">
                         <input
+                          id="profile-new-password"
+                          autoComplete="new-password"
                           type={showNewPassword ? 'text' : 'password'}
                           {...registerPassword('new_password', { 
                             required: 'Pole wymagane',
@@ -838,6 +843,7 @@ export default function ProfilePage() {
                         <button
                           type="button"
                           onClick={() => setShowNewPassword(!showNewPassword)}
+                          aria-label={showNewPassword ? 'Ukryj hasło' : 'Pokaż hasło'}
                           className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
                         >
                           {showNewPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
@@ -868,10 +874,12 @@ export default function ProfilePage() {
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-slate-300 mb-2">
+                      <label htmlFor="profile-confirm-password" className="block text-sm font-medium text-slate-300 mb-2">
                         Potwierdź nowe hasło
                       </label>
                       <input
+                        id="profile-confirm-password"
+                        autoComplete="new-password"
                         type="password"
                         {...registerPassword('confirm_password', {
                           required: 'Pole wymagane',
@@ -953,11 +961,13 @@ export default function ProfilePage() {
                     <div className="bg-slate-800/50 rounded-lg p-4">
                       <p className="text-white font-medium mb-3">Czy na pewno chcesz usunąć konto?</p>
                       <div className="mb-4">
-                        <label className="block text-sm font-medium text-slate-300 mb-2">
+                        <label htmlFor="profile-delete-password" className="block text-sm font-medium text-slate-300 mb-2">
                           Potwierdź hasłem
                         </label>
                         <div className="relative">
                           <input
+                            id="profile-delete-password"
+                            autoComplete="current-password"
                             type={showDeletePassword ? 'text' : 'password'}
                             value={deletePassword}
                             onChange={(e) => setDeletePassword(e.target.value)}
@@ -967,6 +977,7 @@ export default function ProfilePage() {
                           <button
                             type="button"
                             onClick={() => setShowDeletePassword((v) => !v)}
+                            aria-label={showDeletePassword ? 'Ukryj hasło' : 'Pokaż hasło'}
                             className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
                           >
                             {showDeletePassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}

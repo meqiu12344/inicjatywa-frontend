@@ -20,6 +20,8 @@ test.describe('Rejestracja', () => {
 
     await expect(page).toHaveURL(/\/logowanie\?registered=true/);
     await expect(page.getByText('Konto utworzone! Sprawdź swoją skrzynkę e-mail, aby je aktywować.')).toBeVisible();
+    // Jeden komunikat, nie dwa prawie identyczne toasty (rejestracja + logowanie).
+    await expect(page.getByRole('status').filter({ hasText: 'Konto utworzone' })).toHaveCount(1);
 
     const mail = await mailbox.waitFor(email, { subject: /Potwierdź adres e-mail/ });
     expect(mail.body).toContain('Witaj, Maria!');

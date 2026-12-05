@@ -59,6 +59,7 @@ import {
 } from '@/lib/eventUtils';
 import { StatusBadgeLight, EventStateBadge } from '@/components/StatusBadge';
 import { linkifyHtml } from '@/lib/utils/linkify';
+import { formatPln } from '@/lib/utils/polish';
 import { markScrollRestore, returnLabel, takeReturnContext, type ReturnContext } from '@/lib/returnContext';
 import type { Event, EventType, LocationType } from '@/types';
 
@@ -449,7 +450,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                     aria-disabled="true"
                   >
                     <Ticket className="w-5 h-5" />
-                    Zakup chwilowo wyłączony{minTicketPrice !== null ? ` - od ${minTicketPrice.toFixed(2)} zł` : ''}
+                    Zakup chwilowo wyłączony{minTicketPrice !== null ? ` - od ${formatPln(minTicketPrice)}` : ''}
                   </div>
                 )}
 
@@ -462,7 +463,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                     className="btn btn-primary flex items-center gap-2"
                   >
                     <ExternalLink className="w-5 h-5" />
-                    Kup bilet zewnętrzny{event.ticket_price ? ` - ${event.ticket_price} zł` : ''}
+                    Kup bilet zewnętrzny{event.ticket_price ? ` - ${formatPln(event.ticket_price)}` : ''}
                   </a>
                 )}
 
@@ -483,7 +484,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                     <AlertTriangle className="w-4 h-4 mt-0.5" />
                     <span>
                       {event.event_type === 'platform'
-                        ? 'Zakup biletow przez platforme jest chwilowo wylaczony.'
+                        ? 'Zakup biletów przez platformę jest chwilowo wyłączony.'
                         : 'Rejestracja odbywa się przez zakup biletu.'}
                     </span>
                   </div>
@@ -997,7 +998,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                     </div>
                     {event.ticket_price && event.event_type === 'paid' && (
                       <div className="text-lg font-bold text-primary-600 mt-1">
-                        {event.ticket_price} zł
+                        {formatPln(event.ticket_price)}
                       </div>
                     )}
                     {event.event_type === 'ask_organizer' && organizerSiteHref && (

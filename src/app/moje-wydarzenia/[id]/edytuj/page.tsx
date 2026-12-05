@@ -753,15 +753,15 @@ export default function EditEventPage({ params }: Props) {
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Data rozpoczęcia (godzina opcjonalnie)</label>
                       <div className="grid grid-cols-2 gap-2">
-                        <input type="date" {...register('start_date')} onPaste={(e) => handleDatePaste(e, 'start_date', 'start_time')} onKeyDown={(e) => handleDateKeyDown(e, 'start_date', 'start_time')} className="input w-full" />
-                        <input type="time" {...register('start_time')} onPaste={(e) => handleTimePaste(e, 'start_time')} onKeyDown={(e) => handleTimeKeyDown(e, 'start_time')} className="input w-full" />
+                        <input type="date" aria-label="Data rozpoczęcia" {...register('start_date')} onPaste={(e) => handleDatePaste(e, 'start_date', 'start_time')} onKeyDown={(e) => handleDateKeyDown(e, 'start_date', 'start_time')} className="input w-full" />
+                        <input type="time" aria-label="Godzina rozpoczęcia" {...register('start_time')} onPaste={(e) => handleTimePaste(e, 'start_time')} onKeyDown={(e) => handleTimeKeyDown(e, 'start_time')} className="input w-full" />
                       </div>
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">{watchRecurrence ? 'Ostatni termin (wymagany)' : 'Data zakończenia (opcjonalnie)'}</label>
                       <div className="grid grid-cols-2 gap-2">
-                        <input type="date" {...register('end_date')} onPaste={(e) => handleDatePaste(e, 'end_date', 'end_time')} onKeyDown={(e) => handleDateKeyDown(e, 'end_date', 'end_time')} className="input w-full" />
-                        <input type="time" {...register('end_time')} onPaste={(e) => handleTimePaste(e, 'end_time')} onKeyDown={(e) => handleTimeKeyDown(e, 'end_time')} className="input w-full" />
+                        <input type="date" aria-label="Data zakończenia" {...register('end_date')} onPaste={(e) => handleDatePaste(e, 'end_date', 'end_time')} onKeyDown={(e) => handleDateKeyDown(e, 'end_date', 'end_time')} className="input w-full" />
+                        <input type="time" aria-label="Godzina zakończenia" {...register('end_time')} onPaste={(e) => handleTimePaste(e, 'end_time')} onKeyDown={(e) => handleTimeKeyDown(e, 'end_time')} className="input w-full" />
                       </div>
                       <p className="text-xs text-gray-500 mt-1">
                         Puste pola = koniec nie podany. Sama data = znany dzień zakończenia bez godziny.
@@ -787,7 +787,7 @@ export default function EditEventPage({ params }: Props) {
                         return (
                           <label
                             key={value}
-                            className={`flex items-start gap-3 p-4 rounded-lg border cursor-pointer transition-colors ${
+                            className={`flex items-start gap-3 p-4 rounded-lg border cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-primary-500 focus-within:ring-offset-2 ${
                               watchLocationType === value
                                 ? 'border-primary-500 bg-primary-50'
                                 : 'border-gray-200 bg-gray-50 hover:border-primary-300'
@@ -1125,6 +1125,7 @@ export default function EditEventPage({ params }: Props) {
                           <div className="grid grid-cols-2 gap-2">
                             <input
                               type="date"
+                              aria-label="Bilety dostępne od — data"
                               {...register('available_from_date', {
                               })}
                               onPaste={(e) => handleDatePaste(e, 'available_from_date', 'available_from_time')}
@@ -1133,6 +1134,7 @@ export default function EditEventPage({ params }: Props) {
                             />
                             <input
                               type="time"
+                              aria-label="Bilety dostępne od — godzina"
                               {...register('available_from_time', {
                               })}
                               onPaste={(e) => handleTimePaste(e, 'available_from_time')}
@@ -1146,6 +1148,7 @@ export default function EditEventPage({ params }: Props) {
                           <div className="grid grid-cols-2 gap-2">
                             <input
                               type="date"
+                              aria-label="Bilety dostępne do — data"
                               {...register('available_to_date', {
                               })}
                               onPaste={(e) => handleDatePaste(e, 'available_to_date', 'available_to_time')}
@@ -1154,6 +1157,7 @@ export default function EditEventPage({ params }: Props) {
                             />
                             <input
                               type="time"
+                              aria-label="Bilety dostępne do — godzina"
                               {...register('available_to_time', {
                               })}
                               onPaste={(e) => handleTimePaste(e, 'available_to_time')}

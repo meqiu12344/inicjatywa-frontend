@@ -1,4 +1,5 @@
 import { Page } from '@playwright/test';
+import { E2E } from '../support/env';
 import { expect, expectHealthyPage, test } from '../support/fixtures';
 
 const resultCards = (page: Page) => page.getByRole('main').locator('a[href^="/wydarzenia/"]').filter({ has: page.locator('article') });
@@ -23,6 +24,8 @@ test.describe('Wyszukiwarka wydarzeń', () => {
     await page.getByRole('textbox', { name: 'Szukaj wydarzeń, rekolekcji, pielgrzymek...' }).fill('adwentowe');
     await page.getByRole('main').getByRole('button', { name: 'Szukaj', exact: true }).click();
     await expect(page).toHaveURL(/[?&]q=adwentowe/);
+    // Odmiana liczebnika (wcześniej „Znaleziono 1 wydarzeń”).
+    await expect(page.getByRole('heading', { level: 2, name: 'Znaleziono 1 wydarzenie' })).toBeVisible();
     await expect(resultTitle(page, seed.events.retreat.title)).toBeVisible();
     await expect(resultTitle(page, seed.events.concert.title)).toHaveCount(0);
   });
@@ -82,6 +85,23 @@ test.describe('Strona wydarzenia', () => {
     await expectHealthyPage(page);
   });
 
+  test('metadane: tytuł, opis, Open Graph i adres kanoniczny wydarzenia', async ({ page, seed }) => {
+    const event = seed.events.retreat;
+    await page.goto(`/wydarzenia/${event.slug}`);
+    await expect(page).toHaveTitle(`${event.title} | Inicjatywa Katolicka`);
+    const meta = (selector: string) => page.locator(selector).first();
+    await expect(meta('meta[name="description"]')).toHaveAttribute('content', /Zapraszamy na wydarzenie przygotowane/);
+    await expect(meta('meta[property="og:title"]')).toHaveAttribute('content', event.title);
+    await expect(meta('meta[property="og:url"]')).toHaveAttribute('content', `${E2E.baseURL}/wydarzenia/${event.slug}`);
+    await expect(meta('link[rel="canonical"]')).toHaveAttribute('href', `${E2E.baseURL}/wydarzenia/${event.slug}`);
+  });
+
+  test('wydarzenie czekające na moderację jest dostępne z linku, ale wyłączone z indeksowania', async ({ page, seed }) => {
+    await page.goto(`/wydarzenia/${seed.events.pending.slug}`);
+    await expect(page.getByRole('heading', { level: 1, name: seed.events.pending.title })).toBeVisible();
+    await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute('content', /noindex/);
+  });
+
   test('link organizatora prowadzi do jego profilu z nadchodzącymi wydarzeniami', async ({ page, seed }) => {
     await page.goto(`/wydarzenia/${seed.events.retreat.slug}`);
     await page.getByRole('link', { name: new RegExp(`Organizator ${seed.organizer.name}`) }).click();
@@ -105,7 +125,9 @@ test.describe('Strona wydarzenia', () => {
     await expect(page.getByRole('heading', { level: 1, name: seed.events.concert.title })).toBeVisible();
     const ticketLink = page.getByRole('link', { name: /Kup bilet zewnętrzny/ });
     await expect(ticketLink).toHaveAttribute('href', 'https://example.com/bilety');
-    await expect(ticketLink).toContainText(/40[.,]00 zł/);
+    // Polski format kwoty (wcześniej „40.00 zł”).
+    await expect(ticketLink).toContainText(/40,00\s*zł/);
+    await expect(page.getByText('Płatne', { exact: true }).locator('..')).toContainText(/40,00\s*zł/);
   });
 
   test('wydarzenie online nie pokazuje mapy', async ({ page, seed }) => {

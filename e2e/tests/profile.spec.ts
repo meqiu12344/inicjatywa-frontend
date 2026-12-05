@@ -49,9 +49,9 @@ test.describe('Profil użytkownika', () => {
     const newPassword = 'Zmienione-Haslo-E2e-9';
     await page.goto('/profil');
     await page.getByRole('button', { name: 'Ustawienia' }).click();
-    await page.locator('input[name="current_password"]').fill(account.password);
-    await page.locator('input[name="new_password"]').fill(newPassword);
-    await page.locator('input[name="confirm_password"]').fill(newPassword);
+    await page.getByLabel('Aktualne hasło', { exact: true }).fill(account.password);
+    await page.getByLabel('Nowe hasło', { exact: true }).fill(newPassword);
+    await page.getByLabel('Potwierdź nowe hasło', { exact: true }).fill(newPassword);
     await page.getByRole('button', { name: 'Zmień hasło' }).click();
     await expect(page.getByText('Hasło zostało zmienione')).toBeVisible();
 
@@ -63,9 +63,9 @@ test.describe('Profil użytkownika', () => {
     await freshAccount(api, page, 'zlehaslo');
     await page.goto('/profil');
     await page.getByRole('button', { name: 'Ustawienia' }).click();
-    await page.locator('input[name="current_password"]').fill('to-nie-jest-moje-haslo');
-    await page.locator('input[name="new_password"]').fill('Zmienione-Haslo-E2e-9');
-    await page.locator('input[name="confirm_password"]').fill('Zmienione-Haslo-E2e-9');
+    await page.getByLabel('Aktualne hasło', { exact: true }).fill('to-nie-jest-moje-haslo');
+    await page.getByLabel('Nowe hasło', { exact: true }).fill('Zmienione-Haslo-E2e-9');
+    await page.getByLabel('Potwierdź nowe hasło', { exact: true }).fill('Zmienione-Haslo-E2e-9');
     await page.getByRole('button', { name: 'Zmień hasło' }).click();
     await expect(page.getByRole('status').filter({ hasText: /hasło/i })).toBeVisible();
     await expect(page.getByText('Hasło zostało zmienione')).toHaveCount(0);
@@ -79,7 +79,7 @@ test.describe('Profil użytkownika', () => {
     await page.getByRole('button', { name: 'Tak, usuń konto' }).click();
     await expect(page.getByText('Podaj hasło, aby usunąć konto')).toBeVisible();
 
-    await page.getByPlaceholder('Wpisz aktualne hasło').fill(account.password);
+    await page.getByLabel('Potwierdź hasłem', { exact: true }).fill(account.password);
     await page.getByRole('button', { name: 'Tak, usuń konto' }).click();
     await expect(page.getByText('Konto zostało usunięte')).toBeVisible();
     await expect(page.getByRole('banner').getByRole('link', { name: 'Zaloguj' })).toBeVisible();

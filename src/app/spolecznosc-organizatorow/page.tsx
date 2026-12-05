@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { get } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
+import { EVENT_FORMS, pluralPl } from '@/lib/utils/polish';
 
 interface OrganizerStats {
   event_count: number;
@@ -253,7 +254,7 @@ export default function OrganizerCommunityPage() {
                         <CheckCircle className="w-4 h-4 text-blue-500" />
                       )}
                     </div>
-                    <div className="text-sm text-gray-500">{org.event_count} wydarzeń</div>
+                    <div className="text-sm text-gray-500">{org.event_count} {pluralPl(org.event_count, EVENT_FORMS)}</div>
                   </div>
                 </Link>
               ))}

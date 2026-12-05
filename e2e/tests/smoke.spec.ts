@@ -66,6 +66,8 @@ test.describe('Strony publiczne @smoke', () => {
     await firstEvent.click();
     await expect(page).toHaveURL(/\/wydarzenia\/[^/]+$/);
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    // Każde wydarzenie ma własny tytuł karty (SEO, udostępnianie), nie ogólne „Inicjatywa Katolicka”.
+    await expect(page).toHaveTitle(`${title} | Inicjatywa Katolicka`);
     await expectHealthyPage(page);
     // Strona pamięta, skąd przyszedł użytkownik (src/lib/returnContext.ts).
     await page.getByRole('link', { name: 'Powrót do wyników' }).click();

@@ -1,22 +1,24 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
-import { 
-  Heart, 
-  CreditCard, 
-  Calendar, 
-  Gift, 
-  Users, 
-  Church, 
+import {
+  Heart,
+  Gift,
+  Users,
+  Church,
   BookOpen,
   Sparkles,
-  Check,
   Loader2,
   ArrowRight,
-  Star
+  Mail,
+  ShieldCheck,
+  Info,
 } from 'lucide-react';
+import { getErrorMessage } from '@/lib/api/client';
+import { DONATION_MAX_AMOUNT, DONATION_MIN_AMOUNT, paymentsApi } from '@/lib/api/payments';
+import { useAuthStore } from '@/stores/authStore';
 
 const QUICK_AMOUNTS = [10, 20, 50, 100];
 
@@ -43,22 +45,28 @@ const BENEFITS = [
   }
 ];
 
-const RECENT_DONORS = [
-  { name: 'Anna M.', amount: 50, time: '2 godz. temu' },
-  { name: 'Piotr K.', amount: 100, time: '5 godz. temu' },
-  { name: 'Maria S.', amount: 20, time: '1 dzień temu' },
-  { name: 'Jan P.', amount: 50, time: '2 dni temu' },
-];
+const formatAmount = (amount: number) =>
+  new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(amount);
 
 export default function DonationsPage() {
+  const userEmail = useAuthStore((state) => state.user?.email);
   const [selectedAmount, setSelectedAmount] = useState<number | null>(50);
   const [customAmount, setCustomAmount] = useState<string>('');
-  const [frequency, setFrequency] = useState<'one-time' | 'monthly'>('one-time');
-  const [paymentMethod, setPaymentMethod] = useState<'card' | 'blik' | 'transfer'>('card');
+  const [email, setEmail] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState<{ amount?: string }>({});
+  const [cancelled, setCancelled] = useState(false);
 
-  const finalAmount = customAmount ? parseFloat(customAmount) : selectedAmount;
+  // Powrót ze Stripe przyciskiem „Wróć” — bez useSearchParams, żeby strona została statyczna.
+  useEffect(() => {
+    setCancelled(new URLSearchParams(window.location.search).get('anulowano') === '1');
+  }, []);
+
+  useEffect(() => {
+    if (userEmail) setEmail((current) => current || userEmail);
+  }, [userEmail]);
+
+  const finalAmount = customAmount ? parseFloat(customAmount.replace(',', '.')) : selectedAmount;
 
   const handleQuickAmountSelect = (amount: number) => {
     setSelectedAmount(amount);
@@ -75,12 +83,12 @@ export default function DonationsPage() {
   const validateForm = (): boolean => {
     const newErrors: { amount?: string } = {};
 
-    if (!finalAmount || finalAmount <= 0) {
-      newErrors.amount = 'Proszę wybrać lub wpisać kwotę dotacji';
-    } else if (finalAmount < 1) {
-      newErrors.amount = 'Minimalna kwota dotacji to 1 zł';
-    } else if (finalAmount > 10000) {
-      newErrors.amount = 'Maksymalna kwota dotacji to 10 000 zł';
+    if (!finalAmount || Number.isNaN(finalAmount) || finalAmount <= 0) {
+      newErrors.amount = 'Wybierz lub wpisz kwotę darowizny';
+    } else if (finalAmount < DONATION_MIN_AMOUNT) {
+      newErrors.amount = `Minimalna kwota darowizny to ${DONATION_MIN_AMOUNT} zł`;
+    } else if (finalAmount > DONATION_MAX_AMOUNT) {
+      newErrors.amount = 'Maksymalna kwota darowizny to 10 000 zł';
     }
 
     setErrors(newErrors);
@@ -88,22 +96,14 @@ export default function DonationsPage() {
   };
 
   const handleSubmit = async () => {
-    if (!validateForm()) return;
+    if (!validateForm() || !finalAmount) return;
 
     setIsLoading(true);
-    
     try {
-      // Simulate API call - replace with actual payment API
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      
-      // Here you would redirect to payment gateway
-      
-      // For now, show toast - replace with actual payment redirect
-      toast.success(`Dziękujemy! Przekierowanie do płatności: ${finalAmount} zł (${frequency === 'monthly' ? 'miesięcznie' : 'jednorazowo'})`);
+      const { checkout_url } = await paymentsApi.createDonation(finalAmount, email.trim() || undefined);
+      window.location.href = checkout_url;
     } catch (error) {
-      console.error('Payment error:', error);
-      toast.error('Nie udało się przetworzyć płatności. Spróbuj ponownie.');
-    } finally {
+      toast.error(getErrorMessage(error, 'Nie udało się rozpocząć płatności. Spróbuj ponownie.'));
       setIsLoading(false);
     }
   };
@@ -115,7 +115,7 @@ export default function DonationsPage() {
         <div className="absolute inset-0 bg-gradient-to-r from-rose-500/10 via-pink-500/10 to-amber-500/10" />
         <div className="absolute top-20 left-10 w-72 h-72 bg-rose-500/20 rounded-full blur-3xl" />
         <div className="absolute bottom-10 right-10 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl" />
-        
+
         <div className="relative max-w-6xl mx-auto px-4 pt-16 pb-12">
           <div className="text-center">
             <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-gradient-to-br from-rose-500 to-pink-600 mb-6 shadow-lg shadow-rose-500/30">
@@ -128,7 +128,7 @@ export default function DonationsPage() {
               </span>
             </h1>
             <p className="text-lg text-gray-300 max-w-2xl mx-auto">
-              Twoja dotacja pomaga nam rozwijać platformę, wspierać parafie i organizatorów 
+              Twoja darowizna pomaga nam rozwijać platformę, wspierać parafie i organizatorów
               w dotarciu do katolików z całej Polski. Każda złotówka ma znaczenie!
             </p>
           </div>
@@ -137,58 +137,31 @@ export default function DonationsPage() {
 
       {/* Main Content */}
       <div className="max-w-6xl mx-auto px-4 pb-16">
+        {cancelled && (
+          <div role="status" className="mb-6 flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-200">
+            <Info className="w-5 h-5 mt-0.5 flex-shrink-0" />
+            <p>Płatność została przerwana i nic nie zostało pobrane. Możesz spróbować ponownie.</p>
+          </div>
+        )}
+
         <div className="grid lg:grid-cols-3 gap-8">
           {/* Donation Form */}
           <div className="lg:col-span-2">
             <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 p-6 md:p-8">
-              {/* Frequency Selection */}
-              <div className="mb-8">
-                <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-                  <Calendar className="w-5 h-5 text-rose-400" />
-                  Częstotliwość dotacji
-                </h3>
-                <div className="grid grid-cols-2 gap-4">
-                  <button
-                    onClick={() => setFrequency('one-time')}
-                    className={`p-4 rounded-xl border-2 transition-all duration-200 ${
-                      frequency === 'one-time'
-                        ? 'border-rose-500 bg-rose-500/10 text-white'
-                        : 'border-gray-600 bg-gray-700/30 text-gray-300 hover:border-gray-500'
-                    }`}
-                  >
-                    <div className="font-semibold">Jednorazowo</div>
-                    <div className="text-sm opacity-70">Pojedyncza wpłata</div>
-                  </button>
-                  <button
-                    onClick={() => setFrequency('monthly')}
-                    className={`p-4 rounded-xl border-2 transition-all duration-200 relative ${
-                      frequency === 'monthly'
-                        ? 'border-rose-500 bg-rose-500/10 text-white'
-                        : 'border-gray-600 bg-gray-700/30 text-gray-300 hover:border-gray-500'
-                    }`}
-                  >
-                    <div className="absolute -top-2 -right-2 px-2 py-0.5 bg-gradient-to-r from-amber-500 to-orange-500 rounded-full text-xs font-bold text-white">
-                      Polecane
-                    </div>
-                    <div className="font-semibold">Miesięcznie</div>
-                    <div className="text-sm opacity-70">Stałe wsparcie</div>
-                  </button>
-                </div>
-              </div>
-
               {/* Amount Selection */}
               <div className="mb-8">
-                <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
+                <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
                   <Sparkles className="w-5 h-5 text-amber-400" />
                   Wybierz kwotę
-                </h3>
-                
-                {/* Quick Amount Buttons */}
-                <div className="grid grid-cols-4 gap-3 mb-4">
+                </h2>
+
+                <div className="grid grid-cols-4 gap-3 mb-4" role="group" aria-label="Szybki wybór kwoty">
                   {QUICK_AMOUNTS.map((amount) => (
                     <button
                       key={amount}
+                      type="button"
                       onClick={() => handleQuickAmountSelect(amount)}
+                      aria-pressed={selectedAmount === amount && !customAmount}
                       className={`py-4 px-3 rounded-xl font-bold text-lg transition-all duration-200 ${
                         selectedAmount === amount && !customAmount
                           ? 'bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow-lg shadow-rose-500/30 scale-105'
@@ -200,15 +173,20 @@ export default function DonationsPage() {
                   ))}
                 </div>
 
-                {/* Custom Amount Input */}
+                <label htmlFor="donation-amount" className="sr-only">Inna kwota w złotych</label>
                 <div className="relative">
                   <input
+                    id="donation-amount"
                     type="number"
+                    inputMode="decimal"
                     value={customAmount}
                     onChange={(e) => handleCustomAmountChange(e.target.value)}
                     placeholder="Inna kwota..."
-                    min="1"
-                    max="10000"
+                    min={DONATION_MIN_AMOUNT}
+                    max={DONATION_MAX_AMOUNT}
+                    step="1"
+                    aria-invalid={!!errors.amount}
+                    aria-describedby={errors.amount ? 'donation-amount-error' : undefined}
                     className={`w-full px-4 py-4 bg-gray-700/50 border rounded-xl text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-rose-500 transition-all ${
                       customAmount ? 'border-rose-500' : 'border-gray-600'
                     } ${errors.amount ? 'border-red-500 ring-2 ring-red-500/50' : ''}`}
@@ -217,60 +195,42 @@ export default function DonationsPage() {
                     PLN
                   </span>
                 </div>
-                
+
                 {errors.amount && (
-                  <p className="mt-2 text-red-400 text-sm">{errors.amount}</p>
+                  <p id="donation-amount-error" className="mt-2 text-red-400 text-sm">{errors.amount}</p>
                 )}
               </div>
 
-              {/* Payment Method */}
+              {/* Email */}
               <div className="mb-8">
-                <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-                  <CreditCard className="w-5 h-5 text-pink-400" />
-                  Metoda płatności
-                </h3>
-                <div className="grid grid-cols-3 gap-3">
-                  {[
-                    { id: 'card', label: 'Karta', icon: '💳' },
-                    { id: 'blik', label: 'BLIK', icon: '📱' },
-                    { id: 'transfer', label: 'Przelew', icon: '🏦' },
-                  ].map((method) => (
-                    <button
-                      key={method.id}
-                      onClick={() => setPaymentMethod(method.id as typeof paymentMethod)}
-                      className={`p-4 rounded-xl border-2 transition-all duration-200 flex flex-col items-center gap-2 ${
-                        paymentMethod === method.id
-                          ? 'border-rose-500 bg-rose-500/10 text-white'
-                          : 'border-gray-600 bg-gray-700/30 text-gray-300 hover:border-gray-500'
-                      }`}
-                    >
-                      <span className="text-2xl">{method.icon}</span>
-                      <span className="font-medium">{method.label}</span>
-                      {method.id === 'card' && paymentMethod === 'card' && (
-                        <Check className="w-4 h-4 text-rose-400" />
-                      )}
-                    </button>
-                  ))}
-                </div>
+                <label htmlFor="donation-email" className="text-lg font-semibold text-white mb-2 flex items-center gap-2">
+                  <Mail className="w-5 h-5 text-pink-400" />
+                  E-mail (opcjonalnie)
+                </label>
+                <p className="text-sm text-gray-400 mb-3">Wyślemy na niego podziękowanie i potwierdzenie wpłaty.</p>
+                <input
+                  id="donation-email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="twoj@email.pl"
+                  className="w-full px-4 py-4 bg-gray-700/50 border border-gray-600 rounded-xl text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                />
               </div>
 
               {/* Summary & Submit */}
               <div className="bg-gradient-to-r from-gray-700/50 to-gray-700/30 rounded-xl p-6 mb-6">
-                <div className="flex justify-between items-center mb-2">
-                  <span className="text-gray-300">Kwota dotacji:</span>
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-300">Kwota darowizny (jednorazowo):</span>
                   <span className="text-2xl font-bold text-white">
-                    {finalAmount || 0} zł
+                    {formatAmount(finalAmount && !Number.isNaN(finalAmount) ? finalAmount : 0)}
                   </span>
                 </div>
-                {frequency === 'monthly' && (
-                  <div className="flex justify-between items-center text-sm">
-                    <span className="text-gray-400">Częstotliwość:</span>
-                    <span className="text-amber-400">Co miesiąc</span>
-                  </div>
-                )}
               </div>
 
               <button
+                type="button"
                 onClick={handleSubmit}
                 disabled={isLoading || !finalAmount}
                 className="w-full py-4 px-6 bg-gradient-to-r from-rose-500 via-pink-500 to-rose-600 hover:from-rose-600 hover:via-pink-600 hover:to-rose-700 text-white font-bold text-lg rounded-xl transition-all duration-200 flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-rose-500/30 hover:shadow-rose-500/50"
@@ -278,7 +238,7 @@ export default function DonationsPage() {
                 {isLoading ? (
                   <>
                     <Loader2 className="w-5 h-5 animate-spin" />
-                    Przetwarzanie...
+                    Przekierowanie do płatności...
                   </>
                 ) : (
                   <>
@@ -289,45 +249,30 @@ export default function DonationsPage() {
               </button>
 
               <p className="text-center text-gray-500 text-sm mt-4">
-                🔒 Bezpieczna płatność przez certyfikowanego operatora
+                🔒 Płatność kartą lub BLIK-iem obsługuje Stripe — nie przechowujemy danych karty.
               </p>
             </div>
           </div>
 
           {/* Sidebar */}
           <div className="space-y-6">
-            {/* Recent Donors */}
             <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 p-6">
-              <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-                <Star className="w-5 h-5 text-amber-400" />
-                Ostatni darczyńcy
-              </h3>
-              <div className="space-y-3">
-                {RECENT_DONORS.map((donor, index) => (
-                  <div
-                    key={index}
-                    className="flex items-center justify-between p-3 bg-gray-700/30 rounded-lg"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-gradient-to-br from-rose-400 to-pink-500 flex items-center justify-center text-white text-sm font-bold">
-                        {donor.name[0]}
-                      </div>
-                      <div>
-                        <div className="text-white text-sm font-medium">{donor.name}</div>
-                        <div className="text-gray-500 text-xs">{donor.time}</div>
-                      </div>
-                    </div>
-                    <div className="text-rose-400 font-bold">{donor.amount} zł</div>
-                  </div>
-                ))}
-              </div>
+              <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                Jak to działa?
+              </h2>
+              <ol className="space-y-3 text-sm text-gray-300 list-decimal list-inside">
+                <li>Wybierz kwotę od {DONATION_MIN_AMOUNT} zł do 10 000 zł.</li>
+                <li>Zapłać kartą lub BLIK-iem na bezpiecznej stronie Stripe.</li>
+                <li>Wrócisz do nas, a jeśli podasz e-mail — dostaniesz podziękowanie.</li>
+              </ol>
             </div>
 
-            {/* Trust Badge */}
             <div className="bg-gradient-to-br from-rose-500/10 to-amber-500/10 rounded-2xl border border-rose-500/20 p-6 text-center">
               <Heart className="w-12 h-12 text-rose-400 mx-auto mb-3" fill="currentColor" />
-              <div className="text-3xl font-bold text-white mb-1">2,847</div>
-              <div className="text-gray-400">darczyńców w tym roku</div>
+              <p className="text-gray-300">
+                Dziękujemy, że pomagasz utrzymać portal bezpłatnym dla parafii, organizatorów i wiernych.
+              </p>
             </div>
           </div>
         </div>
@@ -338,10 +283,10 @@ export default function DonationsPage() {
             Na co przeznaczamy Twoje wsparcie?
           </h2>
           <p className="text-gray-400 text-center max-w-2xl mx-auto mb-10">
-            Każda złotówka jest wykorzystywana z rozwagą, aby wspierać rozwój 
+            Każda złotówka jest wykorzystywana z rozwagą, aby wspierać rozwój
             katolickiej wspólnoty w Polsce.
           </p>
-          
+
           <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
             {BENEFITS.map((benefit, index) => (
               <div
@@ -360,8 +305,8 @@ export default function DonationsPage() {
 
         {/* Back Link */}
         <div className="text-center mt-12">
-          <Link 
-            href="/" 
+          <Link
+            href="/"
             className="text-gray-400 hover:text-rose-400 transition-colors inline-flex items-center gap-2"
           >
             ← Wróć na stronę główną

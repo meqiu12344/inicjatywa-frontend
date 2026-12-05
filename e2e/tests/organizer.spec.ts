@@ -65,10 +65,10 @@ test.describe('Panel organizatora', () => {
     // 2. Termin
     await expect(page.getByRole('heading', { name: 'Termin wydarzenia' })).toBeVisible();
     const start = new Date(Date.now() + 40 * 24 * 3600 * 1000).toISOString().slice(0, 10);
-    await page.locator('input[name="start_date"]').fill(start);
-    await page.locator('input[name="start_time"]').fill('17:30');
-    await page.locator('input[name="end_date"]').fill(start);
-    await page.locator('input[name="end_time"]').fill('19:00');
+    await page.getByLabel('Data rozpoczęcia').fill(start);
+    await page.getByLabel('Godzina rozpoczęcia').fill('17:30');
+    await page.getByLabel('Data zakończenia').fill(start);
+    await page.getByLabel('Godzina zakończenia').fill('19:00');
     await next();
     // 3. Charakter
     await page.getByRole('group', { name: 'Rodzaj wydarzenia *' }).getByRole('button', { name: 'Nabożeństwo' }).click();
@@ -77,8 +77,13 @@ test.describe('Panel organizatora', () => {
     await page.getByRole('textbox', { name: 'Wpisz tag i naciśnij Enter' }).fill('różaniec');
     await page.keyboard.press('Enter');
     await next();
-    // 4. Lokalizacja — online, żeby nie zależeć od geokodowania adresu
-    await page.locator('label').filter({ hasText: 'Uczestnicy dołączają przez link' }).click();
+    // 4. Lokalizacja — online, żeby nie zależeć od geokodowania adresu. Forma uczestnictwa to prawdziwe
+    // radio (wcześniej display:none — bez klawiatury i czytnika ekranu), wybierane strzałkami.
+    const onsite = page.getByRole('radio', { name: /^Stacjonarne/ });
+    await expect(onsite).toBeChecked();
+    await onsite.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('radio', { name: /^Online/ })).toBeChecked();
     await page.locator('input[name="online_link"]').fill('https://example.com/rozaniec');
     await next();
     // 5. Uczestnicy — domyślnie bez limitu i bezpłatne

@@ -29,6 +29,8 @@ export interface Seed {
   >;
   /** Opłacone zamówienie użytkownika `user` na wydarzenie `events.tickets`. */
   tickets: { typeName: string; price: string; orderNumber: string; ticketCode: string };
+  /** Opłacona darowizna (strona /dotacje/dziekujemy). */
+  donation: { id: number; sessionId: string; amount: string };
   newsletter: {
     subscriberEmail: string;
     subscriberToken: string;

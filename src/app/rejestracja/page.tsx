@@ -279,7 +279,7 @@ export default function RegisterPage() {
 
     registerUser(payload, {
       onSuccess: () => {
-        toast.success('Konto utworzone! Sprawdź skrzynkę email aby aktywować konto.', { duration: 6000 });
+        // Komunikat pokazuje strona logowania (?registered=true) — tu byłby drugi, prawie taki sam toast.
         router.push('/logowanie?registered=true');
       },
       onError: (error: any) => {

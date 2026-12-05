@@ -134,7 +134,7 @@ export default function ManageNewsletterPage() {
               <Mail className="h-5 w-5 text-primary-700" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-gray-900">Zarzadzaj subskrypcja</h1>
+              <h1 className="text-2xl font-bold text-gray-900">Zarządzaj subskrypcją</h1>
               <p className="text-sm text-gray-600">{email}</p>
             </div>
           </div>
@@ -150,7 +150,7 @@ export default function ManageNewsletterPage() {
               <div>
                 <p className="font-medium text-gray-900">Aktywna subskrypcja</p>
                 <p className="text-sm text-gray-600">
-                  Wylaczenie opcji zatrzymuje wysylke newslettera, ale zachowuje Twoje wybory.
+                  Wyłączenie opcji zatrzymuje wysyłkę newslettera, ale zachowuje Twoje wybory.
                 </p>
               </div>
             </label>

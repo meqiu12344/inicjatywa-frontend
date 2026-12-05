@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  BACKEND_URL, FRONTEND_DIR, FRONTEND_PORT, log, waitForUrl,
+  BACKEND_URL, FRONTEND_DIR, FRONTEND_PORT, FRONTEND_URL, log, waitForUrl,
 } from './common.mjs';
 
 const DIST_DIR = '.next-e2e';
@@ -17,13 +17,14 @@ const env = {
   BACKEND_URL,
   NEXT_PUBLIC_API_URL: BACKEND_URL,
   NEXT_PUBLIC_API_BASE_URL: BACKEND_URL,
+  NEXT_PUBLIC_SITE_URL: FRONTEND_URL,
   // Tryb „test”: bez GA/Meta Pixel (testy nie mogą nabijać statystyk) i z paskiem środowiska testowego.
   NEXT_PUBLIC_APP_ENV: 'test',
   NEXT_PUBLIC_RECAPTCHA_SITE_KEY: '',
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_e2e_dummy',
 };
 const BUILD_ENV_KEYS = [
-  'BACKEND_URL', 'NEXT_PUBLIC_API_URL', 'NEXT_PUBLIC_API_BASE_URL', 'NEXT_PUBLIC_APP_ENV',
+  'BACKEND_URL', 'NEXT_PUBLIC_API_URL', 'NEXT_PUBLIC_API_BASE_URL', 'NEXT_PUBLIC_SITE_URL', 'NEXT_PUBLIC_APP_ENV',
   'NEXT_PUBLIC_RECAPTCHA_SITE_KEY', 'NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY',
 ];
 

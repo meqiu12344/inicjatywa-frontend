@@ -11,6 +11,8 @@ const env = {
   BACKEND_URL: BACKEND,
   NEXT_PUBLIC_API_URL: BACKEND,
   NEXT_PUBLIC_API_BASE_URL: BACKEND,
+  // Bezwzględne adresy w metadanych (og:url, canonical) — domyślnie wskazują produkcję.
+  NEXT_PUBLIC_SITE_URL: 'https://test.inicjatywakatolicka.pl',
   // Puste ID = brak tagów (i tak wyłączone przez NEXT_PUBLIC_APP_ENV=test).
   NEXT_PUBLIC_GA_MEASUREMENT_ID: '',
   NEXT_PUBLIC_GOOGLE_ADS_ID: '',

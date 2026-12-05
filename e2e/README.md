@@ -27,6 +27,8 @@ Pod `:8100` stoi małe proxy round-robin przed kilkoma procesami `runserver` (`:
 `E2E_BACKEND_PROCESSES`, domyślnie ⅓ wątków CPU, max 4) — jeden proces Pythona nie nadążał za
 przeglądarkami z kilku workerów. Log żądań i błędy Django: `e2e/.run/logs/`.
 Liczba workerów Playwrighta to domyślnie ⅓ wątków CPU (więcej przeglądarek = timeouty z braku CPU).
+Gdy komputer jest zajęty innymi programami (gry, komunikatory, aktualizacje), uruchamiaj z
+`npx playwright test --workers=2`, a pojedyncze porażki sprawdzaj przez `npx playwright test --last-failed`.
 
 - **Baza** — przy każdym starcie świeża SQLite w `e2e/.run/` z danymi z `manage.py seed_e2e`
   (konta, wydarzenia w różnych stanach, newsletter, bilety). Zmigrowana baza wzorcowa jest

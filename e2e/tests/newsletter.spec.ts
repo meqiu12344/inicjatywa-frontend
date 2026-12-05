@@ -51,12 +51,22 @@ test.describe('Newsletter', () => {
     await expect(page.getByText(/Wypisano z newslettera/).first()).toBeVisible();
   });
 
-  test('link wypisania z maila', async ({ page, mailbox }) => {
+  test('link wypisania z maila wymaga potwierdzenia', async ({ page, mailbox, api }) => {
     const { email, token } = await subscribe(page, mailbox);
     await page.goto(`/newsletter/potwierdz/${token}`);
+
+    // Samo otwarcie linku (jak robią skanery linków w poczcie) nie może wypisać.
     await page.goto(`/newsletter/wypisz/${token}`);
-    await expect(page.getByRole('heading', { level: 1, name: /Zosta.e. wypisany/ })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Wypisać Cię z newslettera?' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect((await api.get<{ is_active: boolean }>(`/api/newsletter/manage/${token}/`)).is_active).toBe(true);
+    await expect(page.getByRole('link', { name: 'Zmień preferencje zamiast wypisywać się' }))
+      .toHaveAttribute('href', `/newsletter/zarzadzaj/${token}`);
+
+    await page.getByRole('button', { name: 'Tak, wypisz mnie' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Wypisano Cię z newslettera' })).toBeVisible();
     await expect(page.getByText(email)).toBeVisible();
+    expect((await api.get<{ is_active: boolean }>(`/api/newsletter/manage/${token}/`)).is_active).toBe(false);
     await expect(page.getByRole('link', { name: 'Zapisz się ponownie' })).toBeVisible();
   });
 

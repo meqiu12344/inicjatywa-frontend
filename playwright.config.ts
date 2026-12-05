@@ -29,7 +29,9 @@ export default defineConfig({
     timezoneId: 'Europe/Warsaw',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    // Nagrywanie wideo każdego testu (ffmpeg) kosztuje CPU, a przy obciążonej maszynie zamykanie
+    // kontekstu potrafiło przekroczyć limit czasu testu. Lokalnie wystarcza trace (ma zrzuty ekranu).
+    video: isCI ? 'retain-on-failure' : 'off',
   },
   projects: [
     {

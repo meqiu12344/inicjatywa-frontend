@@ -10,6 +10,7 @@ import { pl } from 'date-fns/locale';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
+import { formatPln } from '@/lib/utils/polish';
 
 interface TicketType {
   id: number;
@@ -47,7 +48,7 @@ export default function EventTicketsPage({ params }: Props) {
   const router = useRouter();
   const [quantities, setQuantities] = useState<Record<number, number>>({});
   const [redirected, setRedirected] = useState(false);
-  const purchaseDisabledMessage = 'Zakup biletow jest tymczasowo wylaczony do czasu weryfikacji tej funkcji.';
+  const purchaseDisabledMessage = 'Zakup biletów jest tymczasowo wyłączony do czasu weryfikacji tej funkcji.';
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const hydrated = useHydration();
 
@@ -202,7 +203,7 @@ export default function EventTicketsPage({ params }: Props) {
                         )}
                       </div>
                       <div className="flex items-center gap-4">
-                        <div className="text-lg font-bold text-gray-900">{tt.price} PLN</div>
+                        <div className="text-lg font-bold text-gray-900">{formatPln(tt.price)}</div>
                         <input
                           type="number"
                           min={0}
@@ -219,7 +220,7 @@ export default function EventTicketsPage({ params }: Props) {
               </div>
 
               <div className="mt-6 flex items-center justify-between">
-                <div className="text-lg font-semibold">Suma: {total.toFixed(2)} PLN</div>
+                <div className="text-lg font-semibold">Suma: {formatPln(total)}</div>
                 {/*
                 <button
                   onClick={handleProceed}
@@ -230,7 +231,7 @@ export default function EventTicketsPage({ params }: Props) {
                 </button>
                 */}
                 <span className="text-sm font-medium text-amber-700">
-                  Przejscie do platnosci jest tymczasowo ukryte.
+                  Przejście do płatności jest tymczasowo ukryte.
                 </span>
               </div>
             </>

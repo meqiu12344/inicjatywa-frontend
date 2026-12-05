@@ -8,6 +8,7 @@ import { CreditCard } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
+import { formatPln } from '@/lib/utils/polish';
 
 interface TicketType {
   id: number;
@@ -27,7 +28,7 @@ interface Props {
 export default function CheckoutPage({ params }: Props) {
   const resolvedParams = use(params);
   const router = useRouter();
-  const purchaseDisabledMessage = 'Finalizacja zakupu jest tymczasowo wylaczona do czasu weryfikacji procesu biletowego.';
+  const purchaseDisabledMessage = 'Finalizacja zakupu jest tymczasowo wyłączona do czasu weryfikacji procesu biletowego.';
   const user = useAuthStore((state) => state.user);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const hydrated = useHydration();
@@ -200,12 +201,12 @@ export default function CheckoutPage({ params }: Props) {
                   return (
                     <li key={tt.id} className="flex justify-between">
                       <span>{tt.name} × {item.quantity}</span>
-                      <span>{(item.quantity * parseFloat(tt.price)).toFixed(2)} PLN</span>
+                      <span>{formatPln(item.quantity * parseFloat(tt.price))}</span>
                     </li>
                   );
                 })}
               </ul>
-              <div className="mt-4 font-semibold text-gray-900">Razem: {total.toFixed(2)} PLN</div>
+              <div className="mt-4 font-semibold text-gray-900">Razem: {formatPln(total)}</div>
             </div>
 
             {errorMessage && (
@@ -223,7 +224,7 @@ export default function CheckoutPage({ params }: Props) {
             */}
 
             <div className="text-sm font-medium text-amber-700">
-              Przycisk finalizacji platnosci jest tymczasowo ukryty.
+              Przycisk finalizacji płatności jest tymczasowo ukryty.
             </div>
           </form>
 
@@ -231,7 +232,7 @@ export default function CheckoutPage({ params }: Props) {
             {/* <Link href={`/bilety/zakup/${resolvedParams.eventId}`} className="text-indigo-600 hover:underline">
               ← Wróć do wyboru biletów
             </Link> */}
-            <span className="text-slate-500">Powrot do wyboru biletow jest tymczasowo ukryty.</span>
+            <span className="text-slate-500">Powrót do wyboru biletów jest tymczasowo ukryty.</span>
             <Link href="/moje-bilety" className="text-indigo-600 hover:underline">
               Moje bilety
             </Link>

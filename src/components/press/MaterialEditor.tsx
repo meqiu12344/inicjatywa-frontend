@@ -16,6 +16,7 @@ import {
 } from '@/lib/api/press';
 import { Feedback } from './PressFeedback';
 import { RightsFields } from './WorkspacePanels';
+import { RESULT_FORMS, pluralPl } from '@/lib/utils/polish';
 
 type EventChoice = { id: number; title: string; start_date: string; organizer: string; status: string };
 
@@ -137,7 +138,7 @@ function EventSelector({ material }: { material?: PressMaterial }) {
               <ChevronLeft size={18} />
             </button>
             <span>
-              Strona {page} · {events.data.count} wyników
+              Strona {page} · {events.data.count} {pluralPl(events.data.count, RESULT_FORMS)}
             </span>
             <button
               type="button"

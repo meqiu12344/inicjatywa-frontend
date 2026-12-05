@@ -10,11 +10,14 @@ test.describe('Bilety — kupujący', () => {
     // Stan na 2026-12: sprzedaż biletów przez platformę wyłączona do czasu weryfikacji funkcji.
     // Gdy zostanie włączona, ten test trzeba zastąpić testem zakupu (do przekierowania na Stripe).
     await page.goto(`/wydarzenia/${seed.events.tickets.slug}`);
-    await expect(page.getByText(/Zakup chwilowo wyłączony.*30[.,]00 zł/)).toBeVisible();
+    await expect(page.getByText(/Zakup chwilowo wyłączony.*30,00\s*zł/)).toBeVisible();
+    await expect(page.getByText('Zakup biletów przez platformę jest chwilowo wyłączony.')).toBeVisible();
 
     await page.goto(`/bilety/zakup/${seed.events.tickets.id}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Bilety na wydarzenie' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: seed.events.tickets.title })).toBeVisible();
+    await expect(page.getByText('Zakup biletów jest tymczasowo wyłączony do czasu weryfikacji tej funkcji.')).toBeVisible();
+    await expect(page.getByText(/30,00\s*zł/).first()).toBeVisible();
     await expect(page.getByRole('spinbutton')).toBeDisabled();
   });
 
