@@ -54,6 +54,15 @@ test('each payment mode restricts the checkout destination', () => {
   const { checkoutDestination } = sales();
   assert.equal(checkoutDestination('simulation', order, simulation), simulation);
   assert.equal(checkoutDestination('stripe_test', order, stripe), stripe);
+  const alternate = 'https://checkout.stripe.com/g/pay/cs_test_a123B#fidkdWxOYHwnPyd1blpxYHZx';
+  assert.equal(checkoutDestination('stripe_test', order, alternate), alternate);
+  for (const invalid of [
+    alternate.replace('cs_test_', 'cs_live_'), alternate.replace('/g/', '/s/'),
+    alternate.replace('.com/', '.com.example.org/'), alternate.replace('https:', 'http:'),
+    alternate.replace('a123B#', 'a123B/other#'), alternate.replace('cs_test_a123B', 'cs_test_'),
+  ]) {
+    assert.equal(checkoutDestination('stripe_test', order, invalid), null);
+  }
   for (const url of [stripe, simulation + 'x', simulation + '&extra=1', 'https://example.org' + simulation]) {
     assert.equal(checkoutDestination('simulation', order, url), null);
   }

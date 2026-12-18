@@ -40,7 +40,7 @@ test.describe('Bilety ze Stripe – lokalne odpowiedzi testowe', () => {
 
   test('Stripe Checkout wymaga łącznie 2 zł i otwiera sesję testową', async ({ page, seed }) => {
     const id = seed.events.tickets.id;
-    const url = 'https://checkout.stripe.com/c/pay/cs_test_ticket123';
+    const url = 'https://checkout.stripe.com/g/pay/cs_test_ticket123#test-fragment';
     await page.route(`**/api/tickets/event/${id}/types/`, route => route.fulfill({ json: {
       event: { ...seed.events.tickets, start_date: '2030-10-10T12:00:00Z' },
       checkout_mode: 'stripe_test', checkout_enabled: true,

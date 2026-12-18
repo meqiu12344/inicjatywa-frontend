@@ -140,7 +140,9 @@ export function checkoutDestination(mode: TicketCatalog['checkout_mode'], order:
   if (mode === 'simulation') {
     return url === `/bilety/zakup/symulacja?order_number=${order}` ? url : null;
   }
-  if (mode === 'stripe_test' && /^https:\/\/checkout\.stripe\.com\/c\/pay\/cs_test_[a-zA-Z0-9]+(?:[?#]|$)/.test(url)) {
+  // Stripe Checkout używa ścieżek /c/pay/ i /g/pay/. Zachowaj fragment sesji bez modyfikacji.
+  if (mode === 'stripe_test' && typeof url === 'string'
+    && /^https:\/\/checkout\.stripe\.com\/[cg]\/pay\/cs_test_[a-zA-Z0-9]+(?:[?#]|$)/.test(url)) {
     return url;
   }
   return null;
