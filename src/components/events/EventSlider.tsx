@@ -4,12 +4,14 @@ import { TrackedEventLink } from '@/components/events/TrackedEventLink';
 
 import { useRef, useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Calendar, MapPin, Heart, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Calendar, MapPin, Heart } from 'lucide-react';
 import { EventPoster } from '@/components/events/EventPoster';
+import { PromotedEventCard } from '@/components/events/PromotedEventCard';
 import { format } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import { clsx } from 'clsx';
 import { getPlaceLabel } from '@/lib/eventUtils';
+import { formatPln } from '@/lib/utils/polish';
 import type { EventListItem } from '@/types';
 
 interface EventSliderProps {
@@ -18,27 +20,18 @@ interface EventSliderProps {
   icon?: React.ReactNode;
   viewAllLink?: string;
   isLoading?: boolean;
-  showPromoBadges?: boolean;
+  variant?: 'default' | 'promoted';
   subtitle?: string;
 }
-
-// Promotion badge styles
-const promoBadgeStyles = {
-  gold: 'bg-gradient-to-r from-amber-400 to-yellow-500 text-amber-900',
-  silver: 'bg-gradient-to-r from-slate-300 to-slate-400 text-slate-800',
-  bronze: 'bg-gradient-to-r from-orange-300 to-orange-400 text-orange-900',
-};
-
-const promoBadgeLabels = {
-  gold: '🥇 Złoty',
-  silver: '🥈 Srebrny',
-  bronze: '🥉 Brązowy',
-};
 
 // Price type display
 function getPriceDisplay(event: EventListItem) {
   if (event.event_type === 'paid' || event.event_type === 'platform') {
-    return { text: 'Płatne', className: 'text-slate-700' };
+    const amount = Number(event.ticket_price);
+    const text = event.event_type === 'paid' && Number.isFinite(amount) && amount > 0
+      ? formatPln(amount)
+      : 'Płatne';
+    return { text, className: 'text-slate-700' };
   }
   if (event.event_type === 'voluntary') {
     return { text: 'Dobrowolna opłata', className: 'text-emerald-600', icon: Heart };
@@ -46,14 +39,11 @@ function getPriceDisplay(event: EventListItem) {
   if (event.event_type === 'ask_organizer') {
     return { text: 'Cena: zapytaj Organizatora', className: 'text-amber-600' };
   }
-  if (event.event_type === 'unknown') {
-    return null;
-  }
-  return { text: 'Bezpłatne', className: 'text-primary-600' };
+  return event.event_type === 'free' ? { text: 'Bezpłatne', className: 'text-primary-600' } : null;
 }
 
 // Slider Event Card Component
-function SliderEventCard({ event, showPromoBadge = false }: { event: EventListItem; showPromoBadge?: boolean }) {
+function SliderEventCard({ event }: { event: EventListItem }) {
   const [isHovered, setIsHovered] = useState(false);
   const eventUrl = `/wydarzenia/${event.slug}`;
   const dateDisplay = event.is_permanent
@@ -119,17 +109,6 @@ function SliderEventCard({ event, showPromoBadge = false }: { event: EventListIt
 
         {/* Content */}
         <div className="p-4">
-          {/* Plakietka pod plakatem, żeby nie zasłaniała jego treści */}
-          {showPromoBadge && event.promotion_level && (
-            <span
-              className={clsx(
-                'inline-block mb-2 px-3 py-1 rounded-full text-xs font-semibold',
-                promoBadgeStyles[event.promotion_level]
-              )}
-            >
-              {promoBadgeLabels[event.promotion_level]}
-            </span>
-          )}
           <h3 className="font-semibold text-slate-900 line-clamp-2 group-hover:text-primary-600 transition-colors mb-2">
             {event.title}
           </h3>
@@ -167,12 +146,13 @@ export function EventSlider({
   icon,
   viewAllLink,
   isLoading = false,
-  showPromoBadges = false,
+  variant = 'default',
   subtitle,
 }: EventSliderProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(true);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  const promoted = variant === 'promoted';
 
   // Deduplicate events by ID to prevent React key warnings
   const uniqueEvents = useMemo(() => {
@@ -208,7 +188,7 @@ export function EventSlider({
       }
       window.removeEventListener('resize', checkScrollButtons);
     };
-  }, [uniqueEvents]);
+  }, [uniqueEvents, isLoading, variant]);
 
   const scroll = (direction: 'left' | 'right') => {
     const container = scrollContainerRef.current;
@@ -226,9 +206,9 @@ export function EventSlider({
   }
 
   return (
-    <section className="py-8">
+    <section className="py-8" aria-label={title}>
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className={clsx('flex items-center justify-between mb-6', promoted && 'flex-wrap gap-2')}>
         <div className="flex items-center gap-3">
           {icon}
           <div>
@@ -240,7 +220,7 @@ export function EventSlider({
             )}
           </div>
         </div>
-        {viewAllLink && (
+        {viewAllLink && (!promoted || uniqueEvents.length >= 5) && (
           <Link
             href={viewAllLink}
             className="text-primary-600 hover:text-primary-700 font-medium text-sm flex items-center gap-1"
@@ -257,6 +237,7 @@ export function EventSlider({
         <button
           onClick={() => scroll('left')}
           disabled={!canScrollLeft}
+          aria-hidden={!canScrollLeft}
           className={clsx(
             'absolute -left-4 top-1/2 -translate-y-1/2 z-10',
             'w-10 h-10 bg-white rounded-full shadow-lg',
@@ -274,17 +255,23 @@ export function EventSlider({
         {/* Events Container */}
         <div
           ref={scrollContainerRef}
-          className="flex gap-5 overflow-x-auto scrollbar-hide pb-4 -mx-2 px-2"
+          className={clsx(
+            'flex gap-5 overflow-x-auto scrollbar-hide pb-4 -mx-2 px-2',
+            promoted && 'snap-x snap-mandatory scroll-px-2 pt-2 -mt-2'
+          )}
           style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
         >
           {isLoading
             ? [...Array(5)].map((_, i) => <SliderEventCardSkeleton key={i} />)
-            : uniqueEvents.map((event) => (
-                <SliderEventCard
+            : uniqueEvents.map((event) => promoted ? (
+                <PromotedEventCard
                   key={event.id}
                   event={event}
-                  showPromoBadge={showPromoBadges}
+                  count={uniqueEvents.length}
+                  price={getPriceDisplay(event)?.text}
                 />
+              ) : (
+                <SliderEventCard key={event.id} event={event} />
               ))}
         </div>
 
@@ -292,6 +279,7 @@ export function EventSlider({
         <button
           onClick={() => scroll('right')}
           disabled={!canScrollRight}
+          aria-hidden={!canScrollRight}
           className={clsx(
             'absolute -right-4 top-1/2 -translate-y-1/2 z-10',
             'w-10 h-10 bg-white rounded-full shadow-lg',
