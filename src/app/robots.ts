@@ -21,6 +21,7 @@ export default function robots(): MetadataRoute.Robots {
         '/rejestracja',
         '/reset-hasla',
         '/resetuj-haslo',
+        '/dotacje/dziekujemy',
       ],
     },
   };

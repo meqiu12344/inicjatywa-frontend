@@ -30,6 +30,7 @@ import {
   writeSearchLocation, searchFiltersKey, searchPlaceKey,
 } from '@/lib/searchFilters';
 import type { ClassificationChoice, ClassificationDimension, EventListItem, EventFilters, EventType, LocationType } from '@/types';
+import { EVENT_FORMS, pluralPl } from '@/lib/utils/polish';
 
 // Date presets
 const getDatePresets = () => {
@@ -767,7 +768,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                 </span>
               ) : (
                 <>
-                  Znaleziono <span className="text-primary-600">{totalCount}</span> wydarzeń
+                  Znaleziono <span className="text-primary-600">{totalCount}</span> {pluralPl(totalCount, EVENT_FORMS)}
                 </>
               )}
             </h2>

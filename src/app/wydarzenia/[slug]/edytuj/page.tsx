@@ -761,6 +761,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                       </label>
                       <input
                         type="date"
+                        aria-label="Data rozpoczęcia"
                         {...register('start_date', { required: 'Data jest wymagana' })}
                         onPaste={(e) => handleDatePaste(e, 'start_date', 'start_time')}
                         onKeyDown={(e) => handleDateKeyDown(e, 'start_date', 'start_time')}
@@ -776,6 +777,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                       </label>
                       <input
                         type="time"
+                        aria-label="Godzina rozpoczęcia"
                         {...register('start_time')}
                         onPaste={(e) => handleTimePaste(e, 'start_time')}
                         onKeyDown={(e) => handleTimeKeyDown(e, 'start_time')}
@@ -828,6 +830,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                         </label>
                         <input
                           type="date"
+                          aria-label="Data zakończenia"
                           {...register('end_date')}
                           onPaste={(e) => handleDatePaste(e, 'end_date', 'end_time')}
                           onKeyDown={(e) => handleDateKeyDown(e, 'end_date', 'end_time')}
@@ -840,6 +843,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                         </label>
                         <input
                           type="time"
+                          aria-label="Godzina zakończenia"
                           {...register('end_time')}
                           onPaste={(e) => handleTimePaste(e, 'end_time')}
                           onKeyDown={(e) => handleTimeKeyDown(e, 'end_time')}
@@ -1021,10 +1025,12 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                         key={value}
                         className={`
                           flex flex-col items-center gap-2 p-4 border-2 rounded-xl cursor-pointer transition-all text-center
+                          focus-within:ring-2 focus-within:ring-primary-500 focus-within:ring-offset-2
                           ${watchLocationType === value ? 'border-primary-500 bg-primary-50' : 'border-gray-200 hover:border-primary-300'}
                         `}
                       >
-                        <input type="radio" value={value} {...register('location_type')} className="hidden" />
+                        {/* sr-only zamiast hidden: display:none wyłączało wybór z klawiatury i czytników ekranu. */}
+                        <input type="radio" value={value} {...register('location_type')} className="sr-only" />
                         <Icon className="w-6 h-6 text-primary-500" />
                         <span className="font-medium text-sm text-gray-900">{label}</span>
                         <span className="text-xs text-gray-500">{description}</span>
@@ -1480,6 +1486,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                         <div className="grid grid-cols-2 gap-2">
                           <input
                             type="date"
+                            aria-label="Bilety dostępne od — data"
                             {...register('available_from_date')}
                             onPaste={(e) => handleDatePaste(e, 'available_from_date', 'available_from_time')}
                             onKeyDown={(e) => handleDateKeyDown(e, 'available_from_date', 'available_from_time')}
@@ -1487,6 +1494,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                           />
                           <input
                             type="time"
+                            aria-label="Bilety dostępne od — godzina"
                             {...register('available_from_time')}
                             onPaste={(e) => handleTimePaste(e, 'available_from_time')}
                             onKeyDown={(e) => handleTimeKeyDown(e, 'available_from_time')}
@@ -1502,6 +1510,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                         <div className="grid grid-cols-2 gap-2">
                           <input
                             type="date"
+                            aria-label="Bilety dostępne do — data"
                             {...register('available_to_date')}
                             onPaste={(e) => handleDatePaste(e, 'available_to_date', 'available_to_time')}
                             onKeyDown={(e) => handleDateKeyDown(e, 'available_to_date', 'available_to_time')}
@@ -1509,6 +1518,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                           />
                           <input
                             type="time"
+                            aria-label="Bilety dostępne do — godzina"
                             {...register('available_to_time')}
                             onPaste={(e) => handleTimePaste(e, 'available_to_time')}
                             onKeyDown={(e) => handleTimeKeyDown(e, 'available_to_time')}

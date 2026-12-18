@@ -222,6 +222,9 @@ export interface PromotionStatus {
 
 export interface EventListItem extends RecurrenceInfo {
   id: number;
+  // Dodatkowe pola listy /events/promoted/.
+  short_description?: string;
+  ticket_price?: string | number | null;
   // Zasób bez terminu (aplikacja, media, wydarzenie stałe) — w wynikach za aktualnymi wydarzeniami
   is_resource?: boolean;
   organizer_id?: number;

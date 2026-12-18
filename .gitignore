@@ -5,6 +5,15 @@ node_modules/
 
 # Testing
 coverage/
+/test-results/
+/playwright-report/
+/blob-report/
+/e2e/.run/
+/e2e/.cache/
+/e2e/.auth/
+
+# Next.js build dla testów E2E
+.next-e2e/
 
 # Next.js
 .next/

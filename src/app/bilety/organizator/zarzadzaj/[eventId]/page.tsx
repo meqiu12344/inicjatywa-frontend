@@ -16,6 +16,7 @@ interface Props {
 interface TicketType {
   id: number;
   name: string;
+  description?: string;
   price: number;
   quantity_total: number;
   quantity_sold: number;
@@ -91,9 +92,9 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
   }, [hydrated, isAuthenticated, router]);
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['ticket-types', resolvedParams.eventId],
+    queryKey: ['organizer-ticket-types', resolvedParams.eventId],
     queryFn: async () => {
-      const response = await apiClient.get(`/tickets/event/${resolvedParams.eventId}/types/`);
+      const response = await apiClient.get(`/tickets/organizer/event/${resolvedParams.eventId}/`);
       return response.data as TicketTypesResponse;
     },
     enabled: isAuthenticated && !!resolvedParams.eventId,
@@ -129,7 +130,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
         is_active: true,
         is_hidden: false,
       });
-      queryClient.invalidateQueries({ queryKey: ['ticket-types', resolvedParams.eventId] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-ticket-types', resolvedParams.eventId] });
     },
     onError: (error) => {
       setFormMessage({ type: 'error', text: getErrorMessage(error, 'Nie udało się dodać biletu.') });
@@ -141,7 +142,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
       return apiClient.delete(`/tickets/organizer/event/${resolvedParams.eventId}/types/${typeId}/`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['ticket-types', resolvedParams.eventId] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-ticket-types', resolvedParams.eventId] });
     },
     onError: (error: any) => {
       const message = getErrorMessage(error, 'Nie udało się usunąć biletu.');
@@ -156,7 +157,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
     onSuccess: () => {
       setFormMessage({ type: 'success', text: 'Bilet został zaktualizowany.' });
       setEditingId(null);
-      queryClient.invalidateQueries({ queryKey: ['ticket-types', resolvedParams.eventId] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-ticket-types', resolvedParams.eventId] });
     },
     onError: (error) => {
       setFormMessage({ type: 'error', text: getErrorMessage(error, 'Nie udało się zaktualizować biletu.') });
@@ -168,7 +169,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
     const toTimePart = (iso?: string | null) => iso ? iso.slice(11, 16) : '';
     setEditFormData({
       name: type.name,
-      description: '',
+      description: type.description || '',
       price: String(type.price),
       quantity: String(type.quantity_total),
       max_per_order: String(type.max_per_order),
@@ -315,7 +316,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                       <input
                         type="number"
                         step="0.01"
-                        value={formData.price}
+                        required min="0.50" value={formData.price}
                         onChange={(e) => setFormData((prev) => ({ ...prev, price: e.target.value }))}
                         className="input w-full"
                         placeholder="0.00"
@@ -336,7 +337,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                       <label className="block text-sm font-medium text-gray-700 mb-2">Pula</label>
                       <input
                         type="number"
-                        value={formData.quantity}
+                        required min="1" value={formData.quantity}
                         onChange={(e) => setFormData((prev) => ({ ...prev, quantity: e.target.value }))}
                         className="input w-full"
                         placeholder="100"
@@ -346,7 +347,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                       <label className="block text-sm font-medium text-gray-700 mb-2">Max na zamówienie</label>
                       <input
                         type="number"
-                        value={formData.max_per_order}
+                        required min="1" max="50" value={formData.max_per_order}
                         onChange={(e) => setFormData((prev) => ({ ...prev, max_per_order: e.target.value }))}
                         className="input w-full"
                         placeholder="5"
@@ -460,7 +461,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                             </div>
                             <div>
                               <label className="block text-sm font-medium text-gray-700 mb-1">Cena (PLN)</label>
-                              <input type="number" step="0.01" value={editFormData.price} onChange={(e) => setEditFormData((p) => ({ ...p, price: e.target.value }))} className="input w-full" />
+                              <input type="number" step="0.01" required min="0.50" value={editFormData.price} onChange={(e) => setEditFormData((p) => ({ ...p, price: e.target.value }))} className="input w-full" />
                             </div>
                           </div>
                           <div>
@@ -470,11 +471,11 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                             <div>
                               <label className="block text-sm font-medium text-gray-700 mb-1">Pula</label>
-                              <input type="number" value={editFormData.quantity} onChange={(e) => setEditFormData((p) => ({ ...p, quantity: e.target.value }))} className="input w-full" />
+                              <input type="number" required min="1" value={editFormData.quantity} onChange={(e) => setEditFormData((p) => ({ ...p, quantity: e.target.value }))} className="input w-full" />
                             </div>
                             <div>
                               <label className="block text-sm font-medium text-gray-700 mb-1">Max na zamówienie</label>
-                              <input type="number" value={editFormData.max_per_order} onChange={(e) => setEditFormData((p) => ({ ...p, max_per_order: e.target.value }))} className="input w-full" />
+                              <input type="number" required min="1" max="50" value={editFormData.max_per_order} onChange={(e) => setEditFormData((p) => ({ ...p, max_per_order: e.target.value }))} className="input w-full" />
                             </div>
                             <div className="flex items-center gap-4 pt-6">
                               <label className="flex items-center gap-2 text-sm text-gray-700">

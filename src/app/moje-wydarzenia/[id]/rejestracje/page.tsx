@@ -14,7 +14,7 @@ import {
   Send, Loader2
 } from 'lucide-react';
 import { get, post, patch, del, getErrorMessage } from '@/lib/api/client';
-import { useAuthStore } from '@/stores/authStore';
+import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 
 interface Registration {
@@ -61,7 +61,8 @@ export default function EventRegistrationsPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { isAuthenticated, user } = useAuthStore();
-  
+  const hydrated = useHydration();
+
   const eventId = params.id as string;
   
   const [searchQuery, setSearchQuery] = useState('');
@@ -182,7 +183,7 @@ export default function EventRegistrationsPage() {
       setMessageBody('');
     },
     onError: (error: any) => {
-      const message = error?.response?.data?.error || 'Nie udało się wysłać wiadomości';
+      const message = getErrorMessage(error, 'Nie udało się wysłać wiadomości');
       toast.error(message);
     },
   });
@@ -289,13 +290,14 @@ export default function EventRegistrationsPage() {
     setCurrentPage(1);
   };
 
+  // Sesja jest w localStorage — przed hydratacją store'a isAuthenticated jest zawsze false.
   useEffect(() => {
-    if (!isAuthenticated) {
-      router.push('/logowanie');
+    if (hydrated && !isAuthenticated) {
+      router.push(`/logowanie?redirect=/moje-wydarzenia/${eventId}/rejestracje`);
     }
-  }, [isAuthenticated, router]);
+  }, [hydrated, isAuthenticated, router, eventId]);
 
-  if (!isAuthenticated) {
+  if (!hydrated || !isAuthenticated) {
     return null;
   }
 

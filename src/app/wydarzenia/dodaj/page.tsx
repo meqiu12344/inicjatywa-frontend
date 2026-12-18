@@ -22,6 +22,7 @@ import { authApi } from '@/lib/api/auth';
 import { paymentsApi } from '@/lib/api/payments';
 import { locationsApi, normalizeAddressQuery } from '@/lib/api/locations';
 import { getBackendUrl, getPublicApiBaseUrl } from '@/lib/env';
+import { TICKET_SALES_ENABLED } from '@/lib/ticketSales';
 import { TAG_MAX_LENGTH, TAG_TOO_LONG_MESSAGE, mergeTags, parsePastedDateTime } from '@/lib/utils/datetime';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
@@ -30,6 +31,7 @@ import { LOCATION_TYPE_ICONS } from '@/components/events/locationTypeIcons';
 import { TicketType, ClassificationChoice, ClassificationField, EventType, GraphicType, LocationType, RecurrenceRule } from '@/types';
 import { RecurrenceFields } from '@/components/events/RecurrenceFields';
 import { DEFAULT_IK_CARD_VARIANT, EventGraphicPicker, IkCardPreview } from '@/components/events/EventGraphicPicker';
+import { getErrorMessage } from '@/lib/api/client';
 
 // Dynamic import for CKEditor (uses window)
 const CKEditorComponent = dynamic(
@@ -801,7 +803,7 @@ export default function CreateEventPage() {
       window.location.href = response.checkout_url;
     },
     onError: (error: any) => {
-      const message = error?.response?.data?.error || error?.message || 'Nie udało się utworzyć wydarzenia';
+      const message = getErrorMessage(error, 'Nie udało się utworzyć wydarzenia');
       toast.error(message);
     },
   });
@@ -886,7 +888,7 @@ export default function CreateEventPage() {
       router.push('/moje-wydarzenia');
     },
     onError: (error: any) => {
-      const message = error?.response?.data?.error || error?.message || 'Nie udało się utworzyć wydarzenia';
+      const message = getErrorMessage(error, 'Nie udało się utworzyć wydarzenia');
       toast.error(message);
     },
   });
@@ -1299,6 +1301,10 @@ export default function CreateEventPage() {
 
         // Validate platform ticket types
         if (watchEventType === 'platform') {
+          if (!TICKET_SALES_ENABLED) {
+            toast.error('Sprzedaż przez platformę jest wyłączona.');
+            return false;
+          }
           if (!watchTicketTypes || watchTicketTypes.length === 0) {
             toast.error('Musisz dodać co najmniej jeden typ biletu dla wydarzenia z biletami przez platformę.');
             return false;
@@ -1310,12 +1316,13 @@ export default function CreateEventPage() {
               toast.error(`Bilet #${i + 1}: Nazwa jest wymagana`);
               return false;
             }
-            if (tt.price === undefined || tt.price < 0) {
-              toast.error(`Bilet #${i + 1}: Cena musi być większa lub równa 0`);
+            if (!tt.price || !Number.isFinite(tt.price) || tt.price < 0.50) {
+              toast.error(`Bilet #${i + 1}: podaj cenę co najmniej 0,50 zł.`);
               return false;
             }
-            if (!tt.quantity || tt.quantity < 1) {
-              toast.error(`Bilet #${i + 1}: Ilość musi być co najmniej 1`);
+            if (!tt.quantity || !Number.isInteger(tt.quantity) || tt.quantity < 1
+              || !tt.max_per_order || !Number.isInteger(tt.max_per_order) || tt.max_per_order < 1 || tt.max_per_order > 50) {
+              toast.error(`Bilet #${i + 1}: podaj liczbę biletów oraz limit od 1 do 50 sztuk na zamówienie.`);
               return false;
             }
           }
@@ -1714,6 +1721,7 @@ export default function CreateEventPage() {
                       <label className="form-label-small">Data rozpoczęcia *</label>
                       <input
                         type="date"
+                        aria-label="Data rozpoczęcia"
                         {...register('start_date', { required: 'Data jest wymagana' })}
                         onPaste={(e) => handleDatePaste(e, 'start_date', 'start_time')}
                         onKeyDown={(e) => handleDateKeyDown(e, 'start_date', 'start_time')}
@@ -1727,6 +1735,7 @@ export default function CreateEventPage() {
                       <label className="form-label-small">Godzina rozpoczęcia (opcjonalnie)</label>
                       <input
                         type="time"
+                        aria-label="Godzina rozpoczęcia"
                         {...register('start_time')}
                         onPaste={(e) => handleTimePaste(e, 'start_time')}
                         onKeyDown={(e) => handleTimeKeyDown(e, 'start_time')}
@@ -1778,6 +1787,7 @@ export default function CreateEventPage() {
                         <label className="form-label-small">Data zakończenia</label>
                         <input
                           type="date"
+                          aria-label="Data zakończenia"
                           {...register('end_date')}
                           onPaste={(e) => handleDatePaste(e, 'end_date', 'end_time')}
                           onKeyDown={(e) => handleDateKeyDown(e, 'end_date', 'end_time')}
@@ -1794,6 +1804,7 @@ export default function CreateEventPage() {
                         <label className="form-label-small">Godzina zakończenia</label>
                         <input
                           type="time"
+                          aria-label="Godzina zakończenia"
                           {...register('end_time')}
                           onPaste={(e) => handleTimePaste(e, 'end_time')}
                           onKeyDown={(e) => handleTimeKeyDown(e, 'end_time')}
@@ -1971,10 +1982,12 @@ export default function CreateEventPage() {
                           key={value}
                           className={`
                             flex flex-col items-center gap-2 p-4 border-2 rounded-xl cursor-pointer transition-all text-center
+                            focus-within:ring-2 focus-within:ring-blue-500 focus-within:ring-offset-2
                             ${watchLocationType === value ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-blue-300'}
                           `}
                         >
-                          <input type="radio" value={value} {...register('location_type')} className="hidden" />
+                          {/* sr-only zamiast hidden: display:none wyłączało wybór z klawiatury i czytników ekranu. */}
+                          <input type="radio" value={value} {...register('location_type')} className="sr-only" />
                           <Icon className="w-6 h-6 text-blue-500" />
                           <span className="font-medium text-sm">{label}</span>
                           <span className="text-xs text-gray-500">{description}</span>
@@ -2372,29 +2385,27 @@ export default function CreateEventPage() {
                       </div>
                     </div>
 
-                    {/* Platform Tickets - tymczasowo wylaczone */}
-                    {/*
-                    <div
-                      onClick={() => setValue('event_type', 'platform')}
-                      className={`event-type-option ${watchEventType === 'platform' ? 'selected' : ''}`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <input
-                          type="radio"
-                          checked={watchEventType === 'platform'}
-                          onChange={() => {}}
-                          className="mt-1 w-5 h-5"
-                        />
-                        <div>
-                          <span className="font-medium text-gray-900 flex items-center gap-2">
-                            <Ticket className="w-5 h-5 text-blue-500" />
-                            Bilety przez naszą platformę
-                          </span>
-                          <p className="text-sm text-gray-500 mt-1">Sprzedawaj bilety bezpośrednio przez nasz system (prowizja 10%, min. 2 PLN)</p>
+                    {TICKET_SALES_ENABLED && (
+                      <label
+                        className={`event-type-option block ${watchEventType === 'platform' ? 'selected' : ''}`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <input
+                            type="radio"
+                            checked={watchEventType === 'platform'}
+                            onChange={() => setValue('event_type', 'platform')}
+                            className="mt-1 w-5 h-5"
+                          />
+                          <div>
+                            <span className="font-medium text-gray-900 flex items-center gap-2">
+                              <Ticket className="w-5 h-5 text-blue-500" />
+                              Bilety przez naszą platformę
+                            </span>
+                            <p className="text-sm text-gray-500 mt-1">Sprzedaż testowa. Płatności są symulowane i nie pobierają pieniędzy.</p>
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                    */}
+                      </label>
+                    )}
 
                     {/* External Tickets */}
                     <div
@@ -2533,6 +2544,7 @@ export default function CreateEventPage() {
                                 <input
                                   type="number"
                                   step="0.01"
+                                  min="0.50"
                                   {...register(`ticket_types.${index}.price` as const, { valueAsNumber: true })}
                                   className="form-input"
                                   placeholder="0.00"
@@ -2541,7 +2553,7 @@ export default function CreateEventPage() {
                               <div>
                                 <label className="form-label-small">Ilość *</label>
                                 <input
-                                  type="number"
+                                  type="number" min="1"
                                   {...register(`ticket_types.${index}.quantity` as const, { valueAsNumber: true })}
                                   className="form-input"
                                   placeholder="100"
@@ -2563,7 +2575,7 @@ export default function CreateEventPage() {
                                 <input
                                   type="number"
                                   min="1"
-                                  max="10"
+                                  max="50"
                                   {...register(`ticket_types.${index}.max_per_order` as const, { valueAsNumber: true })}
                                   className="form-input"
                                   placeholder="5"
@@ -2622,6 +2634,7 @@ export default function CreateEventPage() {
                         <div className="grid grid-cols-2 gap-2">
                           <input
                             type="date"
+                            aria-label="Bilety dostępne od — data"
                             {...register('available_from_date')}
                             onPaste={(e) => handleDatePaste(e, 'available_from_date', 'available_from_time')}
                             onKeyDown={(e) => handleDateKeyDown(e, 'available_from_date', 'available_from_time')}
@@ -2629,6 +2642,7 @@ export default function CreateEventPage() {
                           />
                           <input
                             type="time"
+                            aria-label="Bilety dostępne od — godzina"
                             {...register('available_from_time')}
                             onPaste={(e) => handleTimePaste(e, 'available_from_time')}
                             onKeyDown={(e) => handleTimeKeyDown(e, 'available_from_time')}
@@ -2644,6 +2658,7 @@ export default function CreateEventPage() {
                         <div className="grid grid-cols-2 gap-2">
                           <input
                             type="date"
+                            aria-label="Bilety dostępne do — data"
                             {...register('available_to_date')}
                             onPaste={(e) => handleDatePaste(e, 'available_to_date', 'available_to_time')}
                             onKeyDown={(e) => handleDateKeyDown(e, 'available_to_date', 'available_to_time')}
@@ -2651,6 +2666,7 @@ export default function CreateEventPage() {
                           />
                           <input
                             type="time"
+                            aria-label="Bilety dostępne do — godzina"
                             {...register('available_to_time')}
                             onPaste={(e) => handleTimePaste(e, 'available_to_time')}
                             onKeyDown={(e) => handleTimeKeyDown(e, 'available_to_time')}

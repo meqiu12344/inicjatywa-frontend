@@ -1,3 +1,5 @@
+import { cache } from 'react';
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import EventPageClient from './EventPageClient';
 import { getBackendUrl } from '@/lib/env';
@@ -7,7 +9,49 @@ interface EventPageProps {
   params: Promise<{ slug: string }>;
 }
 
-async function getEvent(slug: string): Promise<Event | null> {
+// Wydarzenia, które nie są publicznie wystawione (moderacja, ukryte, szkic), da się otworzyć z linku,
+// ale nie powinny trafić do wyszukiwarek.
+const INDEXABLE_STATUSES = new Set(['public', 'closed']);
+
+function plainDescription(event: Event): string {
+  const source = event.meta_description || event.description || '';
+  const text = source.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  return text.length > 160 ? `${text.slice(0, 157).trimEnd()}…` : text;
+}
+
+export async function generateMetadata({ params }: EventPageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const event = await getEvent(slug).catch(() => null);
+  if (!event) {
+    return { title: 'Nie znaleziono wydarzenia' };
+  }
+
+  const description = plainDescription(event);
+  const url = `/wydarzenia/${event.slug}`;
+  const image = [event.image, event.image_thumbnail].find((src) => src?.startsWith('http'));
+  return {
+    title: event.title,
+    description,
+    alternates: { canonical: url },
+    openGraph: {
+      type: 'website',
+      title: event.title,
+      description,
+      url,
+      ...(image ? { images: [{ url: image, alt: event.title }] } : {}),
+    },
+    twitter: {
+      card: image ? 'summary_large_image' : 'summary',
+      title: event.title,
+      description,
+      ...(image ? { images: [image] } : {}),
+    },
+    ...(INDEXABLE_STATUSES.has(event.status) ? {} : { robots: { index: false, follow: false } }),
+  };
+}
+
+// cache(): generateMetadata i strona korzystają z jednego zapytania do API w ramach żądania.
+const getEvent = cache(async (slug: string): Promise<Event | null> => {
   const url = `${getBackendUrl()}/api/events/${encodeURIComponent(slug)}/`;
   let response: Response | undefined;
   let lastError: unknown;
@@ -47,7 +91,7 @@ async function getEvent(slug: string): Promise<Event | null> {
   }
 
   return response.json() as Promise<Event>;
-}
+});
 
 export default async function EventPage({ params }: EventPageProps) {
   const { slug } = await params;

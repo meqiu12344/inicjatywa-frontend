@@ -8,6 +8,7 @@ import { useForm } from 'react-hook-form';
 import { Eye, EyeOff, Mail, Lock, LogIn, Loader2, AlertCircle, CheckCircle2, MailWarning } from 'lucide-react';
 import ReCAPTCHA from 'react-google-recaptcha';
 import { useAuth } from '@/hooks/useAuth';
+import { getErrorMessage } from '@/lib/api/client';
 import { clsx } from 'clsx';
 import toast from 'react-hot-toast';
 
@@ -17,24 +18,8 @@ interface LoginFormData {
 }
 
 /** Pull a human-friendly message out of any DRF/axios error shape */
-function extractErrorMessage(error: any): string {
-  const data = error?.response?.data;
-  if (data) {
-    if (typeof data === 'string' && data.length < 300) return data;
-    if (typeof data.message === 'string') return data.message;
-    if (typeof data.detail === 'string') return data.detail;
-    if (typeof data.error === 'string') return data.error;
-    if (Array.isArray(data.non_field_errors)) return data.non_field_errors.join(' ');
-    if (typeof data === 'object') {
-      const parts: string[] = [];
-      for (const v of Object.values(data)) {
-        if (Array.isArray(v)) parts.push(...v.map(String));
-        else if (typeof v === 'string') parts.push(v);
-      }
-      if (parts.length) return parts.join(' ');
-    }
-  }
-  return error?.message || 'Wystąpił nieoczekiwany błąd. Spróbuj ponownie.';
+function extractErrorMessage(error: unknown): string {
+  return getErrorMessage(error, 'Nie udało się zalogować. Spróbuj ponownie.');
 }
 
 function LoginContent() {

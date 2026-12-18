@@ -217,34 +217,91 @@ export async function del<T>(url: string, config?: AxiosRequestConfig): Promise<
   return response.data;
 }
 
-// Error helper — handles all DRF error shapes
+// Names of API fields → labels the user knows from the forms. A DRF field error like
+// "To pole jest wymagane." means nothing without saying which field it is about.
+const FIELD_LABELS: Record<string, string> = {
+  title: 'Tytuł',
+  description: 'Opis',
+  short_description: 'Krótki opis',
+  start_date: 'Data rozpoczęcia',
+  end_date: 'Data zakończenia',
+  location: 'Lokalizacja',
+  city: 'Miejscowość',
+  address: 'Adres',
+  postal_code: 'Kod pocztowy',
+  online_link: 'Link do transmisji',
+  ticket_url: 'Link do biletów',
+  ticket_price: 'Cena biletu',
+  ticket_types: 'Bilety',
+  participant_limit: 'Limit uczestników',
+  max_participants: 'Limit uczestników',
+  available_from: 'Sprzedaż biletów od',
+  available_to: 'Sprzedaż biletów do',
+  image: 'Plakat',
+  tags: 'Tagi',
+  categories: 'Kategorie',
+  event_types: 'Rodzaj wydarzenia',
+  audiences: 'Dla kogo',
+  topics: 'Tematyka',
+  resource_types: 'Zasoby',
+  recurrence: 'Powtarzanie',
+  recurrence_weekdays: 'Dni tygodnia',
+  organizer_website: 'Strona organizatora',
+  email: 'E-mail',
+  password: 'Hasło',
+  password_confirm: 'Powtórzone hasło',
+  new_password: 'Nowe hasło',
+  username: 'Nazwa użytkownika',
+  first_name: 'Imię',
+  last_name: 'Nazwisko',
+  phone: 'Telefon',
+  phone_number: 'Telefon',
+  contact_phone: 'Telefon kontaktowy',
+  organization_name: 'Nazwa organizacji',
+  website: 'Strona internetowa',
+  motivation: 'Motywacja',
+  logo: 'Logo',
+};
+
+const NO_CONNECTION = 'Brak połączenia z serwerem. Sprawdź internet i spróbuj ponownie.';
+const TOO_MANY_REQUESTS = 'Za dużo prób w krótkim czasie. Odczekaj chwilę i spróbuj ponownie.';
+const SERVER_UNAVAILABLE = 'Serwer chwilowo nie odpowiada. Spróbuj ponownie za kilka minut.';
+
+/** Collect DRF field errors (also nested: location.city, ticket_types[0].name) as readable sentences. */
+function collectFieldMessages(value: unknown, label?: string): string[] {
+  if (typeof value === 'string') {
+    // Prefix with the field label unless the message already names the field.
+    return [label && !value.toLowerCase().includes(label.toLowerCase()) ? `${label}: ${value}` : value];
+  }
+  if (Array.isArray(value)) return value.flatMap((item) => collectFieldMessages(item, label));
+  if (value && typeof value === 'object') {
+    return Object.entries(value).flatMap(([key, item]) =>
+      collectFieldMessages(item, key === 'non_field_errors' ? label : FIELD_LABELS[key] ?? label));
+  }
+  return [];
+}
+
+// Error helper — turns any API/axios error into a sentence an ordinary user understands.
 export function getErrorMessage(error: unknown, fallback?: string): string {
   if (axios.isAxiosError(error)) {
-    const data = error.response?.data;
-    if (data) {
-      // { "error": "..." } — custom views
-      if (typeof data.error === 'string') return data.error;
-      // { "detail": "..." } — DRF default
-      if (typeof data.detail === 'string') return data.detail;
-      // { "message": "..." } — custom shape
-      if (typeof data.message === 'string') return data.message;
-      // { "non_field_errors": ["..."] } — DRF serializer
-      if (Array.isArray(data.non_field_errors)) return data.non_field_errors.join(' ');
-      // { "field": ["err1","err2"], ... } — DRF field errors
-      if (typeof data === 'object' && !Array.isArray(data)) {
-        const fieldMessages: string[] = [];
-        for (const [, val] of Object.entries(data)) {
-          if (Array.isArray(val)) fieldMessages.push(...val.map(String));
-          else if (typeof val === 'string') fieldMessages.push(val);
-        }
-        if (fieldMessages.length) return fieldMessages.join(' ');
+    if (error.code === 'ERR_CANCELED') return fallback ?? 'Przerwano.';
+    const response = error.response;
+    if (!response) return NO_CONNECTION; // offline, timeout, blocked request
+    const { status, data } = response;
+    if (data && typeof data === 'object' && !Array.isArray(data)) {
+      // The API's own messages win — also on 5xx (e.g. 503 when the IK card cannot be rendered).
+      for (const key of ['error', 'detail', 'message'] as const) {
+        if (typeof data[key] === 'string' && data[key].trim()) return data[key];
       }
-      // plain string body
-      if (typeof data === 'string' && data.length < 200) return data;
+      const fieldMessages = collectFieldMessages(data);
+      if (fieldMessages.length) return fieldMessages.join(' ');
     }
-    if (error.response?.status === 404) return 'Nie znaleziono zasobu';
-    if (error.response?.status === 403) return 'Brak dostępu';
-    if (error.response?.status === 500) return 'Błąd serwera. Spróbuj ponownie później.';
+    // A plain-text or HTML body (Cloudflare, proxy, Django error page) is never shown to the user.
+    if (status === 429) return TOO_MANY_REQUESTS;
+    if (status >= 500) return SERVER_UNAVAILABLE;
+    if (status === 401) return 'Zaloguj się, aby kontynuować.';
+    if (status === 403) return 'Nie masz uprawnień do tej operacji.';
+    if (status === 404) return 'Nie znaleziono — strona lub dane mogły zostać usunięte.';
   }
-  return fallback ?? 'Wystąpił nieoczekiwany błąd';
+  return fallback ?? 'Coś poszło nie tak. Spróbuj ponownie.';
 }

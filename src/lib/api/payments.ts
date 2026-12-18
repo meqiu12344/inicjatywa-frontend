@@ -103,7 +103,40 @@ export interface PromotionConfirmation {
   status_display: string;
 }
 
+export interface DonationCheckoutResponse {
+  checkout_url: string;
+  donation_id: number;
+}
+
+export interface DonationConfirmation {
+  donation_id: number;
+  amount: string;
+  status: 'pending' | 'paid' | 'failed';
+  status_display: string;
+  paid_at: string | null;
+}
+
+/** Limity jednorazowej darowizny — muszą zgadzać się z PaymentService/donations.py. */
+export const DONATION_MIN_AMOUNT = 5;
+export const DONATION_MAX_AMOUNT = 10000;
+
 export const paymentsApi = {
+  /** Jednorazowa darowizna ze strony /dotacje — zwraca adres Stripe Checkout. */
+  createDonation: (amount: number, email?: string): Promise<DonationCheckoutResponse> => {
+    return post<DonationCheckoutResponse>('/payments/donations/', {
+      amount: amount.toFixed(2),
+      ...(email ? { email } : {}),
+    });
+  },
+
+  /** Strona podziękowania: identyfikator sesji Stripe z adresu powrotu jest paragonem. */
+  confirmDonation: (donationId: string, sessionId: string): Promise<DonationConfirmation> => {
+    return post<DonationConfirmation>('/payments/donations/confirm/', {
+      donation_id: donationId,
+      session_id: sessionId,
+    }, { timeout: 15000 });
+  },
+
   confirmPromotion: (promotionId: string, sessionId: string | null): Promise<PromotionConfirmation> => {
     return post<PromotionConfirmation>('/payments/confirm-promotion/', {
       promotion_id: promotionId,

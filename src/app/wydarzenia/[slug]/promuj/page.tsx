@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useEvent } from '@/hooks/useEvents';
-import { apiClient } from '@/lib/api/client';
+import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { clsx } from 'clsx';
 import toast from 'react-hot-toast';
 import { canPromote, getStatusLabel } from '@/lib/eventUtils';
@@ -161,7 +161,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
       }
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.error || 'Błąd podczas tworzenia promocji');
+      toast.error(getErrorMessage(error, 'Nie udało się rozpocząć płatności za promocję.'));
     },
   });
 
@@ -178,7 +178,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
       }
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.error || 'Błąd podczas ulepszania promocji');
+      toast.error(getErrorMessage(error, 'Nie udało się rozpocząć płatności za ulepszenie promocji.'));
     },
   });
 

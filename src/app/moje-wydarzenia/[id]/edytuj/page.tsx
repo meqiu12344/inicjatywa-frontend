@@ -1,4 +1,5 @@
 'use client';
+import { TICKET_SALES_ENABLED } from '@/lib/ticketSales';
 
 import { useEffect, useState } from 'react';
 import type { KeyboardEvent, ClipboardEvent } from 'react';
@@ -14,7 +15,7 @@ import { eventsApi } from '@/lib/api/events';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { locationsApi, normalizeAddressQuery } from '@/lib/api/locations';
 import { parsePastedDateTime } from '@/lib/utils/datetime';
-import { useAuthStore } from '@/stores/authStore';
+import { useAuthStore, useHydration } from '@/stores/authStore';
 import dynamic from 'next/dynamic';
 import {
   STATUS_CHOICES,
@@ -80,6 +81,7 @@ export default function EditEventPage({ params }: Props) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { isAuthenticated, user } = useAuthStore();
+  const hydrated = useHydration();
   const [activeTab, setActiveTab] = useState<'basic' | 'tickets' | 'stats'>('basic');
   const [description, setDescription] = useState('');
   const [locationType, setLocationType] = useState<'poland' | 'foreign'>('poland');
@@ -112,12 +114,13 @@ export default function EditEventPage({ params }: Props) {
   });
 
   const { data: ticketTypes } = useQuery({
-    queryKey: ['ticket-types', eventId],
+    queryKey: ['organizer-ticket-types', resolvedParams.id],
     queryFn: async () => {
-      const response = await apiClient.get(`/tickets/event/${eventId}/types/`);
-      return response.data?.ticket_types || [];
+      const response = await apiClient.get(`/tickets/organizer/event/${eventId}/`);
+      return response.data;
     },
-    enabled: !!eventId,
+    select: data => data.ticket_types || [],
+    enabled: !!eventId && event?.event_type === 'platform',
   });
 
   const {
@@ -237,11 +240,12 @@ export default function EditEventPage({ params }: Props) {
     }
   };
 
+  // Sesja jest w localStorage — przed hydratacją store'a isAuthenticated jest zawsze false.
   useEffect(() => {
-    if (!isAuthenticated) {
-      router.push('/logowanie?redirect=/moje-wydarzenia');
+    if (hydrated && !isAuthenticated) {
+      router.push(`/logowanie?redirect=/moje-wydarzenia/${eventId}/edytuj`);
     }
-  }, [isAuthenticated, router]);
+  }, [hydrated, isAuthenticated, router, eventId]);
 
   useEffect(() => {
     if (!event) return;
@@ -548,8 +552,9 @@ export default function EditEventPage({ params }: Props) {
         } : undefined,
         ticket_price: data.event_type === 'paid' ? (data.ticket_price || undefined) : null,
         ticket_url: data.ticket_url || undefined,
-        participant_limit: data.is_fully_booked ? null : data.participant_limit,
-        is_limited: !data.is_fully_booked && !!data.participant_limit,
+        // Brak miejsc można oznaczyć ręcznie bez kasowania limitu uczestników.
+        participant_limit: data.participant_limit || null,
+        is_limited: !data.participant_limit,
         is_fully_booked: data.is_fully_booked,
         meta_description: data.meta_description || undefined,
         // Zamówiony plakat przygotowuje zespół IK — wtedy wyboru grafiki nie zmieniamy.
@@ -584,7 +589,7 @@ export default function EditEventPage({ params }: Props) {
     updateMutation.mutate(data);
   };
 
-  if (!isAuthenticated) return null;
+  if (!hydrated || !isAuthenticated) return null;
 
   const backHref = event?.slug
     ? `/wydarzenia/${event.slug}`
@@ -691,6 +696,7 @@ export default function EditEventPage({ params }: Props) {
                         disabled={event?.event_type === 'platform' && hasSoldTickets}
                       >
                         {EVENT_TYPE_CHOICES
+                          .filter(({ value }) => value !== 'platform' || TICKET_SALES_ENABLED || event?.event_type === 'platform')
                           .filter(({ value }) => value !== 'unknown' || user?.is_staff || event?.event_type === 'unknown')
                           .map(({ value, label }) => (
                             <option key={value} value={value}>{label}</option>
@@ -751,15 +757,15 @@ export default function EditEventPage({ params }: Props) {
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Data rozpoczęcia (godzina opcjonalnie)</label>
                       <div className="grid grid-cols-2 gap-2">
-                        <input type="date" {...register('start_date')} onPaste={(e) => handleDatePaste(e, 'start_date', 'start_time')} onKeyDown={(e) => handleDateKeyDown(e, 'start_date', 'start_time')} className="input w-full" />
-                        <input type="time" {...register('start_time')} onPaste={(e) => handleTimePaste(e, 'start_time')} onKeyDown={(e) => handleTimeKeyDown(e, 'start_time')} className="input w-full" />
+                        <input type="date" aria-label="Data rozpoczęcia" {...register('start_date')} onPaste={(e) => handleDatePaste(e, 'start_date', 'start_time')} onKeyDown={(e) => handleDateKeyDown(e, 'start_date', 'start_time')} className="input w-full" />
+                        <input type="time" aria-label="Godzina rozpoczęcia" {...register('start_time')} onPaste={(e) => handleTimePaste(e, 'start_time')} onKeyDown={(e) => handleTimeKeyDown(e, 'start_time')} className="input w-full" />
                       </div>
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">{watchRecurrence ? 'Ostatni termin (wymagany)' : 'Data zakończenia (opcjonalnie)'}</label>
                       <div className="grid grid-cols-2 gap-2">
-                        <input type="date" {...register('end_date')} onPaste={(e) => handleDatePaste(e, 'end_date', 'end_time')} onKeyDown={(e) => handleDateKeyDown(e, 'end_date', 'end_time')} className="input w-full" />
-                        <input type="time" {...register('end_time')} onPaste={(e) => handleTimePaste(e, 'end_time')} onKeyDown={(e) => handleTimeKeyDown(e, 'end_time')} className="input w-full" />
+                        <input type="date" aria-label="Data zakończenia" {...register('end_date')} onPaste={(e) => handleDatePaste(e, 'end_date', 'end_time')} onKeyDown={(e) => handleDateKeyDown(e, 'end_date', 'end_time')} className="input w-full" />
+                        <input type="time" aria-label="Godzina zakończenia" {...register('end_time')} onPaste={(e) => handleTimePaste(e, 'end_time')} onKeyDown={(e) => handleTimeKeyDown(e, 'end_time')} className="input w-full" />
                       </div>
                       <p className="text-xs text-gray-500 mt-1">
                         Puste pola = koniec nie podany. Sama data = znany dzień zakończenia bez godziny.
@@ -785,7 +791,7 @@ export default function EditEventPage({ params }: Props) {
                         return (
                           <label
                             key={value}
-                            className={`flex items-start gap-3 p-4 rounded-lg border cursor-pointer transition-colors ${
+                            className={`flex items-start gap-3 p-4 rounded-lg border cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-primary-500 focus-within:ring-offset-2 ${
                               watchLocationType === value
                                 ? 'border-primary-500 bg-primary-50'
                                 : 'border-gray-200 bg-gray-50 hover:border-primary-300'
@@ -1074,7 +1080,7 @@ export default function EditEventPage({ params }: Props) {
                     {!watchFullyBooked && (
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Limit uczestników</label>
-                        <input type="number" {...register('participant_limit')} className="input w-full" />
+                        <input type="number" min={1} placeholder="Bez limitu" {...register('participant_limit', { valueAsNumber: true })} className="input w-full" />
                       </div>
                     )}
                     <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
@@ -1123,6 +1129,7 @@ export default function EditEventPage({ params }: Props) {
                           <div className="grid grid-cols-2 gap-2">
                             <input
                               type="date"
+                              aria-label="Bilety dostępne od — data"
                               {...register('available_from_date', {
                               })}
                               onPaste={(e) => handleDatePaste(e, 'available_from_date', 'available_from_time')}
@@ -1131,6 +1138,7 @@ export default function EditEventPage({ params }: Props) {
                             />
                             <input
                               type="time"
+                              aria-label="Bilety dostępne od — godzina"
                               {...register('available_from_time', {
                               })}
                               onPaste={(e) => handleTimePaste(e, 'available_from_time')}
@@ -1144,6 +1152,7 @@ export default function EditEventPage({ params }: Props) {
                           <div className="grid grid-cols-2 gap-2">
                             <input
                               type="date"
+                              aria-label="Bilety dostępne do — data"
                               {...register('available_to_date', {
                               })}
                               onPaste={(e) => handleDatePaste(e, 'available_to_date', 'available_to_time')}
@@ -1152,6 +1161,7 @@ export default function EditEventPage({ params }: Props) {
                             />
                             <input
                               type="time"
+                              aria-label="Bilety dostępne do — godzina"
                               {...register('available_to_time', {
                               })}
                               onPaste={(e) => handleTimePaste(e, 'available_to_time')}
@@ -1212,7 +1222,7 @@ export default function EditEventPage({ params }: Props) {
                     <div className="card p-4">
                       <div className="text-sm text-gray-500">Łączna pula</div>
                       <div className="text-2xl font-bold text-gray-900">
-                        {ticketTypes?.reduce((sum: number, t: any) => sum + (t.quantity || 0), 0) || 0}
+                        {ticketTypes?.reduce((sum: number, t: any) => sum + (t.quantity_total || 0), 0) || 0}
                       </div>
                     </div>
                     <div className="card p-4">

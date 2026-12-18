@@ -11,6 +11,8 @@ function normalizeBackendUrl(value) {
 }
 
 const nextConfig = {
+  // Testy E2E budują do osobnego katalogu (e2e/scripts/frontend.mjs), żeby nie nadpisywać .next.
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   // Prevent Next.js from stripping trailing slashes on API routes (Django requires them)
   skipTrailingSlashRedirect: true,
   images: {

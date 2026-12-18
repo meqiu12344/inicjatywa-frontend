@@ -1,0 +1,106 @@
+import { getSiteUrl, IS_TEST_ENV } from '@/lib/env';
+
+function isTestSite() {
+  try {
+    const { hostname, protocol } = new URL(getSiteUrl());
+    return (hostname === 'test.inicjatywakatolicka.pl' && protocol === 'https:')
+      || hostname === 'localhost' || hostname === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
+export const TICKET_SALES_ENABLED = IS_TEST_ENV
+  && process.env.NEXT_PUBLIC_TICKET_SALES_ENABLED === 'true'
+  && isTestSite();
+
+export interface SaleTicket {
+  id: number;
+  name: string;
+  description?: string;
+  price: string;
+  quantity_available: number;
+  max_per_order: number;
+  sales_start?: string;
+  sales_end?: string;
+  is_on_sale: boolean;
+  is_sold_out: boolean;
+}
+
+export interface TicketCatalog {
+  event: {
+    id: number;
+    title: string;
+    slug: string;
+    start_date: string;
+    location: { name: string; city: string } | null;
+  };
+  ticket_types: SaleTicket[];
+  checkout_enabled: boolean;
+  checkout_message?: string;
+  checkout_mode: 'simulation' | 'stripe_test' | 'disabled';
+}
+
+export function ticketLimit(ticket: SaleTicket) {
+  return ticket.is_on_sale && !ticket.is_sold_out && Number(ticket.price) >= 0.50
+    ? Math.max(0, Math.min(ticket.max_per_order, ticket.quantity_available, 50))
+    : 0;
+}
+
+export function checkoutBlock(catalog: TicketCatalog, verified: boolean) {
+  if (!TICKET_SALES_ENABLED) return 'Zakup biletów jest tymczasowo wyłączony do czasu weryfikacji tej funkcji.';
+  if (!verified) return 'Potwierdź adres e-mail na swoim koncie przed zakupem biletów.';
+  if (catalog.checkout_enabled !== true || !['simulation', 'stripe_test'].includes(catalog.checkout_mode)
+    || !catalog.ticket_types.some(ticket => ticketLimit(ticket) > 0)) {
+    return catalog.checkout_message || 'Sprzedaż biletów na to wydarzenie nie jest teraz dostępna.';
+  }
+  return null;
+}
+
+export function paymentNotice(mode: TicketCatalog['checkout_mode']) {
+  return mode === 'simulation'
+    ? 'Symulacja zakupu. Nie pobierzemy pieniędzy ani danych karty.'
+    : 'Testowa płatność Stripe. Użyj wyłącznie testowych danych karty.';
+}
+
+export interface TicketBasket {
+  checkout_key: string;
+  items: { ticket_type_id: number; quantity: number; price: string }[];
+}
+
+export function basketKey(eventId: string, userId: number) {
+  return `ticketSelections:${userId}:${eventId}`;
+}
+
+export function validBasket(basket: TicketBasket | null, catalog: TicketCatalog): basket is TicketBasket {
+  if (!basket?.checkout_key || !Array.isArray(basket.items) || !basket.items.length) return false;
+  const seen = new Set<number>();
+  return basket.items.every(item => {
+    const ticket = catalog.ticket_types.find(type => type.id === item?.ticket_type_id);
+    if (!ticket || seen.has(ticket.id)) return false;
+    seen.add(ticket.id);
+    return Number.isInteger(item.quantity) && item.quantity > 0 && item.quantity <= ticketLimit(ticket)
+      && ticket.price === item.price;
+  });
+}
+
+// W teście wolno przejść tylko do lokalnej symulacji danego zamówienia lub do Stripe w trybie testowym.
+export function checkoutDestination(mode: TicketCatalog['checkout_mode'], order: string, url: string) {
+  if (!TICKET_SALES_ENABLED || !/^TKT-[a-zA-Z0-9-]+$/.test(order)) return null;
+  if (mode === 'simulation') {
+    return url === `/bilety/zakup/symulacja?order_number=${order}` ? url : null;
+  }
+  if (mode === 'stripe_test' && /^https:\/\/checkout\.stripe\.com\/c\/pay\/cs_test_[a-zA-Z0-9]+(?:[?#]|$)/.test(url)) {
+    return url;
+  }
+  return null;
+}
+
+export function isAwaitingPayment(status?: string) {
+  return status === 'pending' || status === 'processing';
+}
+
+export function canRefundOrder(order: { status: string; event: { start_date: string }; tickets?: { status: string }[] }) {
+  return order.status === 'paid' && Date.parse(order.event.start_date) > Date.now() + 24 * 60 * 60 * 1000
+    && (!order.tickets || (order.tickets.length > 0 && order.tickets.every(ticket => ticket.status === 'valid')));
+}

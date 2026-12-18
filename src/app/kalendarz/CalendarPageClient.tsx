@@ -13,6 +13,7 @@ import { getPlaceLabel } from '@/lib/eventUtils';
 import { useRestoreListingScroll } from '@/lib/returnContext';
 import { EventListItem } from '@/types';
 import type { PaginatedResponse } from '@/lib/api/client';
+import { EVENT_FORMS, pluralPl } from '@/lib/utils/polish';
 
 interface CalendarPageProps {
   initialEvents?: PaginatedResponse<EventListItem>;
@@ -382,7 +383,7 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay }
               {selectedDayEvents.length > 0 && (
                 <div className="mt-4 pt-4 border-t border-slate-700/50 text-center">
                   <span className="text-sm text-slate-400">
-                    Łącznie <span className="text-amber-400 font-semibold">{selectedDayEvents.length}</span> {selectedDayEvents.length === 1 ? 'wydarzenie' : selectedDayEvents.length < 5 ? 'wydarzenia' : 'wydarzeń'}
+                    Łącznie <span className="text-amber-400 font-semibold">{selectedDayEvents.length}</span> {pluralPl(selectedDayEvents.length, EVENT_FORMS)}
                   </span>
                 </div>
               )}
@@ -400,7 +401,7 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay }
               </span>
             </h2>
             <span className="text-slate-400 text-sm">
-              {datedEvents.length} {datedEvents.length === 1 ? 'wydarzenie' : datedEvents.length < 5 ? 'wydarzenia' : 'wydarzeń'}
+              {datedEvents.length} {pluralPl(datedEvents.length, EVENT_FORMS)}
             </span>
           </div>
 
@@ -492,7 +493,7 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay }
                 Wydarzenia trwające <span className="text-amber-400">cały czas</span>
               </h2>
               <span className="text-slate-400 text-sm">
-                {permanentEvents.length} {permanentEvents.length === 1 ? 'wydarzenie' : permanentEvents.length < 5 ? 'wydarzenia' : 'wydarzeń'}
+                {permanentEvents.length} {pluralPl(permanentEvents.length, EVENT_FORMS)}
               </span>
             </div>
 

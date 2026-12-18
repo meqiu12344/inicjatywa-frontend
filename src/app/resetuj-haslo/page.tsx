@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { authApi } from '@/lib/api/auth';
+import { getErrorMessage } from '@/lib/api/client';
 
 interface FormData {
   new_password: string;
@@ -86,12 +87,7 @@ function ResetPasswordConfirmInner() {
       }
 
       if (!mapped) {
-        const msg =
-          data?.message ||
-          data?.detail ||
-          data?.error ||
-          error?.message ||
-          'Nie udało się zmienić hasła. Spróbuj ponownie.';
+        const msg = getErrorMessage(error, 'Nie udało się zmienić hasła. Spróbuj ponownie.');
         setError('root', { message: String(msg) });
         toast.error(String(msg));
       }

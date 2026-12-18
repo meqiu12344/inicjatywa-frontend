@@ -10,33 +10,8 @@ import { pl } from 'date-fns/locale';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-
-interface TicketType {
-  id: number;
-  name: string;
-  description?: string;
-  price: string;
-  quantity_available: number;
-  sales_start?: string;
-  sales_end?: string;
-  sales_status: string;
-  is_on_sale: boolean;
-  is_sold_out: boolean;
-}
-
-interface EventSummary {
-  id: number;
-  title: string;
-  slug: string;
-  start_date: string;
-  image_url: string | null;
-  location: { name: string; city: string } | null;
-}
-
-interface TicketsResponse {
-  event: EventSummary;
-  ticket_types: TicketType[];
-}
+import { formatPln } from '@/lib/utils/polish';
+import { basketKey, checkoutBlock, paymentNotice, ticketLimit, type SaleTicket, type TicketCatalog } from '@/lib/ticketSales';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -47,8 +22,7 @@ export default function EventTicketsPage({ params }: Props) {
   const router = useRouter();
   const [quantities, setQuantities] = useState<Record<number, number>>({});
   const [redirected, setRedirected] = useState(false);
-  const purchaseDisabledMessage = 'Zakup biletow jest tymczasowo wylaczony do czasu weryfikacji tej funkcji.';
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const { user, isAuthenticated, profile } = useAuthStore();
   const hydrated = useHydration();
 
   // Redirect if not authenticated - but wait until user state is loaded
@@ -56,38 +30,31 @@ export default function EventTicketsPage({ params }: Props) {
     // If user is defined (either logged in or not), we know auth is ready
     if (hydrated && !isAuthenticated && !redirected) {
       setRedirected(true);
-      const toastKey = `ticket-login-toast:${resolvedParams.eventId}`;
-      if (typeof window !== 'undefined' && !sessionStorage.getItem(toastKey)) {
-        toast.error('Musisz być zalogowany aby kupić bilety');
-        sessionStorage.setItem(toastKey, '1');
-      }
+      toast.error('Zaloguj się, aby kupić bilety.');
       router.push(`/logowanie?redirect=/bilety/zakup/${resolvedParams.eventId}`);
     }
   }, [hydrated, isAuthenticated, redirected, router, resolvedParams.eventId]);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['ticket-types', resolvedParams.eventId],
+  const { data, isLoading, isFetching, isError } = useQuery({
+    queryKey: ['ticket-catalog', Number(resolvedParams.eventId)],
     queryFn: async () => {
       const response = await apiClient.get(`/tickets/event/${resolvedParams.eventId}/types/`);
-      return response.data as TicketsResponse;
+      return response.data as TicketCatalog;
     },
     enabled: hydrated && isAuthenticated,
+    staleTime: 0,
   });
 
-  const total = useMemo(() => {
-    if (!data) return 0;
-    return data.ticket_types.reduce((sum, tt) => {
-      const qty = quantities[tt.id] || 0;
-      return sum + qty * parseFloat(tt.price);
-    }, 0);
-  }, [data, quantities]);
+  const blocked = data && checkoutBlock(data, profile?.email_verified === true);
+  const items = useMemo(() => (data?.ticket_types ?? []).map(tt => ({
+    ticket_type_id: tt.id,
+    quantity: Math.min(quantities[tt.id] || 0, ticketLimit(tt)),
+    price: tt.price,
+  })).filter(item => item.quantity > 0), [data, quantities]);
+  const total = items.reduce((sum, item) => sum + item.quantity * Math.round(Number(item.price) * 100), 0) / 100;
 
-  const isWithinSaleWindow = (tt: TicketType) => {
-    // Use the backend-provided is_on_sale field (avoids timezone issues)
-    return tt.is_on_sale;
-  };
-
-  const getSalesStatusLabel = (tt: TicketType) => {
+  const getSalesStatusLabel = (tt: SaleTicket) => {
+    if (tt.is_sold_out) return 'Wyprzedane';
     if (tt.is_on_sale) return null;
     const now = Date.now();
     if (tt.sales_start) {
@@ -122,28 +89,23 @@ export default function EventTicketsPage({ params }: Props) {
     return null;
   }
 
-  const handleQuantityChange = (ticketTypeId: number, value: number) => {
+  const handleQuantityChange = (ticket: SaleTicket, value: number) => {
     setQuantities((prev) => ({
       ...prev,
-      [ticketTypeId]: Math.max(0, value),
+      [ticket.id]: Math.max(0, Math.min(ticketLimit(ticket), Math.trunc(value) || 0)),
     }));
   };
 
   const handleProceed = () => {
-    // Tymczasowo wylaczone do czasu potwierdzenia poprawnosci procesu zakupu.
-    // const items = Object.entries(quantities)
-    //   .filter(([, qty]) => qty > 0)
-    //   .map(([ticketTypeId, qty]) => ({
-    //     ticket_type_id: Number(ticketTypeId),
-    //     quantity: qty,
-    //   }));
-    //
-    // localStorage.setItem(
-    //   `ticketSelections:${resolvedParams.eventId}`,
-    //   JSON.stringify(items)
-    // );
-    // router.push(`/bilety/zakup/${resolvedParams.eventId}/finalizuj`);
-    toast.error(purchaseDisabledMessage);
+    if (!user || !data || blocked || !items.length || isFetching || isError) return;
+    try {
+      sessionStorage.setItem(basketKey(resolvedParams.eventId, user.id), JSON.stringify({
+        items, checkout_key: crypto.randomUUID(),
+      }));
+      router.push(`/bilety/zakup/${resolvedParams.eventId}/finalizuj`);
+    } catch {
+      toast.error('Nie udało się zapisać wyboru biletów. Sprawdź ustawienia pamięci przeglądarki.');
+    }
   };
 
   return (
@@ -157,10 +119,10 @@ export default function EventTicketsPage({ params }: Props) {
 
           {isLoading ? (
             <div className="text-gray-600">Ładowanie biletów...</div>
-          ) : data ? (
+          ) : data && !isError ? (
             <>
               <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                {purchaseDisabledMessage}
+                {blocked || paymentNotice(data.checkout_mode)}
               </div>
 
               <div className="mb-6">
@@ -193,24 +155,25 @@ export default function EventTicketsPage({ params }: Props) {
                           <div className="text-sm text-gray-600 mt-1">{tt.description}</div>
                         )}
                         <div className="text-sm text-gray-500 mt-1">
-                          Dostępne: {tt.quantity_available}
+                          Dostępne: {tt.quantity_available} · Limit na zamówienie: {tt.max_per_order}
                         </div>
-                        {!isWithinSaleWindow(tt) && getSalesStatusLabel(tt) && (
+                        {!tt.is_on_sale && (
                           <div className="text-xs text-amber-700 mt-2">
                             {getSalesStatusLabel(tt)}
                           </div>
                         )}
                       </div>
                       <div className="flex items-center gap-4">
-                        <div className="text-lg font-bold text-gray-900">{tt.price} PLN</div>
+                        <div className="text-lg font-bold text-gray-900">{formatPln(tt.price)}</div>
                         <input
                           type="number"
                           min={0}
-                          max={tt.quantity_available}
-                          value={quantities[tt.id] || 0}
-                          onChange={(e) => handleQuantityChange(tt.id, Number(e.target.value))}
+                          aria-label={`Liczba biletów — ${tt.name}`}
+                          max={ticketLimit(tt)}
+                          value={Math.min(quantities[tt.id] || 0, ticketLimit(tt))}
+                          onChange={(e) => handleQuantityChange(tt, Number(e.target.value))}
                           className="w-20 border rounded-md px-2 py-1"
-                          disabled
+                          disabled={!!blocked || ticketLimit(tt) <= 0}
                         />
                       </div>
                     </div>
@@ -218,20 +181,17 @@ export default function EventTicketsPage({ params }: Props) {
                 ))}
               </div>
 
-              <div className="mt-6 flex items-center justify-between">
-                <div className="text-lg font-semibold">Suma: {total.toFixed(2)} PLN</div>
-                {/*
-                <button
-                  onClick={handleProceed}
-                  disabled
-                  className="px-6 py-2 bg-indigo-600 text-white rounded-md disabled:opacity-50"
-                >
-                  Przejdź do płatności
-                </button>
-                */}
-                <span className="text-sm font-medium text-amber-700">
-                  Przejscie do platnosci jest tymczasowo ukryte.
-                </span>
+              <div className="mt-6 flex flex-wrap gap-4 items-center justify-between">
+                <div aria-live="polite" className="text-lg font-semibold">Suma: {formatPln(total)}</div>
+                {!blocked && (
+                  <button
+                    onClick={handleProceed}
+                    disabled={!items.length || isFetching}
+                    className="btn-primary"
+                  >
+                    Przejdź do podsumowania
+                  </button>
+                )}
               </div>
             </>
           ) : (

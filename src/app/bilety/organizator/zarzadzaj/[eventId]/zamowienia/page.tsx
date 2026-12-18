@@ -60,10 +60,13 @@ const formatDateTime = (value: string) => {
 
 const statusLabel: Record<string, string> = {
   pending: 'Oczekujące',
+  processing: 'Przetwarzane',
+  expired: 'Wygasłe',
+  cancelled: 'Anulowane',
   paid: 'Opłacone',
   failed: 'Nieudane',
   refunded: 'Zwrócone',
-  partial_refund: 'Częściowy zwrot',
+  partially_refunded: 'Częściowy zwrot',
 };
 
 const statusClass: Record<string, string> = {
@@ -71,7 +74,7 @@ const statusClass: Record<string, string> = {
   paid: 'bg-emerald-100 text-emerald-700',
   failed: 'bg-red-100 text-red-700',
   refunded: 'bg-slate-100 text-slate-700',
-  partial_refund: 'bg-blue-100 text-blue-700',
+  partially_refunded: 'bg-blue-100 text-blue-700',
 };
 
 export default function OrganizerOrdersPage({ params }: Props) {
@@ -99,6 +102,7 @@ export default function OrganizerOrdersPage({ params }: Props) {
   const totalOrders = data?.total || 0;
   const totalRevenue = useMemo(() => {
     return orders.reduce((sum, order) => {
+      if (order.status !== 'paid') return sum;
       const val = typeof order.total === 'string' ? Number(order.total) : order.total;
       return sum + (Number.isNaN(val) ? 0 : val);
     }, 0);
@@ -146,7 +150,7 @@ export default function OrganizerOrdersPage({ params }: Props) {
                   <div className="text-2xl font-semibold text-gray-900">{totalOrders}</div>
                 </div>
                 <div className="rounded-lg border border-gray-200 p-4">
-                  <div className="text-sm text-gray-500">Łączna sprzedaż</div>
+                  <div className="text-sm text-gray-500">Sprzedaż brutto (opłacone zamówienia)</div>
                   <div className="text-2xl font-semibold text-gray-900">{formatCurrency(totalRevenue)}</div>
                 </div>
               </div>
@@ -185,7 +189,7 @@ export default function OrganizerOrdersPage({ params }: Props) {
                         </div>
                         <div>
                           <div className="text-xs text-gray-500">Wypłata organizatora</div>
-                          <div className="font-medium text-gray-900">{formatCurrency(order.organizer_payout)}</div>
+                          <div className="font-medium text-gray-900">{order.status === 'paid' ? formatCurrency(order.organizer_payout) : '—'}</div>
                         </div>
                       </div>
 

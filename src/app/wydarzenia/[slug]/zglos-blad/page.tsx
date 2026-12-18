@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, AlertTriangle, Send, CheckCircle } from 'lucide-react';
 import { useEvent } from '@/hooks/useEvents';
-import { apiClient } from '@/lib/api/client';
+import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 
@@ -62,7 +62,7 @@ export default function ReportErrorPage({ params }: ReportErrorPageProps) {
       setIsSuccess(true);
       toast.success('Zgłoszenie zostało wysłane');
     } catch (error: any) {
-      toast.error(error.response?.data?.error || 'Nie udało się wysłać zgłoszenia');
+      toast.error(getErrorMessage(error, 'Nie udało się wysłać zgłoszenia'));
     } finally {
       setIsSubmitting(false);
     }

@@ -59,6 +59,8 @@ import {
 } from '@/lib/eventUtils';
 import { StatusBadgeLight, EventStateBadge } from '@/components/StatusBadge';
 import { linkifyHtml } from '@/lib/utils/linkify';
+import { formatPln } from '@/lib/utils/polish';
+import { checkoutBlock, TICKET_SALES_ENABLED, ticketLimit, type TicketCatalog } from '@/lib/ticketSales';
 import { markScrollRestore, returnLabel, takeReturnContext, type ReturnContext } from '@/lib/returnContext';
 import type { Event, EventType, LocationType } from '@/types';
 
@@ -115,7 +117,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
 
   const { data: event, isLoading } = useEvent(slug, initialEvent);
   useEventViewTracking(event);
-  const { isAuthenticated, user, isOrganizer } = useAuth();
+  const { isAuthenticated, user, profile, isOrganizer } = useAuth();
   const registerMutation = useRegisterForEvent();
   const cancelMutation = useCancelRegistration();
   const [mapCoords, setMapCoords] = useState<{ lat: number; lon: number } | null>(null);
@@ -123,13 +125,14 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
   const [shareUrl, setShareUrl] = useState('');
   const API_BASE = (typeof window !== 'undefined') ? getPublicApiBaseUrl() : getBackendUrl();
 
-  const { data: ticketTypes } = useQuery({
-    queryKey: ['ticket-types', event?.id],
+  const { data: catalog, isError: catalogFailed } = useQuery({
+    queryKey: ['ticket-catalog', event?.id],
     queryFn: async () => {
-      const response = await apiClient.get(`/tickets/event/${event?.id}/types/`);
-      return response.data?.ticket_types || [];
+      const response = await apiClient.get<TicketCatalog>(`/tickets/event/${event?.id}/types/`);
+      return response.data;
     },
-    enabled: !!event?.id,
+    enabled: !!event?.id && event.event_type === 'platform',
+    staleTime: 0,
   });
 
   const { data: myTickets } = useQuery({
@@ -141,16 +144,25 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
     enabled: isAuthenticated && !!event?.id,
   });
 
-  const hasTicketsForSale = (ticketTypes || []).some(
-    (tt: any) => tt.is_active && !tt.is_hidden && (tt.quantity_available ?? 0) > 0
+  const availableTickets = catalog?.ticket_types.filter(tt => ticketLimit(tt) > 0) ?? [];
+  const minTicketPrice = Math.min(...availableTickets.map(tt => Number(tt.price)));
+  const blocked = catalogFailed ? 'Nie udało się sprawdzić dostępności biletów.'
+    : catalog && checkoutBlock(catalog, !isAuthenticated || profile?.email_verified === true);
+  const ticketNotice = !TICKET_SALES_ENABLED ? 'Zakup biletów przez platformę jest chwilowo wyłączony.'
+    : blocked || (catalog ? 'Zakup testowy wymaga zalogowania i potwierdzonego adresu e-mail.' : 'Sprawdzamy dostępność biletów.');
+  const ticketAction = (compact = false) => catalog && availableTickets.length > 0 && (
+    blocked ? (
+      <div className="btn cursor-not-allowed bg-slate-300 text-slate-700" aria-disabled="true">
+        <Ticket className="w-5 h-5" />
+        Zakup chwilowo wyłączony{!compact && ` - od ${formatPln(minTicketPrice)}`}
+      </div>
+    ) : (
+      <Link href={`/bilety/zakup/${catalog.event.id}`} className="btn btn-primary">
+        <Ticket className="w-5 h-5" />
+        Kup bilety od {formatPln(minTicketPrice)}
+      </Link>
+    )
   );
-  const minTicketPrice = (ticketTypes || [])
-    .filter((tt: any) => tt.is_active && !tt.is_hidden && (tt.quantity_available ?? 0) > 0)
-    .reduce((min: number | null, tt: any) => {
-      const price = parseFloat(tt.price);
-      if (Number.isNaN(price)) return min;
-      return min === null ? price : Math.min(min, price);
-    }, null as number | null);
 
   const myTicketsForEvent = (myTickets || []).filter((ticket: any) => ticket?.event?.id === event?.id);
 
@@ -443,15 +455,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
             <div className="card p-6">
               <div className="flex flex-wrap gap-3">
                 {/* Platform tickets */}
-                {hasTicketsForSale && event.event_type === 'platform' && !isClosed && !(isOngoing && !event.is_permanent) && (
-                  <div
-                    className="btn flex items-center gap-2 cursor-not-allowed bg-slate-300 text-slate-700"
-                    aria-disabled="true"
-                  >
-                    <Ticket className="w-5 h-5" />
-                    Zakup chwilowo wyłączony{minTicketPrice !== null ? ` - od ${minTicketPrice.toFixed(2)} zł` : ''}
-                  </div>
-                )}
+                {event.event_type === 'platform' && !isClosed && !(isOngoing && !event.is_permanent) && ticketAction()}
 
                 {/* External tickets */}
                 {event.ticket_url && event.event_type === 'paid' && !isClosed && !(isOngoing && !event.is_permanent) && (
@@ -462,7 +466,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                     className="btn btn-primary flex items-center gap-2"
                   >
                     <ExternalLink className="w-5 h-5" />
-                    Kup bilet zewnętrzny{event.ticket_price ? ` - ${event.ticket_price} zł` : ''}
+                    Kup bilet zewnętrzny{event.ticket_price ? ` - ${formatPln(event.ticket_price)}` : ''}
                   </a>
                 )}
 
@@ -483,8 +487,8 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                     <AlertTriangle className="w-4 h-4 mt-0.5" />
                     <span>
                       {event.event_type === 'platform'
-                        ? 'Zakup biletow przez platforme jest chwilowo wylaczony.'
-                        : 'Rejestracja odbywa sie poprzez zakup biletu.'}
+                        ? ticketNotice
+                        : 'Rejestracja odbywa się przez zakup biletu.'}
                     </span>
                   </div>
                 )}
@@ -997,7 +1001,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                     </div>
                     {event.ticket_price && event.event_type === 'paid' && (
                       <div className="text-lg font-bold text-primary-600 mt-1">
-                        {event.ticket_price} zł
+                        {formatPln(event.ticket_price)}
                       </div>
                     )}
                     {event.event_type === 'ask_organizer' && organizerSiteHref && (
@@ -1029,15 +1033,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
 
               {/* Quick action buttons */}
               <div className="mt-6 pt-6 border-t border-slate-200 space-y-3">
-                {hasTicketsForSale && event.event_type === 'platform' && !isClosed && !(isOngoing && !event.is_permanent) && (
-                  <div
-                    className="btn w-full flex items-center justify-center gap-2 cursor-not-allowed bg-slate-300 text-slate-700"
-                    aria-disabled="true"
-                  >
-                    <Ticket className="w-4 h-4" />
-                    Zakup chwilowo wyłączony
-                  </div>
-                )}
+                {event.event_type === 'platform' && !isClosed && !(isOngoing && !event.is_permanent) && ticketAction(true)}
 
                 {event.can_register && !event.is_registered && !event.is_fully_booked && !isClosed && !['paid', 'platform'].includes(event.event_type) && !(isOngoing && !event.is_permanent) && (
                   <button

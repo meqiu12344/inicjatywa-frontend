@@ -14,6 +14,7 @@ import toast from 'react-hot-toast';
 
 interface TicketDetail {
   ticket_code: string;
+  qr_code?: string;
   status: string;
   purchase_date: string;
   ticket_type: { name: string; price: number };
@@ -65,10 +66,10 @@ export default function TicketViewPage({ params }: Props) {
       setQrDataUrl(null);
       return;
     }
-    QRCode.toDataURL(data.ticket_code, { width: 256, margin: 1 })
+    QRCode.toDataURL(data.qr_code || data.ticket_code, { width: 320, margin: 4 })
       .then(setQrDataUrl)
       .catch(() => setQrDataUrl(null));
-  }, [data?.ticket_code, hydrated, isAuthenticated]);
+  }, [data?.ticket_code, data?.qr_code, hydrated, isAuthenticated]);
 
   // Show loading while auth is being checked
   if (!hydrated) {

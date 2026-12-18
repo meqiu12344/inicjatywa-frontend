@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { PressPage } from '@/lib/api/press';
+import { RESULT_FORMS, pluralPl } from '@/lib/utils/polish';
 
 export function Feedback({ error, message }: { error?: string; message?: string }) {
   return (
@@ -41,7 +42,7 @@ export function Pages({
         <ChevronLeft size={18} />
       </button>
       <span>
-        Strona {page} · {data.count} wyników
+        Strona {page} · {data.count} {pluralPl(data.count, RESULT_FORMS)}
       </span>
       <button
         title="Następna strona"

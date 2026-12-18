@@ -7,7 +7,7 @@
 
 import { useMemo, useCallback } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { apiClient } from '@/lib/api/client';
+import { apiClient, getErrorMessage } from '@/lib/api/client';
 import toast from 'react-hot-toast';
 import type { Event, EventStatus } from '@/types';
 import {
@@ -84,7 +84,7 @@ export function useEventStatus(event: Event | null, options: UseEventStatusOptio
     },
     onError: (error: any) => {
       if (showToasts) {
-        toast.error(error.response?.data?.error || 'Nie udało się zmienić statusu');
+        toast.error(getErrorMessage(error, 'Nie udało się zmienić statusu'));
       }
     },
   });
