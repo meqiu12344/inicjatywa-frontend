@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
+import { TICKET_SALES_ENABLED, type TicketCatalog } from '@/lib/ticketSales';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -30,6 +31,9 @@ interface TicketType {
 
 interface TicketTypesResponse {
   ticket_types: TicketType[];
+  checkout_mode: TicketCatalog['checkout_mode'];
+  stripe_connected: boolean;
+  can_manage_payouts: boolean;
 }
 
 const formatCurrency = (value: number) => {
@@ -53,7 +57,7 @@ const formatDate = (value?: string | null) => {
 export default function OrganizerManageTicketsPage({ params }: Props) {
   const resolvedParams = use(params);
   const router = useRouter();
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, isOrganizer, user } = useAuthStore();
   const hydrated = useHydration();
   const queryClient = useQueryClient();
   const [formMessage, setFormMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -92,12 +96,13 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
   }, [hydrated, isAuthenticated, router]);
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['organizer-ticket-types', resolvedParams.eventId],
+    queryKey: ['organizer-ticket-types', resolvedParams.eventId, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/tickets/organizer/event/${resolvedParams.eventId}/`);
       return response.data as TicketTypesResponse;
     },
-    enabled: isAuthenticated && !!resolvedParams.eventId,
+    enabled: hydrated && isAuthenticated && !!resolvedParams.eventId,
+    staleTime: 0,
   });
 
   const createMutation = useMutation({
@@ -255,7 +260,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
             <div className="text-sm text-gray-600">
               Wydarzenie ID: <strong>{resolvedParams.eventId}</strong>
             </div>
-            <div className="flex gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <Link
                 href={`/bilety/skaner/${resolvedParams.eventId}`}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
@@ -295,6 +300,25 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
 
           {!isLoading && !isError && (
             <>
+              {TICKET_SALES_ENABLED && data && data.checkout_mode !== 'simulation' && (
+                <section className="mb-6 rounded-lg border border-indigo-100 bg-indigo-50 p-4 text-sm text-indigo-950">
+                  <h2 className="font-semibold">Płatności testowe</h2>
+                  {data.checkout_mode === 'stripe_test' ? (
+                    <>
+                      <p className="mt-1">
+                        {data.stripe_connected
+                          ? 'Konto Stripe organizatora jest gotowe do płatności testowych.'
+                          : 'Aby kupujący mogli zapłacić za bilety, organizator wydarzenia musi dokończyć konfigurację testowego konta Stripe.'}
+                      </p>
+                      {data.can_manage_payouts && isOrganizer() && (
+                        <Link className="mt-2 inline-block font-semibold text-indigo-700 hover:underline" href="/bilety/organizator/wyplaty">
+                          {data.stripe_connected ? 'Sprawdź status konta Stripe' : 'Skonfiguruj testowe konto Stripe'}
+                        </Link>
+                      )}
+                    </>
+                  ) : <p className="mt-1">Płatności testowe są obecnie niedostępne.</p>}
+                </section>
+              )}
               <div className="mb-8 rounded-lg border border-gray-200 p-5">
                 <div className="flex items-center gap-2 mb-4">
                   <Plus className="w-5 h-5 text-indigo-600" />

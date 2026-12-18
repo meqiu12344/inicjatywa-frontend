@@ -11,7 +11,7 @@ import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 import { formatPln } from '@/lib/utils/polish';
-import { basketKey, checkoutBlock, paymentNotice, ticketLimit, type SaleTicket, type TicketCatalog } from '@/lib/ticketSales';
+import { basketKey, basketTotal, checkoutBlock, minimumOrderMessage, paymentNotice, ticketLimit, type SaleTicket, type TicketCatalog } from '@/lib/ticketSales';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -51,7 +51,8 @@ export default function EventTicketsPage({ params }: Props) {
     quantity: Math.min(quantities[tt.id] || 0, ticketLimit(tt)),
     price: tt.price,
   })).filter(item => item.quantity > 0), [data, quantities]);
-  const total = items.reduce((sum, item) => sum + item.quantity * Math.round(Number(item.price) * 100), 0) / 100;
+  const total = basketTotal(items);
+  const minimumMessage = data && minimumOrderMessage(data.checkout_mode, total);
 
   const getSalesStatusLabel = (tt: SaleTicket) => {
     if (tt.is_sold_out) return 'Wyprzedane';
@@ -97,7 +98,7 @@ export default function EventTicketsPage({ params }: Props) {
   };
 
   const handleProceed = () => {
-    if (!user || !data || blocked || !items.length || isFetching || isError) return;
+    if (!user || !data || blocked || minimumMessage || !items.length || isFetching || isError) return;
     try {
       sessionStorage.setItem(basketKey(resolvedParams.eventId, user.id), JSON.stringify({
         items, checkout_key: crypto.randomUUID(),
@@ -182,11 +183,14 @@ export default function EventTicketsPage({ params }: Props) {
               </div>
 
               <div className="mt-6 flex flex-wrap gap-4 items-center justify-between">
-                <div aria-live="polite" className="text-lg font-semibold">Suma: {formatPln(total)}</div>
+                <div aria-live="polite">
+                  <p className="text-lg font-semibold">Suma: {formatPln(total)}</p>
+                  {!blocked && minimumMessage && <p className="text-sm text-amber-800">{minimumMessage}</p>}
+                </div>
                 {!blocked && (
                   <button
                     onClick={handleProceed}
-                    disabled={!items.length || isFetching}
+                    disabled={!items.length || !!minimumMessage || isFetching}
                     className="btn-primary"
                   >
                     Przejdź do podsumowania

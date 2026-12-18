@@ -1,6 +1,71 @@
 import { storageStateFor, E2E } from '../support/env';
 import { expect, test } from '../support/fixtures';
 
+test.describe('Bilety ze Stripe – lokalne odpowiedzi testowe', () => {
+  test.skip(!E2E.isLocal || process.env.E2E_TICKET_SALES !== 'simulation', 'Tylko lokalny frontend testowy');
+  test.use({ storageState: storageStateFor('organizer') });
+
+  test('organizator łączy konto i sprawdza jego status po powrocie ze Stripe', async ({ page, seed }) => {
+    const url = 'https://connect.stripe.com/setup/s/test';
+    const id = seed.events.tickets.id;
+    await page.route(`**/api/tickets/organizer/event/${id}/`, route => route.fulfill({
+      json: { ticket_types: [], checkout_mode: 'stripe_test', stripe_connected: false, can_manage_payouts: true },
+    }));
+    let refreshed = 0;
+    await page.route('**/api/tickets/organizer/payouts/**', route => {
+      if (new URL(route.request().url()).searchParams.get('refresh') === 'true') refreshed++;
+      const ready = refreshed > 1;
+      return route.fulfill({ json: {
+        checkout_mode: 'stripe_test', stripe_available: true,
+        payout_account: refreshed ? {
+          connected: true, is_ready: ready, details_submitted: true, charges_enabled: true, payouts_enabled: ready,
+        } : null,
+      } });
+    });
+    await page.route('**/api/tickets/organizer/connect-stripe/', route =>
+      route.fulfill({ json: { url } }));
+    await page.route('https://connect.stripe.com/**', route =>
+      route.fulfill({ contentType: 'text/html', body: '<h1>Stripe Connect (test)</h1>' }));
+
+    await page.goto(`/bilety/organizator/zarzadzaj/${id}`);
+    await page.getByRole('link', { name: 'Skonfiguruj testowe konto Stripe' }).click();
+    await page.getByRole('button', { name: 'Połącz konto Stripe' }).click();
+    await expect(page).toHaveURL(url);
+    await page.goto('/bilety/organizator/wyplaty?success=true');
+    await expect(page.getByText(/Konto czeka na aktywację/)).toBeVisible();
+    await page.getByRole('button', { name: 'Odśwież status' }).click();
+    await expect(page.getByText(/Konto jest gotowe do przyjmowania płatności testowych/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Kontynuuj w Stripe' })).toHaveCount(0);
+  });
+
+  test('Stripe Checkout wymaga łącznie 2 zł i otwiera sesję testową', async ({ page, seed }) => {
+    const id = seed.events.tickets.id;
+    const url = 'https://checkout.stripe.com/c/pay/cs_test_ticket123';
+    await page.route(`**/api/tickets/event/${id}/types/`, route => route.fulfill({ json: {
+      event: { ...seed.events.tickets, start_date: '2030-10-10T12:00:00Z' },
+      checkout_mode: 'stripe_test', checkout_enabled: true,
+      ticket_types: [{ id: 1, name: 'Normalny', price: '1.00', quantity_available: 5, max_per_order: 5, is_on_sale: true, is_sold_out: false }],
+    } }));
+    await page.route(`**/api/tickets/event/${id}/checkout/`, route =>
+      route.fulfill({ json: { checkout_url: url, order_number: 'TKT-TEST-123' } }));
+    await page.route('https://checkout.stripe.com/**', route =>
+      route.fulfill({ contentType: 'text/html', body: '<h1>Stripe Checkout (test)</h1>' }));
+
+    await page.goto(`/bilety/zakup/${id}`);
+    const quantity = page.getByRole('spinbutton', { name: /Liczba biletów.*Normalny/ });
+    const next = page.getByRole('button', { name: 'Przejdź do podsumowania' });
+    await quantity.fill('1');
+    await expect(next).toBeDisabled();
+    await expect(page.getByText(/Minimalna wartość zamówienia/)).toBeVisible();
+    await quantity.fill('2');
+    await next.click();
+    await page.getByLabel('Imię', { exact: true }).fill('Anna');
+    await page.getByLabel('Nazwisko', { exact: true }).fill('Testowa');
+    await page.getByRole('button', { name: 'Przejdź do płatności testowej Stripe' }).click();
+    await expect(page).toHaveURL(url);
+  });
+});
+
 test.describe('Symulacja zakupu biletów', () => {
   test.describe.configure({ mode: 'serial' });
   test.skip(!E2E.isLocal || process.env.E2E_TICKET_SALES !== 'simulation', 'Tylko lokalna symulacja');

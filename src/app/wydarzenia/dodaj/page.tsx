@@ -2401,7 +2401,7 @@ export default function CreateEventPage() {
                               <Ticket className="w-5 h-5 text-blue-500" />
                               Bilety przez naszą platformę
                             </span>
-                            <p className="text-sm text-gray-500 mt-1">Sprzedaż testowa. Płatności są symulowane i nie pobierają pieniędzy.</p>
+                            <p className="text-sm text-gray-500 mt-1">Sprzedaż testowa. Kupujący nie zapłacą prawdziwymi pieniędzmi.</p>
                           </div>
                         </div>
                       </label>

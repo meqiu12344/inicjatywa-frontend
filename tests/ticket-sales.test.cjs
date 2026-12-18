@@ -62,6 +62,44 @@ test('each payment mode restricts the checkout destination', () => {
   }
 });
 
+test('only Stripe test orders require a combined total of at least two zlotys', () => {
+  const { basketTotal, minimumOrderMessage } = sales();
+  const small = { ...item, price: '0.50' };
+  const other = { ...item, ticket_type_id: 3, price: '0.50', quantity: 1 };
+  assert.equal(basketTotal([small, other]), 2);
+  assert.ok(minimumOrderMessage('stripe_test', basketTotal([small])));
+  assert.ok(minimumOrderMessage('stripe_test', 1.99));
+  assert.equal(minimumOrderMessage('stripe_test', basketTotal([small, other])), null);
+  assert.equal(minimumOrderMessage('simulation', basketTotal([small])), null);
+});
+
+test('Stripe Connect requires an available test backend, a test build, and the Stripe Connect origin', () => {
+  const { payoutState, connectDestination } = sales();
+  const setup = { checkout_mode: 'stripe_test', stripe_available: true, payout_account: null };
+  const url = 'https://connect.stripe.com/setup/s/test';
+  assert.equal(payoutState(setup), 'new');
+  assert.equal(connectDestination(setup, url), url);
+  for (const bad of [null, '', 'http://connect.stripe.com/setup', 'https://connect.stripe.com.example.org/',
+    'https://connect.stripe.com@example.org/', 'https://checkout.stripe.com/', '//connect.stripe.com/']) {
+    assert.equal(connectDestination(setup, bad), null);
+  }
+  for (const changed of [{ checkout_mode: 'disabled' }, { checkout_mode: 'simulation' }, { stripe_available: false }]) {
+    assert.equal(connectDestination({ ...setup, ...changed }, url), null);
+  }
+  const prod = sales('https://inicjatywakatolicka.pl');
+  assert.equal(prod.payoutState(setup), 'disabled');
+  assert.equal(prod.connectDestination(setup, url), null);
+  assert.equal(payoutState({ ...setup, checkout_mode: 'simulation' }), 'simulation');
+  const connected = { ...setup, payout_account: { connected: true, is_ready: false, details_submitted: false } };
+  assert.equal(payoutState(connected), 'incomplete');
+  assert.equal(connectDestination(connected, url), url);
+  connected.payout_account.details_submitted = true;
+  assert.equal(payoutState(connected), 'pending');
+  connected.payout_account.is_ready = true;
+  assert.equal(payoutState(connected), 'ready');
+  assert.equal(connectDestination(connected, url), null);
+});
+
 test('a checkout cannot proceed with an empty, stale, oversized or duplicate selection', () => {
   const { ticketLimit, validBasket } = sales();
   const basket = { checkout_key: 'key', items: [item] };

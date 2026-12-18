@@ -41,6 +41,34 @@ export interface TicketCatalog {
   checkout_mode: 'simulation' | 'stripe_test' | 'disabled';
 }
 
+export interface OrganizerPayouts {
+  checkout_mode: TicketCatalog['checkout_mode'];
+  stripe_available: boolean;
+  payout_account: {
+    connected: boolean;
+    is_ready: boolean;
+    charges_enabled: boolean;
+    payouts_enabled: boolean;
+    details_submitted: boolean;
+  } | null;
+}
+
+export function payoutState(data: OrganizerPayouts) {
+  if (!TICKET_SALES_ENABLED) return 'disabled';
+  if (data.checkout_mode === 'simulation') return 'simulation';
+  if (data.checkout_mode !== 'stripe_test' || data.stripe_available !== true) return 'disabled';
+  if (!data.payout_account?.connected) return 'new';
+  if (data.payout_account.is_ready) return 'ready';
+  return data.payout_account.details_submitted ? 'pending' : 'incomplete';
+}
+
+export function connectDestination(data: OrganizerPayouts, url: unknown) {
+  const state = payoutState(data);
+  if (state !== 'new' && state !== 'incomplete' && state !== 'pending') return null;
+  if (typeof url !== 'string' || !url.startsWith('https://connect.stripe.com/')) return null;
+  return url;
+}
+
 export function ticketLimit(ticket: SaleTicket) {
   return ticket.is_on_sale && !ticket.is_sold_out && Number(ticket.price) >= 0.50
     ? Math.max(0, Math.min(ticket.max_per_order, ticket.quantity_available, 50))
@@ -66,6 +94,16 @@ export function paymentNotice(mode: TicketCatalog['checkout_mode']) {
 export interface TicketBasket {
   checkout_key: string;
   items: { ticket_type_id: number; quantity: number; price: string }[];
+}
+
+export function basketTotal(items: TicketBasket['items']) {
+  return items.reduce((sum, item) => sum + item.quantity * Math.round(Number(item.price) * 100), 0) / 100;
+}
+
+export function minimumOrderMessage(mode: TicketCatalog['checkout_mode'], total: number) {
+  return mode === 'stripe_test' && total < 2
+    ? 'Minimalna wartość zamówienia przy płatności Stripe wynosi 2 zł.'
+    : null;
 }
 
 export function basketKey(eventId: string, userId: number) {

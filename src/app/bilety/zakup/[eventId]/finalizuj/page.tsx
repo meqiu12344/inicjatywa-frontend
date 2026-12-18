@@ -9,7 +9,7 @@ import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { formatPln } from '@/lib/utils/polish';
 import {
-  basketKey, checkoutBlock, checkoutDestination, paymentNotice, validBasket,
+  basketKey, basketTotal, checkoutBlock, checkoutDestination, minimumOrderMessage, paymentNotice, validBasket,
   type TicketBasket, type TicketCatalog,
 } from '@/lib/ticketSales';
 
@@ -76,9 +76,10 @@ export default function CheckoutPage({ params }: Props) {
     router.replace(selectionUrl);
   }, [hydrated, isAuthenticated, storageKey, router, selectionUrl]);
 
-  const blocked = data && checkoutBlock(data, profile?.email_verified === true);
   const items = data && validBasket(basket, data) ? basket.items : [];
-  const total = items.reduce((sum, item) => sum + item.quantity * Math.round(Number(item.price) * 100), 0) / 100;
+  const total = basketTotal(items);
+  const blocked = data && (checkoutBlock(data, profile?.email_verified === true)
+    || (items.length > 0 && minimumOrderMessage(data.checkout_mode, total)));
 
   // Show loading while auth is being checked
   if (!hydrated) {
