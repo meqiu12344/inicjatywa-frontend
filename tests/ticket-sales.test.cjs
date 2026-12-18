@@ -73,13 +73,18 @@ test('only Stripe test orders require a combined total of at least two zlotys', 
   assert.equal(minimumOrderMessage('simulation', basketTotal([small])), null);
 });
 
-test('Stripe Connect requires an available test backend, a test build, and the Stripe Connect origin', () => {
+test('Stripe Connect accepts only the two exact onboarding hosts on an available test backend and build', () => {
   const { payoutState, connectDestination } = sales();
   const setup = { checkout_mode: 'stripe_test', stripe_available: true, payout_account: null };
   const url = 'https://connect.stripe.com/setup/s/test';
+  const accounts = 'https://accounts.stripe.com/setup/s/test?locale=pl';
   assert.equal(payoutState(setup), 'new');
   assert.equal(connectDestination(setup, url), url);
+  assert.equal(connectDestination(setup, accounts), accounts);
   for (const bad of [null, '', 'http://connect.stripe.com/setup', 'https://connect.stripe.com.example.org/',
+    'https://accounts.stripe.com.example.org/', 'https://sub.accounts.stripe.com/', 'https://accounts.stripe.com@example.org/',
+    'http://accounts.stripe.com/', 'https://accounts.stripe.com:8443/', 'https://accounts.stripe.com\\@example.org/',
+    'https://accounts.stripe.com//example.org/', 'https://accounts.stripe.com/\nexample.org/', 'https://accounts.stripe.com%2F.example.org/',
     'https://connect.stripe.com@example.org/', 'https://checkout.stripe.com/', '//connect.stripe.com/']) {
     assert.equal(connectDestination(setup, bad), null);
   }
@@ -89,6 +94,7 @@ test('Stripe Connect requires an available test backend, a test build, and the S
   const prod = sales('https://inicjatywakatolicka.pl');
   assert.equal(prod.payoutState(setup), 'disabled');
   assert.equal(prod.connectDestination(setup, url), null);
+  assert.equal(prod.connectDestination(setup, accounts), null);
   assert.equal(payoutState({ ...setup, checkout_mode: 'simulation' }), 'simulation');
   const connected = { ...setup, payout_account: { connected: true, is_ready: false, details_submitted: false } };
   assert.equal(payoutState(connected), 'incomplete');
@@ -98,6 +104,17 @@ test('Stripe Connect requires an available test backend, a test build, and the S
   connected.payout_account.is_ready = true;
   assert.equal(payoutState(connected), 'ready');
   assert.equal(connectDestination(connected, url), null);
+});
+
+test('Stripe onboarding errors show fixed messages and never echo the backend response', () => {
+  const { connectErrorMessage } = sales();
+  assert.match(connectErrorMessage('stripe_platform_setup_required'), /konfigurację Stripe Connect/);
+  assert.match(connectErrorMessage('stripe_access_denied'), /wymaganych uprawnień/);
+  const generic = connectErrorMessage('stripe_onboarding_unavailable');
+  assert.match(generic, /Nie udało się otworzyć formularza Stripe/);
+  for (const code of [undefined, null, 'raw backend error', { message: 'raw backend error' }]) {
+    assert.equal(connectErrorMessage(code), generic);
+  }
 });
 
 test('a checkout cannot proceed with an empty, stale, oversized or duplicate selection', () => {

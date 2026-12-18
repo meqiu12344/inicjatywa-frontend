@@ -65,8 +65,20 @@ export function payoutState(data: OrganizerPayouts) {
 export function connectDestination(data: OrganizerPayouts, url: unknown) {
   const state = payoutState(data);
   if (state !== 'new' && state !== 'incomplete' && state !== 'pending') return null;
-  if (typeof url !== 'string' || !url.startsWith('https://connect.stripe.com/')) return null;
+  if (typeof url !== 'string' || !/^https:\/\/(?:connect|accounts)\.stripe\.com\/(?!\/)/.test(url)
+    || /[\\\s]/.test(url)) return null;
   return url;
+}
+
+export function connectErrorMessage(code: unknown) {
+  switch (code) {
+    case 'stripe_platform_setup_required':
+      return 'Administrator platformy musi dokończyć konfigurację Stripe Connect. Skontaktuj się z nim przed kolejną próbą.';
+    case 'stripe_access_denied':
+      return 'Platforma nie ma wymaganych uprawnień w Stripe. Poproś administratora o sprawdzenie uprawnień Stripe Connect.';
+    default:
+      return 'Nie udało się otworzyć formularza Stripe. Spróbuj ponownie lub skontaktuj się z administratorem platformy.';
+  }
 }
 
 export function ticketLimit(ticket: SaleTicket) {

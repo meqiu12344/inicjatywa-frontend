@@ -8,7 +8,7 @@ import { isAxiosError } from 'axios';
 import { CheckCircle2, ExternalLink, RefreshCw, Wallet } from 'lucide-react';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
-import { connectDestination, payoutState, TICKET_SALES_ENABLED, type OrganizerPayouts } from '@/lib/ticketSales';
+import { connectDestination, connectErrorMessage, payoutState, TICKET_SALES_ENABLED, type OrganizerPayouts } from '@/lib/ticketSales';
 
 const unavailable = 'Płatności testowe Stripe są obecnie niedostępne. Skontaktuj się z administratorem platformy.';
 const loading = <p role="status">Sprawdzamy status konta…</p>;
@@ -107,7 +107,11 @@ function StripeStatus({ userId }: { userId: number }) {
           ))}
         </dl>
       )}
-      {connect.isError && <p className="text-red-700" role="alert">Nie udało się otworzyć formularza Stripe. Spróbuj ponownie lub skontaktuj się z administratorem platformy.</p>}
+      {connect.isError && (
+        <p className="text-red-700" role="alert">
+          {connectErrorMessage(isAxiosError<{ code?: unknown }>(connect.error) ? connect.error.response?.data?.code : undefined)}
+        </p>
+      )}
       <div className="flex flex-wrap gap-3">
         {state !== 'ready' && (
           <button

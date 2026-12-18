@@ -6,7 +6,7 @@ test.describe('Bilety ze Stripe – lokalne odpowiedzi testowe', () => {
   test.use({ storageState: storageStateFor('organizer') });
 
   test('organizator łączy konto i sprawdza jego status po powrocie ze Stripe', async ({ page, seed }) => {
-    const url = 'https://connect.stripe.com/setup/s/test';
+    const url = 'https://accounts.stripe.com/setup/s/test';
     const id = seed.events.tickets.id;
     await page.route(`**/api/tickets/organizer/event/${id}/`, route => route.fulfill({
       json: { ticket_types: [], checkout_mode: 'stripe_test', stripe_connected: false, can_manage_payouts: true },
@@ -24,7 +24,7 @@ test.describe('Bilety ze Stripe – lokalne odpowiedzi testowe', () => {
     });
     await page.route('**/api/tickets/organizer/connect-stripe/', route =>
       route.fulfill({ json: { url } }));
-    await page.route('https://connect.stripe.com/**', route =>
+    await page.route('https://accounts.stripe.com/**', route =>
       route.fulfill({ contentType: 'text/html', body: '<h1>Stripe Connect (test)</h1>' }));
 
     await page.goto(`/bilety/organizator/zarzadzaj/${id}`);
