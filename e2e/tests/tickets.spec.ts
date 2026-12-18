@@ -7,8 +7,7 @@ test.describe('Bilety — kupujący', () => {
   test.use({ storageState: storageStateFor('user') });
 
   test('zakup przez platformę jest obecnie wyłączony', async ({ page, seed }) => {
-    // Stan na 2026-12: sprzedaż biletów przez platformę wyłączona do czasu weryfikacji funkcji.
-    // Gdy zostanie włączona, ten test trzeba zastąpić testem zakupu (do przekierowania na Stripe).
+    test.skip(process.env.E2E_TICKET_SALES === 'simulation', 'Osobny przebieg z aktywną symulacją');
     await page.goto(`/wydarzenia/${seed.events.tickets.slug}`);
     await expect(page.getByText(/Zakup chwilowo wyłączony.*30,00\s*zł/)).toBeVisible();
     await expect(page.getByText('Zakup biletów przez platformę jest chwilowo wyłączony.')).toBeVisible();
@@ -46,7 +45,7 @@ test.describe('Bilety — kupujący', () => {
     await page.goto(`/bilety/zamowienie/${seed.tickets.orderNumber}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Szczegóły zamówienia' })).toBeVisible();
     await expect(page.getByText(seed.tickets.orderNumber).first()).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Zgłoś zwrot' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Zgłoś zwrot|Zwróć zamówienie/ })).toBeVisible();
   });
 });
 

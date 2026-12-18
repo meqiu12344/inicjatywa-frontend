@@ -209,7 +209,7 @@ export default function TicketScannerPage({ params }: Props) {
         };
 
         // Step 2: Mark as used
-        const markRes = await apiClient.post('/tickets/mark-used/', { code });
+        const markRes = await apiClient.post('/tickets/mark-used/', { code: data.ticket_code || code });
 
         if (markRes.data?.success) {
           setTicketDetails(details);

@@ -1,4 +1,5 @@
 'use client';
+import { TICKET_SALES_ENABLED } from '@/lib/ticketSales';
 
 import { useEffect, useState } from 'react';
 import type { KeyboardEvent, ClipboardEvent } from 'react';
@@ -113,12 +114,13 @@ export default function EditEventPage({ params }: Props) {
   });
 
   const { data: ticketTypes } = useQuery({
-    queryKey: ['ticket-types', eventId],
+    queryKey: ['organizer-ticket-types', resolvedParams.id],
     queryFn: async () => {
-      const response = await apiClient.get(`/tickets/event/${eventId}/types/`);
-      return response.data?.ticket_types || [];
+      const response = await apiClient.get(`/tickets/organizer/event/${eventId}/`);
+      return response.data;
     },
-    enabled: !!eventId,
+    select: data => data.ticket_types || [],
+    enabled: !!eventId && event?.event_type === 'platform',
   });
 
   const {
@@ -550,8 +552,9 @@ export default function EditEventPage({ params }: Props) {
         } : undefined,
         ticket_price: data.event_type === 'paid' ? (data.ticket_price || undefined) : null,
         ticket_url: data.ticket_url || undefined,
-        participant_limit: data.is_fully_booked ? null : data.participant_limit,
-        is_limited: !data.is_fully_booked && !!data.participant_limit,
+        // Brak miejsc można oznaczyć ręcznie bez kasowania limitu uczestników.
+        participant_limit: data.participant_limit || null,
+        is_limited: !data.participant_limit,
         is_fully_booked: data.is_fully_booked,
         meta_description: data.meta_description || undefined,
         // Zamówiony plakat przygotowuje zespół IK — wtedy wyboru grafiki nie zmieniamy.
@@ -693,6 +696,7 @@ export default function EditEventPage({ params }: Props) {
                         disabled={event?.event_type === 'platform' && hasSoldTickets}
                       >
                         {EVENT_TYPE_CHOICES
+                          .filter(({ value }) => value !== 'platform' || TICKET_SALES_ENABLED || event?.event_type === 'platform')
                           .filter(({ value }) => value !== 'unknown' || user?.is_staff || event?.event_type === 'unknown')
                           .map(({ value, label }) => (
                             <option key={value} value={value}>{label}</option>
@@ -1076,7 +1080,7 @@ export default function EditEventPage({ params }: Props) {
                     {!watchFullyBooked && (
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Limit uczestników</label>
-                        <input type="number" {...register('participant_limit')} className="input w-full" />
+                        <input type="number" min={1} placeholder="Bez limitu" {...register('participant_limit', { valueAsNumber: true })} className="input w-full" />
                       </div>
                     )}
                     <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
@@ -1218,7 +1222,7 @@ export default function EditEventPage({ params }: Props) {
                     <div className="card p-4">
                       <div className="text-sm text-gray-500">Łączna pula</div>
                       <div className="text-2xl font-bold text-gray-900">
-                        {ticketTypes?.reduce((sum: number, t: any) => sum + (t.quantity || 0), 0) || 0}
+                        {ticketTypes?.reduce((sum: number, t: any) => sum + (t.quantity_total || 0), 0) || 0}
                       </div>
                     </div>
                     <div className="card p-4">

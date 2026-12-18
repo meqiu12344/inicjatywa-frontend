@@ -22,6 +22,7 @@ import { authApi } from '@/lib/api/auth';
 import { paymentsApi } from '@/lib/api/payments';
 import { locationsApi, normalizeAddressQuery } from '@/lib/api/locations';
 import { getBackendUrl, getPublicApiBaseUrl } from '@/lib/env';
+import { TICKET_SALES_ENABLED } from '@/lib/ticketSales';
 import { TAG_MAX_LENGTH, TAG_TOO_LONG_MESSAGE, mergeTags, parsePastedDateTime } from '@/lib/utils/datetime';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
@@ -1300,6 +1301,10 @@ export default function CreateEventPage() {
 
         // Validate platform ticket types
         if (watchEventType === 'platform') {
+          if (!TICKET_SALES_ENABLED) {
+            toast.error('Sprzedaż przez platformę jest wyłączona.');
+            return false;
+          }
           if (!watchTicketTypes || watchTicketTypes.length === 0) {
             toast.error('Musisz dodać co najmniej jeden typ biletu dla wydarzenia z biletami przez platformę.');
             return false;
@@ -1311,12 +1316,13 @@ export default function CreateEventPage() {
               toast.error(`Bilet #${i + 1}: Nazwa jest wymagana`);
               return false;
             }
-            if (tt.price === undefined || tt.price < 0) {
-              toast.error(`Bilet #${i + 1}: Cena musi być większa lub równa 0`);
+            if (!tt.price || !Number.isFinite(tt.price) || tt.price < 0.50) {
+              toast.error(`Bilet #${i + 1}: podaj cenę co najmniej 0,50 zł.`);
               return false;
             }
-            if (!tt.quantity || tt.quantity < 1) {
-              toast.error(`Bilet #${i + 1}: Ilość musi być co najmniej 1`);
+            if (!tt.quantity || !Number.isInteger(tt.quantity) || tt.quantity < 1
+              || !tt.max_per_order || !Number.isInteger(tt.max_per_order) || tt.max_per_order < 1 || tt.max_per_order > 50) {
+              toast.error(`Bilet #${i + 1}: podaj liczbę biletów oraz limit od 1 do 50 sztuk na zamówienie.`);
               return false;
             }
           }
@@ -2379,29 +2385,27 @@ export default function CreateEventPage() {
                       </div>
                     </div>
 
-                    {/* Platform Tickets - tymczasowo wylaczone */}
-                    {/*
-                    <div
-                      onClick={() => setValue('event_type', 'platform')}
-                      className={`event-type-option ${watchEventType === 'platform' ? 'selected' : ''}`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <input
-                          type="radio"
-                          checked={watchEventType === 'platform'}
-                          onChange={() => {}}
-                          className="mt-1 w-5 h-5"
-                        />
-                        <div>
-                          <span className="font-medium text-gray-900 flex items-center gap-2">
-                            <Ticket className="w-5 h-5 text-blue-500" />
-                            Bilety przez naszą platformę
-                          </span>
-                          <p className="text-sm text-gray-500 mt-1">Sprzedawaj bilety bezpośrednio przez nasz system (prowizja 10%, min. 2 PLN)</p>
+                    {TICKET_SALES_ENABLED && (
+                      <label
+                        className={`event-type-option block ${watchEventType === 'platform' ? 'selected' : ''}`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <input
+                            type="radio"
+                            checked={watchEventType === 'platform'}
+                            onChange={() => setValue('event_type', 'platform')}
+                            className="mt-1 w-5 h-5"
+                          />
+                          <div>
+                            <span className="font-medium text-gray-900 flex items-center gap-2">
+                              <Ticket className="w-5 h-5 text-blue-500" />
+                              Bilety przez naszą platformę
+                            </span>
+                            <p className="text-sm text-gray-500 mt-1">Sprzedaż testowa. Płatności są symulowane i nie pobierają pieniędzy.</p>
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                    */}
+                      </label>
+                    )}
 
                     {/* External Tickets */}
                     <div
@@ -2540,6 +2544,7 @@ export default function CreateEventPage() {
                                 <input
                                   type="number"
                                   step="0.01"
+                                  min="0.50"
                                   {...register(`ticket_types.${index}.price` as const, { valueAsNumber: true })}
                                   className="form-input"
                                   placeholder="0.00"
@@ -2548,7 +2553,7 @@ export default function CreateEventPage() {
                               <div>
                                 <label className="form-label-small">Ilość *</label>
                                 <input
-                                  type="number"
+                                  type="number" min="1"
                                   {...register(`ticket_types.${index}.quantity` as const, { valueAsNumber: true })}
                                   className="form-input"
                                   placeholder="100"
@@ -2570,7 +2575,7 @@ export default function CreateEventPage() {
                                 <input
                                   type="number"
                                   min="1"
-                                  max="10"
+                                  max="50"
                                   {...register(`ticket_types.${index}.max_per_order` as const, { valueAsNumber: true })}
                                   className="form-input"
                                   placeholder="5"

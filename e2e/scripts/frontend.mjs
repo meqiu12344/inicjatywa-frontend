@@ -20,10 +20,12 @@ const env = {
   NEXT_PUBLIC_SITE_URL: FRONTEND_URL,
   // Tryb „test”: bez GA/Meta Pixel (testy nie mogą nabijać statystyk) i z paskiem środowiska testowego.
   NEXT_PUBLIC_APP_ENV: 'test',
+  NEXT_PUBLIC_TICKET_SALES_ENABLED: process.env.E2E_TICKET_SALES === 'simulation' ? 'true' : 'false',
   NEXT_PUBLIC_RECAPTCHA_SITE_KEY: '',
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_e2e_dummy',
 };
 const BUILD_ENV_KEYS = [
+  'NEXT_PUBLIC_TICKET_SALES_ENABLED',
   'BACKEND_URL', 'NEXT_PUBLIC_API_URL', 'NEXT_PUBLIC_API_BASE_URL', 'NEXT_PUBLIC_SITE_URL', 'NEXT_PUBLIC_APP_ENV',
   'NEXT_PUBLIC_RECAPTCHA_SITE_KEY', 'NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY',
 ];
