@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { ArrowLeft, BarChart3, Bell, CalendarDays, Check, FilePenLine, FileText, LayoutDashboard, PieChart, Send, Users, X } from 'lucide-react';
+import { ArrowLeft, BarChart3, Bell, CalendarDays, Check, ChartNoAxesColumn, FilePenLine, FileText, LayoutDashboard, PieChart, Send, Users, X } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import {
   pressAccessFields,
@@ -25,6 +25,7 @@ import { Dashboard } from './WorkspacePanels';
 import { InterestsPanel } from './InterestsPanel';
 import { PressReports } from './PressReports';
 import { PressCalendar } from './PressCalendar';
+import { PressPilot } from './PressPilot';
 import { EditorialMail } from './EditorialMail';
 import { CorrectionHistory } from './AccessCorrections';
 
@@ -274,7 +275,8 @@ export function Administration({ userId }: { userId: number }) {
   const searchParams = useSearchParams();
   const [selectedTab, setTab] = useState(searchParams.has('material') ? 'materials' : 'dashboard');
   // Follow links from the interests panel even when navigation reuses this instance.
-  const tab = searchParams.get('pressTab') === 'calendar' ? 'calendar' :
+  const tab = searchParams.get('pressTab') === 'pilot' ? 'pilot' :
+    searchParams.get('pressTab') === 'calendar' ? 'calendar' :
     searchParams.has('material') ? 'materials' :
     searchParams.get('pressTab') === 'interests' ? 'interests' :
     searchParams.get('pressTab') === 'access' ? 'access' :
@@ -324,6 +326,7 @@ export function Administration({ userId }: { userId: number }) {
           { key: 'dashboard', label: 'Pulpit', icon: LayoutDashboard },
           { key: 'calendar', label: 'Kalendarz', icon: CalendarDays },
           { key: 'reports', label: 'Raporty', icon: PieChart },
+          { key: 'pilot', label: 'Pilotaż', icon: ChartNoAxesColumn },
           { key: 'access', label: 'Partnerzy', icon: Users },
           { key: 'materials', label: 'Materiały', icon: FileText },
           { key: 'interests', label: 'Zainteresowanie tematami', icon: Bell },
@@ -334,10 +337,10 @@ export function Administration({ userId }: { userId: number }) {
             key={key}
             onClick={() => {
               setFeedback({});
-              if (key === 'reports' || key === 'interests' || key === 'calendar') {
+              if (key === 'reports' || key === 'interests' || key === 'calendar' || key === 'pilot') {
                 if (tab !== key || searchParams.has('interest') || searchParams.has('material')) window.history.pushState(null, '', `/admin/prasa?pressTab=${key}`);
               } else {
-                if (searchParams.has('interest') || single || tab === 'calendar') window.history.pushState(null, '', '/admin/prasa');
+                if (searchParams.has('interest') || single || tab === 'calendar' || tab === 'pilot') window.history.pushState(null, '', '/admin/prasa');
                 else if (tab !== key) clearMaterialSelection();
                 setTab(key);
               }
@@ -351,6 +354,7 @@ export function Administration({ userId }: { userId: number }) {
       </nav>
       <div className="press-workspace-content">
         {tab === 'calendar' && <PressCalendar userId={userId} admin />}
+        {tab === 'pilot' && <PressPilot userId={userId} />}
         {tab === 'dashboard' && <Dashboard userId={userId} admin />}
         {tab === 'reports' && <PressReports userId={userId} scope="admin" />}
         {tab === 'interests' && <InterestsPanel userId={userId} page={page} setPage={setPage}

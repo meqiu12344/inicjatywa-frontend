@@ -13,7 +13,7 @@ function load(file, stubs = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2017 },
   }).outputText;
   const module = { exports: {} };
-  vm.runInNewContext(code, { module, exports: module.exports, require: name => stubs[name] ?? require(name) });
+  vm.runInNewContext(code, { URLSearchParams, module, exports: module.exports, require: name => stubs[name] ?? require(name) });
   return module.exports;
 }
 
@@ -37,7 +37,7 @@ async function reviewApplications(results, query = '') {
     '@/lib/api/client': { apiClient: { get: async (url, { params }) => ({ data: { url, ...params } }) } },
     '@/lib/api/press': press,
     './PressFeedback': feedback,
-    './MaterialLibrary': {}, './WorkspacePanels': {}, './PressCalendar': {}, './PressReports': {}, './InterestsPanel': {},
+    './MaterialLibrary': {}, './WorkspacePanels': {}, './PressPilot': {}, './PressCalendar': {}, './PressReports': {}, './InterestsPanel': {},
     './EditorialMail': { EditorialMail: () => null },
     './AccessCorrections': load('components/press/AccessCorrections.tsx', {
       '@/lib/api/press': press, './AccessCorrections.module.css': { default: {} },
@@ -186,4 +186,44 @@ test('only staff can mark urgency or send a material back for corrections', () =
   assert.match(staff, /Uzasadnienie decyzji/);
   assert.match(staff, /<button [^>]+disabled=""[^>]*>(?:(?!<\/button>).)*Odeślij do poprawy/);
   assert.doesNotMatch(render('WorkflowPanel', { admin: false, material }, []), /Odeślij do poprawy/);
+});
+
+function pilotMarkup(counts, rates = {}) {
+  const keys = ['application', 'decision', 'receipt', 'declaration', 'waiting', 'correction'];
+  const times = Object.fromEntries(keys.map(key => [key, { n: 0, median_seconds: null, max_seconds: null }]));
+  const data = {
+    generated_at: '2026-12-19T13:00:00+01:00', counts: {
+      entered: 0, registered: 0, registration_applicants: 0, applied: 0, approved: 0,
+      received: 0, declared: 0, legacy: 0, pending: 0, needs_info: 0, rejected: 0,
+      suspended: 0, declaring: 0, received_materials: 0, declared_materials: 0, ...counts,
+    },
+    times, rates, media: [],
+  };
+  const { PressPilot } = load('components/press/PressPilot.tsx', {
+    '@tanstack/react-query': { useQuery: options => {
+      assert.deepEqual([...options.queryKey], ['press', 7, 'pilot', '/press/admin/pilot/']);
+      return { data, isSuccess: true };
+    } },
+    '@/lib/api/client': {}, '@/lib/api/press': {}, './PressFeedback': feedback,
+    './PressPilot.module.css': { default: {} },
+  });
+  return renderToStaticMarkup(React.createElement(PressPilot, { userId: 7 }));
+}
+
+test('an empty pilot offers a reset and CSV without inventing conversion or wait time', () => {
+  const html = pilotMarkup({});
+  assert.match(html, /Brak kont w tej grupie/);
+  assert.match(html, /Wyczyść filtry/);
+  assert.match(html, /Pobierz CSV/);
+  assert.match(html, /Najdłużej —/);
+  assert.doesNotMatch(html, /NaN|Infinity|>0%|0 s</);
+});
+
+test('older applicants do not inflate the tracked registration step', () => {
+  const html = pilotMarkup({ entered: 8, registered: 4, registration_applicants: 1, applied: 5, legacy: 4, approved: 3 },
+    { application: 25, approval: 60, receipt: 0 });
+  assert.match(html, /25%/);
+  assert.match(html, /60% wnioskujących/);
+  assert.match(html, /Wnioski sprzed pomiaru czasu decyzji <b>4/);
+  assert.match(html, /data-stage="applied".*?<strong>5</);
 });
