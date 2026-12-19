@@ -272,7 +272,9 @@ export function Administration({ userId }: { userId: number }) {
                           </td>
                           <td>{entry.material}</td>
                           <td>{entry.filename}</td>
-                          <td>{entry.action === 'preview' ? 'Podgląd' : entry.package_id ? 'ZIP · ' + entry.package_id.slice(0, 8) : 'Pobranie'}</td>
+                          <td>{entry.action === 'preview' ? 'Podgląd' : entry.package_id
+                            ? (entry.rights_snapshot?.package_type === 'radio' ? 'ZIP radiowy · ' : 'ZIP · ') + entry.package_id.slice(0, 8)
+                            : 'Pobranie'}</td>
                           <td><RightsHistory entry={entry} /></td>
                         </tr>
                       ))}

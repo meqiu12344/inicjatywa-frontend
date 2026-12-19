@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Archive, Bell, Copy, Download, FileAudio, FileText, Trash2, X } from 'lucide-react';
+import { Archive, Bell, Copy, Download, FileAudio, FileText, Radio, Trash2, X } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import {
   downloadPressFile,
@@ -15,6 +15,7 @@ import {
   PressAttachment,
   PressMaterial,
 } from '@/lib/api/press';
+import { radioSeconds } from '@/lib/pressRadio';
 import { AttachmentUpload } from './AttachmentUpload';
 import MediaPreview from './MediaPreview';
 import { Feedback } from './PressFeedback';
@@ -35,7 +36,10 @@ function RadioText({ label, text }: { label: string; text: string }) {
   return (
     <div>
       <div className="press-row">
-        <h4>{label}</h4>
+        <div>
+          <h4>{label}</h4>
+          <small className={styles.readTime}>Czas odczytu ok. {radioSeconds(text)} s</small>
+        </div>
         <button type="button" onClick={copy} aria-label={`Kopiuj tekst (${label})`}>
           <Copy size={16} aria-hidden />
           Kopiuj tekst
@@ -49,6 +53,15 @@ function RadioText({ label, text }: { label: string; text: string }) {
 
 function isMp3(attachment: PressAttachment) {
   return /\.mp3$/i.test(attachment.original_name);
+}
+
+function isAudio(attachment: PressAttachment) {
+  return /\.(mp3|wav)$/i.test(attachment.original_name);
+}
+
+function radioSize(bytes: number) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toLocaleString('pl-PL', { maximumFractionDigits: 1 })} MB`;
 }
 
 function effectiveExpiry(attachment: PressAttachment, material: PressMaterial) {
@@ -65,6 +78,7 @@ interface AttachmentItemProps {
   editable: boolean;
   busy: boolean;
   blocked: boolean;
+  inRadioKit: boolean;
   download: () => void;
   remove: () => void;
   refresh: () => void;
@@ -78,6 +92,7 @@ function AttachmentItem({
   editable,
   busy,
   blocked,
+  inRadioKit,
   download,
   remove,
   refresh,
@@ -85,16 +100,18 @@ function AttachmentItem({
   const expiry = effectiveExpiry(attachment, material);
   const expired = !admin && !!expiry && new Date(expiry) <= new Date();
   const media = attachment.allowed_media?.length ? attachment.allowed_media : (material.allowed_media ?? []);
-  const mp3 = isMp3(attachment);
+  const audioFormat = isMp3(attachment) ? 'MP3' : isAudio(attachment) ? 'WAV' : '';
   return (
     <section>
       <div className="press-file">
-        {mp3 ? <FileAudio size={20} aria-hidden /> : <FileText size={20} aria-hidden />}
+        {audioFormat ? <FileAudio size={20} aria-hidden /> : <FileText size={20} aria-hidden />}
         <span>
           {attachment.original_name}
           <small>
-            {mp3 && 'MP3 · '}
+            {audioFormat && `${audioFormat} · `}
             {Math.max(1, Math.round(attachment.size / 1024))} KB
+            {inRadioKit && ' · W pakiecie radiowym'}
+            {!inRadioKit && audioFormat && material.radio_kit?.ready && ' · Poza pakietem radiowym'}
             {admin && (attachment.storage_backend === 'cloudinary' ? ' · Cloudinary' : ' · Plik lokalny')}
           </small>
         </span>
@@ -134,9 +151,9 @@ function AttachmentItem({
             onClick={download}
           >
             <Download size={18} aria-hidden />
-            {mp3 ? 'Pobierz MP3' : 'Pobierz plik'}
+            {audioFormat ? `Pobierz ${audioFormat}` : 'Pobierz plik'}
           </button>
-          <MediaPreview attachment={attachment} blocked={blocked || expired} />
+          {!(inRadioKit && audioFormat) && <MediaPreview attachment={attachment} blocked={blocked || expired} />}
         </div>
       )}
       {editable && <AttachmentRights attachment={attachment} refresh={refresh} />}
@@ -158,10 +175,8 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const files = useRef<HTMLHeadingElement>(null);
-  const mp3s = material.attachments.filter(isMp3);
-  const orderedFiles = mp3s.length
-    ? [...mp3s, ...material.attachments.filter(file => !isMp3(file))]
-    : material.attachments;
+  const audio = material.attachments.filter(isAudio);
+  const orderedFiles = [...audio, ...material.attachments.filter(file => !isAudio(file))];
   const expiredCount = admin ? 0 : orderedFiles.filter(attachment => {
     const expiry = effectiveExpiry(attachment, material);
     return expiry && new Date(expiry) <= new Date();
@@ -170,6 +185,14 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
   const editable = admin || (mine && ['draft', 'rejected'].includes(material.workflow));
   const embargo = material.embargo_until && new Date(material.embargo_until) > new Date();
   const blocked = !admin && !!embargo && material.embargo_mode === 'block';
+  const kit = material.radio_kit;
+  const readyKit = kit?.ready && !(embargo && material.embargo_mode === 'block') ? kit : null;
+  const hasShort = radioSeconds(material.radio_short ?? '') > 0;
+  const hasLong = radioSeconds(material.radio_long ?? '') > 0;
+  const showChecklist = kit && (admin || mine) &&
+    (hasShort || hasLong || audio.length > 0 || material.allowed_media?.includes('radio'));
+  const radioFiles = new Set(readyKit ? [...readyKit.audio_ids, ...readyKit.photo_ids] : []);
+  const recordings = audio.filter(file => radioFiles.has(file.id));
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError('');
@@ -225,10 +248,26 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
         </p>
       )}
       {material.attachments.length > 0 && !mine && (
-        <div className="press-actions">
+        <div className={readyKit ? `press-actions ${styles.radioDownloads}` : 'press-actions'}>
+          {readyKit && (
+            <button
+              type="button"
+              disabled={busy || allExpired}
+              className="press-primary"
+              onClick={() =>
+                void run(async () => {
+                  await downloadPressResource(`/press/materials/${material.id}/radio-package/`, `ik-radio-${material.id}.zip`);
+                  refresh();
+                })
+              }
+            >
+              <Radio size={18} aria-hidden />
+              Pobierz pakiet radiowy
+            </button>
+          )}
           <button
             disabled={busy || blocked || allExpired}
-            className="press-primary"
+            className={readyKit ? undefined : 'press-primary'}
             onClick={() =>
               void run(async () => {
                 await downloadPressResource(`/press/materials/${material.id}/package/`, `ik-media-${material.id}.zip`);
@@ -246,10 +285,10 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
               files.current?.scrollIntoView({ block: 'start' });
             }}
           >
-            {mp3s.length ? (
+            {audio.length ? (
               <>
                 <FileAudio size={18} aria-hidden />
-                Nagrania MP3 ({mp3s.length}) i prawa
+                Nagrania {audio.every(isMp3) ? 'MP3 ' : ''}({audio.length}) i prawa
               </>
             ) : 'Pliki i prawa'}
           </button>
@@ -296,12 +335,44 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
           </p>
         </div>
       )}
-      {(material.radio_short || material.radio_long) && (
-        <section className={styles.radio}>
-          <h3>Dla radia</h3>
-          {material.radio_short && <RadioText label="Krótka informacja" text={material.radio_short} />}
-          {material.radio_long && (
-            <details open={!material.radio_short}>
+      {(hasShort || hasLong || readyKit || showChecklist) && (
+        <section className={styles.radio} aria-label="Dla radia">
+          <div className="press-row">
+            <h3><Radio size={19} aria-hidden />Dla radia</h3>
+            {readyKit && <span className={styles.ready}>Pakiet gotowy</span>}
+          </div>
+          {readyKit && (
+            <div className={styles.contents}>
+              <ul aria-label="Zawartość pakietu radiowego">
+                <li>Teksty <strong>{Number(hasShort) + Number(hasLong)}</strong></li>
+                <li>Nagrania <strong>{recordings.length}</strong></li>
+                {readyKit.photo_ids.length > 0 && <li>Zdjęcia <strong>{readyKit.photo_ids.length}</strong></li>}
+                <li>Pliki <strong>{radioSize(readyKit.size)}</strong></li>
+              </ul>
+              <p>W pliku „karta-antenowa.txt” znajdziesz tekst, kontakt i warunki emisji. Sprawdź prawa do każdego pliku.</p>
+              {recordings.length < audio.length && <p>Część nagrań pominięto. Sprawdź licencje w sekcji „Pliki”.</p>}
+            </div>
+          )}
+          {showChecklist && !readyKit && kit.missing.length > 0 && (
+            <div className={styles.checklist}>
+              <h4>Co wstrzymuje pakiet radiowy?</h4>
+              <ul>{kit.missing.map(reason => <li key={reason}>{reason}</li>)}</ul>
+            </div>
+          )}
+          {!mine && recordings.map(attachment => {
+            const expiry = effectiveExpiry(attachment, material);
+            return (
+              <MediaPreview
+                key={attachment.id}
+                attachment={attachment}
+                blocked={blocked || (!!expiry && new Date(expiry) <= new Date())}
+                radio
+              />
+            );
+          })}
+          {hasShort && <RadioText label="Krótka informacja" text={material.radio_short} />}
+          {hasLong && (
+            <details open={!hasShort}>
               <summary>Dłuższa informacja</summary>
               <RadioText label="Wersja rozszerzona" text={material.radio_long} />
             </details>
@@ -373,6 +444,7 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
           editable={editable}
           busy={busy}
           blocked={blocked}
+          inRadioKit={radioFiles.has(attachment.id)}
           download={() =>
             void run(async () => {
               await downloadPressFile(attachment);

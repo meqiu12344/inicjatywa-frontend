@@ -20,6 +20,10 @@
   font-weight: 600;
 }
 
+.radioDownloads > button {
+  flex: 1 1 auto;
+}
+
 .radio {
   margin-block: 16px;
   padding: 18px;
@@ -28,13 +32,79 @@
   border-radius: 0 8px 8px 0;
 }
 
-.radio > h3 {
-  margin-top: 0;
+.radio h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--press-navy);
 }
 
 .radio h4 {
+  margin: 0;
   font-size: 13px;
   font-weight: 600;
+}
+
+.ready {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #d7eee4;
+  color: #155943;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.contents {
+  margin: 12px 0;
+  font-size: 13px;
+}
+
+.contents ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.contents strong {
+  font-weight: 600;
+}
+
+.contents p,
+.readTime {
+  color: #45566d;
+  font-size: 12px;
+}
+
+.checklist {
+  margin: 14px 0;
+  border-radius: 6px;
+  background: white;
+  padding: 12px 16px;
+  font-size: 13px;
+}
+
+.checklist ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  list-style: disc;
+  overflow-wrap: anywhere;
+}
+
+.radio :global(.press-preview) > button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.radio :global(.press-preview) > button[aria-expanded='true'] {
+  border-color: var(--press-accent);
+  color: var(--press-accent);
 }
 
 .radio p:last-child {
@@ -52,5 +122,17 @@
 @media (max-width: 700px) {
   .contact strong {
     width: 100%;
+  }
+
+  .radio {
+    padding: 14px;
+  }
+
+  .radioDownloads > button {
+    flex-basis: 100%;
+  }
+
+  .radio :global(.press-row) {
+    gap: 6px 12px;
   }
 }

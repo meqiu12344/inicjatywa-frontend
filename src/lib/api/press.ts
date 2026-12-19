@@ -13,6 +13,7 @@ export interface PressRights {
 }
 export interface PressAttachment extends PressRights { id: number; original_name: string; size: number; storage_backend?: 'local' | 'cloudinary' }
 export interface PressMaterial extends PressRights {
+  radio_kit?: { ready: boolean; audio_ids: number[]; photo_ids: number[]; missing: string[]; size: number };
   id: number; title: string; description: string; kind: string; event: number | null;
   event_title: string | null; event_info?: string; author: string; license: string; credit: string;
   contact_email: string; published: boolean; available_from: string; attachments: PressAttachment[];
@@ -24,10 +25,10 @@ export interface PressMaterial extends PressRights {
 export interface PressDownload {
   id: number; email: string; material: string; filename: string; action: 'download' | 'preview'; created_at: string;
   was_staff: boolean | null; package_id: string | null; newsroom: string | null; file_format: string | null;
-  rights_snapshot: (PressRights & { embargo_mode: string; embargo_until: string | null }) | null;
+  rights_snapshot: (PressRights & { embargo_mode: string; embargo_until: string | null; package_type?: 'radio' }) | null;
 }
 export interface PressDecision { notification_sent: boolean }
-export interface PressPage<T> { count: number; next: string | null; previous: string | null; results: T[]; regions?: string[] }
+export interface PressPage<T> { count: number; next: string | null; previous: string | null; results: T[]; regions?: string[]; radio_filter?: boolean }
 export const pressKinds: Record<string, string> = { release: 'Komunikat', photo: 'Zdjęcia', audio: 'Audio', video: 'Wideo', package: 'Paczka prasowa', program: 'Materiał prasowy', interview: 'Wywiad', broll: 'B-roll' };
 // Funkcje spoza obecnego zakresu Hubu: Oto Nadchodzi, Media Alert, API i RSS.
 export const pressExtendedFeaturesEnabled = false;

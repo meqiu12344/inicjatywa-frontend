@@ -15,7 +15,7 @@ export function QueryFailure({ error, retry }: { error: unknown; retry: () => vo
 interface DashboardData {
   materials: number; downloads: number; saved: number; partners?: number; pending_access?: number; pending_materials?: number;
   packages: number; accounts: number; newsrooms: number; publications: number; broadcasts: number;
-  staff_downloads?: number; legacy_downloads?: number;
+  staff_downloads?: number; legacy_downloads?: number; radio_packages?: number;
   storage?: { upload_backend: 'cloudinary' | 'local'; cloud_files: number; local_files: number; max_file_size: number };
   file_formats: { file_format: string; count: number }[];
   recent_usage?: { id: number; material_title: string; newsroom: string; kind: 'broadcast' | 'publication'; created_at: string }[];
@@ -53,6 +53,7 @@ export function Dashboard({ userId, admin = false }: { userId: number; admin?: b
       </div>
       {admin && (
         <p className="press-muted">
+          {data.radio_packages !== undefined && <>Pakiety radiowe wśród pobranych ZIP-ów · <strong>{data.radio_packages}</strong> z {data.packages}. </>}
           Poza statystykami partnerów pozostaje {data.staff_downloads ?? 0} pobrań plików przez personel
           oraz {data.legacy_downloads ?? 0} starszych pobrań bez zapisanej roli. Podglądy są w historii.
         </p>

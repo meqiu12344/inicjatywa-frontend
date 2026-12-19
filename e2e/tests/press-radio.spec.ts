@@ -23,12 +23,15 @@ test('Redakcja zapisuje tekst radiowy, kontakt i odrębne prawa razem z plikiem'
   await editor.getByText('Dla radia (opcjonalne)', { exact: true }).click();
   await editor.locator('[name=radio_short]').fill('Krótka zapowiedź na antenę');
   await editor.locator('[name=radio_long]').fill('Zapowiedź rozszerzona');
+  await expect(editor.locator('details.press-editor-details output')).toHaveText(['4 słowa · ok. 2 s', '2 słowa · ok. 1 s']);
   await editor.locator('[name=guest]').fill('Rozmówca z zespołu');
   await editor.locator('[name=contact_phone]').fill('+48 000 111 222');
   await editor.getByRole('button', { name: 'Zapisz materiał' }).click();
   await expect(detail.getByRole('link', { name: '+48 000 111 222' })).toHaveAttribute('href', 'tel:+48000111222');
   await expect(detail).toContainText('Krótka zapowiedź na antenę');
   await expect(detail).toContainText('Rozmówca z zespołu');
+  await expect(detail).toContainText('Co wstrzymuje pakiet radiowy?');
+  await expect(detail.getByRole('button', { name: 'Pobierz pakiet radiowy' })).toHaveCount(0);
   await detail.getByText('Dłuższa informacja', { exact: true }).click();
   await expect(detail.getByText('Zapowiedź rozszerzona', { exact: true })).toBeVisible();
 

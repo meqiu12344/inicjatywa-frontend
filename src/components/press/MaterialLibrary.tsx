@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { ArrowLeft, ChevronRight, FileText, Plus, RotateCcw, Search } from 'lucide-react';
+import { ArrowLeft, ChevronRight, FileText, Plus, Radio, RotateCcw, Search } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import {
   pressError,
@@ -69,6 +69,7 @@ export function Library({
   const [ordering, setOrdering] = useState('-available_from');
   const [workflow, setWorkflow] = useState('');
   const [personalized, setPersonalized] = useState(false);
+  const [radioOnly, setRadioOnly] = useState(false);
   const [page, setPage] = useState(1);
   const value = searchParams.get('material');
   const selected = value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
@@ -91,6 +92,7 @@ export function Library({
     saved: saved ? '1' : '',
     personalized: personalized ? '1' : '',
     urgent: urgent ? '1' : '',
+    radio: radioOnly ? '1' : undefined,
   };
   const materials = useQuery({
     queryKey: ['press', userId, 'materials', params],
@@ -319,6 +321,20 @@ export function Library({
         </label>
       </div>
       <div className="press-row press-results-toolbar">
+        {(materials.data?.radio_filter || radioOnly) && (
+          <button
+            type="button"
+            className={radioOnly ? 'press-primary' : undefined}
+            aria-pressed={radioOnly}
+            onClick={() => {
+              setRadioOnly(!radioOnly);
+              setPage(1);
+            }}
+          >
+            <Radio size={17} aria-hidden />
+            Tylko pakiety radiowe
+          </button>
+        )}
         <span className="press-muted" role="status">
           {materials.data ? `Wyniki: ${materials.data.count}` : 'Ładowanie wyników...'}
         </span>
@@ -329,6 +345,7 @@ export function Library({
           dateFrom ||
           dateTo ||
           personalized ||
+          radioOnly ||
           ordering !== '-available_from') && (
           <button
             type="button"
@@ -342,6 +359,7 @@ export function Library({
               setDateFrom('');
               setDateTo('');
               setPersonalized(false);
+              setRadioOnly(false);
               setOrdering('-available_from');
               setPage(1);
             }}
@@ -368,6 +386,7 @@ export function Library({
               >
                 <span className="press-tag">
                   {pressKinds[material.kind]}
+                  {material.radio_kit?.ready && ' · Pakiet radiowy'}
                   {(admin || mine) && ` · ${pressWorkflow[material.workflow]}`}
                   {pressExtendedFeaturesEnabled && material.urgent && ' · PILNE'}
                 </span>

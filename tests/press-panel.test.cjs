@@ -91,6 +91,7 @@ function renderDetail(props) {
     './WorkspacePanels': { RightsFields: label('') },
   });
   const { MaterialDetail } = load('MaterialDetail.tsx', {
+    '@/lib/pressRadio': load('../../lib/pressRadio.ts', {}),
     '@/lib/api/client': { apiClient: {} },
     '@/lib/api/press': { pressError: String, ...pressFlags, pressKinds: { release: 'Komunikat' }, pressMedia: { radio: 'Radio' } },
     './AttachmentUpload': upload,

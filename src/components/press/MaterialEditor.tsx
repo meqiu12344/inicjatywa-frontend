@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useDeferredValue, useRef, useState } from 'react';
+import { FormEvent, useDeferredValue, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Save, Search, X } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
@@ -16,6 +16,7 @@ import {
 } from '@/lib/api/press';
 import { Feedback } from './PressFeedback';
 import { RightsFields } from './WorkspacePanels';
+import { RADIO_WORDS_PER_MINUTE, radioReading } from '@/lib/pressRadio';
 import { RESULT_FORMS, pluralPl } from '@/lib/utils/polish';
 
 type EventChoice = { id: number; title: string; start_date: string; organizer: string; status: string };
@@ -152,6 +153,35 @@ function EventSelector({ material }: { material?: PressMaterial }) {
           </nav>
         )}
       </dialog>
+    </div>
+  );
+}
+
+function RadioScript({ name, initialText }: { name: 'radio_short' | 'radio_long'; initialText?: string }) {
+  const id = useId();
+  const [text, setText] = useState(initialText ?? '');
+  const { words, seconds } = radioReading(text);
+  const short = name === 'radio_short';
+  const target = short ? 30 : 60;
+  const excess = words - (target * RADIO_WORDS_PER_MINUTE) / 60;
+  return (
+    <div>
+      <div className="press-row">
+        <label htmlFor={id}>{short ? 'Krótka informacja' : 'Dłuższa informacja'} · {target} s</label>
+        <output id={`${id}-time`} htmlFor={id} className="press-tag">
+          {words} {pluralPl(words, ['słowo', 'słowa', 'słów'])} · {seconds ? `ok. ${seconds} s` : '0 s'}
+          {excess > 0 && ` · o ${excess} ${pluralPl(excess, ['słowo', 'słowa', 'słów'])} za dużo na ${target} s`}
+        </output>
+      </div>
+      <textarea
+        id={id}
+        aria-describedby={`${id}-time`}
+        name={name}
+        rows={short ? 4 : 6}
+        maxLength={short ? 3000 : 8000}
+        value={text}
+        onChange={event => setText(event.target.value)}
+      />
     </div>
   );
 }
@@ -332,17 +362,16 @@ export function MaterialEditor({
       <details className="press-editor-details" open={!!(material?.radio_short || material?.radio_long || material?.guest)}>
         <summary>Dla radia (opcjonalne)</summary>
         <p className="press-muted">
-          Wpisz gotowy tekst do odczytania na antenie. Uzupełnij dane kontaktowe powyżej i określ w licencji zasady
-          emisji. Nagranie MP3 możesz dodać po zapisaniu materiału.
+          Aby przygotować pakiet radiowy, zaznacz „Radio” w polu „Dozwolone media” i wpisz co najmniej jeden tekst
+          na antenę. Po zapisaniu materiału dodaj nagranie MP3 lub WAV. Możesz dołączyć też zdjęcie.
+          {!admin && ' Dodaj pliki przed przekazaniem materiału do weryfikacji.'}
         </p>
-        <label>
-          Krótka informacja (proponowany czas 30–45 sekund)
-          <textarea name="radio_short" rows={4} maxLength={3000} defaultValue={material?.radio_short} />
-        </label>
-        <label>
-          Dłuższa informacja (proponowany czas 60–90 sekund)
-          <textarea name="radio_long" rows={6} maxLength={8000} defaultValue={material?.radio_long} />
-        </label>
+        <p className="press-muted">
+          Pakiet pomija pliki bez praw do emisji radiowej lub z wygasłą licencją.
+          Czas odczytu szacujemy przy tempie {RADIO_WORDS_PER_MINUTE} słów na minutę.
+        </p>
+        <RadioScript name="radio_short" initialText={material?.radio_short} />
+        <RadioScript name="radio_long" initialText={material?.radio_long} />
         <label>
           Gość lub rozmówca
           <input name="guest" maxLength={200} defaultValue={material?.guest} />
