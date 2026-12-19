@@ -114,3 +114,31 @@ test('reports distinguish recorded history, reconstructed links and unresolved r
   assert.doesNotMatch(render('partner').html, /starszych powiązań|bez powiązania z materiałem/);
   assert.match(render('organizer').html, /liczby zgłoszeń bez linków/);
 });
+
+test('reports separate one declaration per account from distinct materials and newsrooms', () => {
+  const { html } = render('admin', { totals: {
+    ...sample, publications: 1, broadcasts: 2, declared_materials: 1, declaring_newsrooms: 1,
+    publication_materials: 1, publication_newsrooms: 1, broadcast_materials: 1, broadcast_newsrooms: 1,
+  } });
+  assert.match(html, /Deklaracje wykorzystania/);
+  assert.match(html, /Powtórek nie liczymy/);
+  assert.match(html, /Łącznie<\/th><td><span>Deklaracje<\/span>3<\/td><td><span>Różne materiały<\/span>1/);
+  assert.doesNotMatch(html, /NaN/);
+});
+
+test('equal event titles carry a local date, venue and stable identity in the printable report', () => {
+  const event = { label: 'Koncert kolęd', event_id: 135, event_city: 'Olsztyn', event_date: '2027-01-03' };
+  const { html } = render('organizer', {
+    event_title: event.label, event_id: event.event_id, event_city: event.event_city, event_date: event.event_date,
+    events: [{ ...sample, ...event }, { ...sample, ...event, event_id: 136, event_city: 'Łódź' }],
+    materials: [{ ...sample, label: 'Zapowiedź', material_id: 8 }],
+    usage: [{ ...usage, ...event, material_id: 8 }],
+  });
+  assert.match(html, /Wydarzenie #135 · 03\.01\.2027 · Olsztyn/);
+  assert.match(html, /Wydarzenie #136 · 03\.01\.2027 · Łódź/);
+  assert.match(html, /Materiał #8 · Wydarzenie #135/);
+  assert.match(html, /Zapowiedź<small[^>]*>Materiał #8/);
+  const old = render('admin', { events: [{ ...sample, label: 'Starszy koncert', event_id: 15 }] }).html;
+  assert.match(old, /Wydarzenie #15<\/small>/);
+  assert.doesNotMatch(old, /Invalid Date|null|undefined/);
+});

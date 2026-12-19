@@ -231,6 +231,15 @@
 .press-welcome li:nth-child(3) > span, .press-metrics > div:nth-child(3n) .press-stat-icon { background: #f0ebff; color: #6848bf; }
 .press-welcome li p { color: var(--press-muted); margin: 0; line-height: 1.75; }
 
+.press-cooperation {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px 36px;
+  margin-top: 30px; padding: 26px 4px 0; border-top: 1px solid var(--press-border); text-align: left;
+}
+.press-cooperation h3 { margin: 0 0 8px; color: var(--press-navy); }
+.press-cooperation p { color: var(--press-muted); margin: 0 0 12px; line-height: 1.65; }
+.press-cooperation summary { cursor: pointer; color: var(--press-accent); font-weight: 500; }
+.press-cooperation details p { margin: 10px 0 0; }
+
 /* Operations and recent activity */
 .press-hub .press-greeting { color: var(--press-muted); margin: -8px 0 16px; }
 .press-inbox { display: grid; gap: 0; grid-template-columns: repeat(5,minmax(0,1fr)); padding: 18px 4px; background: white; border: 1px solid var(--press-border); border-radius: 15px; margin-bottom: 26px; }

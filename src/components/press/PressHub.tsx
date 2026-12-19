@@ -173,7 +173,7 @@ export default function PressHub({ admin = false }: { admin?: boolean }) {
       ) : !isAuthenticated || !user ? (
         <section className="press-welcome">
           <h2>Dostęp dla mediów</h2>
-          <p>Po zalogowaniu złóż wniosek o dostęp. Gdy redakcja IK go zatwierdzi, skorzystasz z pełnej biblioteki.</p>
+          <p>Masz już konto na portalu? Zaloguj się i złóż wniosek. Jeśli dopiero dołączasz, utwórz konto i potwierdź adres e-mail.</p>
           <ul>
             <li><span><FileText aria-hidden /></span><div><h3>Materiały prasowe</h3>
               <p>Znajdź komunikaty i zdjęcia według tematu, regionu lub daty.</p></div></li>
@@ -182,6 +182,23 @@ export default function PressHub({ admin = false }: { admin?: boolean }) {
             <li><span><Bell aria-hidden /></span><div><h3>Powiadomienia</h3>
               <p>Wybierz interesujące Cię tematy i zdecyduj, jak często chcesz dostawać wiadomości.</p></div></li>
           </ul>
+          <div className="press-cooperation">
+            <div>
+              <h3>Jak uzyskać dostęp?</h3>
+              <p>We wniosku podaj nazwę redakcji, link do publikacji lub profilu autora i opisz, jak wykorzystasz materiały.
+                Po zatwierdzeniu wniosku przez redakcję IK otworzysz bibliotekę w menu konta pod nazwą „Strefa prasowa”.</p>
+              <p>Pytania o współpracę? <a href="mailto:media@inicjatywakatolicka.pl">media@inicjatywakatolicka.pl</a></p>
+            </div>
+            <div>
+              <h3>Przed publikacją lub emisją</h3>
+              <p>Sprawdź licencję materiału i każdego pliku. Zwróć uwagę na dozwolone media, termin embarga i wymagany podpis autora.</p>
+              <details>
+                <summary>Co zawiera przykładowy pakiet radiowy?</summary>
+                <p>Do zapowiedzi koncertu redakcja może przygotować krótki tekst do odczytania, wypowiedź organizatora
+                  w MP3 i zdjęcie z podpisem. Przy materiale znajdziesz warunki wykorzystania i kontakt.</p>
+              </details>
+            </div>
+          </div>
         </section>
       ) : session.isPending ? (
         <p role="status">Sprawdzanie dostępu…</p>

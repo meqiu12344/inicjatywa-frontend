@@ -89,7 +89,21 @@ test('Dziennikarz ustawia alerty, zapisuje prywatną notatkę i zgłasza temat r
     await staff.goto('/admin/prasa');
     await expect(staff.locator('.press-inbox')).toBeVisible();
     await staff.screenshot({ path: test.info().outputPath('dashboard.png'), animations: 'disabled' });
-    await staff.getByRole('button', { name: 'Zainteresowanie tematami' }).click();
+    const contactLink = Mailbox.link(notices[0], /pressTab=interests&interest=/);
+    await staff.goto(contactLink);
+    await expect(staff.getByRole('heading', { name: 'Historia obsługi' })).toBeVisible();
+    await expect(staff.locator('.press-review')).not.toContainText(note);
+    await staff.getByLabel('Opiekun').selectOption({ index: 1 });
+    await staff.getByLabel('Status zgłoszenia').selectOption('contact');
+    await staff.getByRole('button', { name: 'Zapisz zmiany' }).click();
+    await expect(staff.getByText('Zapisano obsługę zgłoszenia.')).toBeVisible();
+    await staff.reload();
+    await expect(staff.locator('.press-review ol')).toContainText('W kontakcie');
+    await staff.getByRole('link', { name: 'Lista zgłoszeń' }).click();
+    await staff.getByLabel('Wyszukaj zgłoszenie').fill('bez-takiej-redakcji');
+    await expect(staff.getByText('Nie znaleziono pasujących zgłoszeń.')).toBeVisible();
+    await staff.getByLabel('Wyszukaj zgłoszenie').fill('Radio Nadzieja');
+    await staff.getByRole('combobox', { name: 'Status', exact: true }).selectOption('contact', { timeout: 10000 });
     const row = staff.locator('.press-review').filter({ hasText: item.title });
     await expect(row).toContainText('Radio Nadzieja');
     await expect(row).toContainText(reader.email);
@@ -109,6 +123,9 @@ test('Dziennikarz ustawia alerty, zapisuje prywatną notatkę i zgłasza temat r
     await expect(panel.locator('[name=note]')).toHaveValue(note);
     await staff.getByRole('button', { name: 'Zainteresowanie tematami' }).click();
     await expect(staff.getByText('Brak zgłoszeń zainteresowania.')).toBeVisible();
+    await staff.goto(contactLink);
+    await expect(staff.getByText('To zgłoszenie zostało wycofane lub jest już niedostępne.')).toBeVisible();
+    await expect(staff.locator('.press-hub')).not.toContainText(reader.email);
   } finally {
     await staff.close();
   }

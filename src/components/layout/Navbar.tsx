@@ -120,7 +120,11 @@ export function Navbar() {
 
                 {/* User menu */}
                 <div className="relative group">
-                  <button className="flex items-center gap-2 p-2 hover:bg-slate-100 rounded-lg transition-colors">
+                  <button
+                    type="button"
+                    aria-label={user?.first_name || user?.username || 'Menu konta'}
+                    className="flex items-center gap-2 p-2 hover:bg-slate-100 rounded-lg transition-colors"
+                  >
                     <div className="w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center">
                       <User className="w-4 h-4 text-primary-600" />
                     </div>
@@ -130,7 +134,7 @@ export function Navbar() {
                   </button>
 
                   {/* Dropdown */}
-                  <div className="absolute right-0 top-full mt-1 w-48 bg-white rounded-lg shadow-lg border border-slate-200 py-1 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
+                  <div className="absolute right-0 top-full mt-1 w-48 bg-white rounded-lg shadow-lg border border-slate-200 py-1 opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-200">
                     <Link
                       href="/profil"
                       className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
@@ -148,6 +152,13 @@ export function Navbar() {
                       className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
                     >
                       Moje bilety
+                    </Link>
+                    <Link
+                      href="/dla-mediow"
+                      prefetch={false}
+                      className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                    >
+                      Strefa prasowa
                     </Link>
                     {isOrganizer && (
                       <Link
@@ -284,6 +295,14 @@ export function Navbar() {
                 className="block px-4 py-3 text-base text-slate-700 hover:bg-slate-50 rounded-lg"
               >
                 Moje bilety
+              </Link>
+              <Link
+                href="/dla-mediow"
+                prefetch={false}
+                onClick={() => setMobileMenuOpen(false)}
+                className="block px-4 py-3 text-base text-slate-700 hover:bg-slate-50 rounded-lg"
+              >
+                Strefa prasowa
               </Link>
               {isOrganizer && (
                 <Link

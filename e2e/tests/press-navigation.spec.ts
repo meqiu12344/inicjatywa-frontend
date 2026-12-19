@@ -74,7 +74,12 @@ test('Dziennikarz wraca po logowaniu do materiału i z telefonu do pozycji na li
   await expect(page).toHaveURL(list);
 
   const search = hub.getByRole('searchbox', { name: 'Szukaj materiałów' });
-  await search.fill(topic);
+  const matchesSearch = (url: URL, phrase: string) =>
+    url.pathname.endsWith('/press/materials/') && url.searchParams.get('search') === phrase;
+  await Promise.all([
+    page.waitForResponse(response => matchesSearch(new URL(response.url()), topic) && response.ok()),
+    search.fill(topic),
+  ]);
   await expect(hub.locator('.press-item')).toHaveCount(12);
   const card = hub.locator('.press-item').filter({ hasText: item.title });
   // The portal applies smooth scrolling to html. Measure after placing the card at rest.
@@ -93,6 +98,38 @@ test('Dziennikarz wraca po logowaniu do materiału i z telefonu do pozycji na li
     await expect(card).toBeInViewport();
     await expect.poll(async () => Math.abs((await page.evaluate(() => window.scrollY)) - y)).toBeLessThan(8);
   }
+
+  // Navigate back while the filtered list is still loading and the original card is unmounted.
+  const nextSearch = topic.slice(0, -1);
+  let clickedTop: number;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(url => matchesSearch(url, nextSearch), async route => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    const pending = page.waitForRequest(request => matchesSearch(new URL(request.url()), nextSearch));
+    await search.fill(nextSearch);
+    // Activate before the debounce timer fires, without waiting for the page's smooth scroll.
+    clickedTop = await card.evaluate(element => {
+      element.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const top = element.getBoundingClientRect().top;
+      (element as HTMLButtonElement).click();
+      return top;
+    });
+    await pending;
+    await expect(title).toBeInViewport();
+    await page.goBack();
+    await expect(page).toHaveURL(list);
+    await expect(hub.getByText('Ładowanie materiałów…', { exact: true })).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(card).toBeInViewport();
+  await expect(card).toBeFocused();
+  await expect.poll(() => card.evaluate((element, top) =>
+    Math.abs(element.getBoundingClientRect().top - top), clickedTop)).toBeLessThan(8);
 
   await api.post(`/api/press/materials/${item.id}/workflow/`, { status: 'archived' }, admin);
   await page.goto(link);

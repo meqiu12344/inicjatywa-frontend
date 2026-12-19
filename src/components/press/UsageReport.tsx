@@ -65,7 +65,8 @@ function UsagePanel({ userId, materialId }: { userId: number; materialId: number
     <details className="press-section" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>Zgłoś wykorzystanie materiału</summary>
       <p className="press-muted" id={notice}>
-        Emisję i publikację możesz zgłosić po jednym razie. Link trafi do raportu dla IK i organizatora.
+        Na tym koncie możesz zgłosić jedną emisję i jedną publikację tego materiału.
+        Powtórki nie wymagają kolejnego zgłoszenia. Link trafi do raportu dla IK i organizatora.
         Podaj tylko publiczny adres, bez prywatnych danych i kodów dostępu.
       </p>
       {query.isPending ? <p role="status">Sprawdzanie zgłoszeń…</p> : query.isError ? (

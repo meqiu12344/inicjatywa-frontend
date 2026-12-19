@@ -163,6 +163,14 @@
 .ranking thead th:last-child { border-radius: 0 9px 9px 0; }
 .ranking th:first-child { text-align: left; width: 32%; font-weight: 500; }
 .ranking td:first-of-type { font-weight: 600; color: var(--press-accent); }
+.identity {
+  display: block;
+  margin-top: 3px;
+  color: var(--press-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  font-weight: 400;
+}
 .ranking td span, .ranking .extra { display: none; }
 .ranking tbody tr:last-child > * { border-bottom: 0; }
 .ranking tbody tr:hover { background-color: #f8faff; }
@@ -284,7 +292,7 @@
   .totals > .mainMetric { padding: 7px 0; }
   .ranking, .usage { margin-top: 12px; }
   .ranking .extra { display: table-row; }
-  .ranking thead th, .ranking table, .usage li { font-size: 8pt; }
+  .ranking thead th, .ranking table, .usage li, .identity { font-size: 8pt; }
   .ranking th, .ranking td { padding: 4px; }
   .ranking tr { break-inside: avoid; }
   .bar { print-color-adjust: exact; }

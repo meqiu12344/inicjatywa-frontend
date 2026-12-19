@@ -22,7 +22,7 @@ const feedback = load('components/press/PressFeedback.tsx', { '@/lib/utils/polis
 const radio = load('lib/pressRadio.ts');
 
 function render(component, props, data) {
-  const source = component === 'MaterialEditor' ? 'MaterialEditor' : 'WorkspacePanels';
+  const source = ['MaterialEditor', 'InterestsPanel'].includes(component) ? component : 'WorkspacePanels';
   const panel = load(`components/press/${source}.tsx`, {
     '@tanstack/react-query': { useQuery: () => ({ data, isSuccess: true }), useQueryClient: () => ({}) },
     'next/link': { default: ({ children, href }) => React.createElement('a', { href }, children) },
@@ -35,6 +35,7 @@ function render(component, props, data) {
     '@/lib/pressRadio': radio,
     '@/lib/utils/polish': polish,
     './PressFeedback': feedback,
+    './InterestsPanel.module.css': { default: {} },
     './PressLabels': load('components/press/PressLabels.tsx', {
       '@/lib/api/press': { splitPressValues: text => text.split(',').map(s => s.trim()).filter(Boolean) },
       './PartnerTools.module.css': { default: {} },
@@ -57,6 +58,27 @@ test('interest links use the material id, can be paged and expose only contact d
   assert.match(html, /Odśwież/);
   assert.match(html, /Strona 2 · 15/);
   assert.doesNotMatch(html, /Tylko do mojej wiadomości/);
+});
+
+test('staff sees a direct case link, contact history and assignment without private notes', () => {
+  const item = {
+    id: 400, case_id: 17, material_id: 37, material: 'Koncert', newsroom: 'Radio Testowe',
+    email: 'redakcja@example.com', updated_at: '2026-10-12T10:00:00Z', note: 'Tylko do mojej wiadomości',
+    owner: 'Ewa', owner_id: 7, status: 'contact', version: 2,
+  };
+  const list = render('InterestsPanel', { page: 1 }, { workflow: true, count: 1, results: [item] });
+  assert.match(list, /pressTab=interests&amp;interest=17/);
+  assert.match(list, /Przypisane do mnie/);
+  assert.match(list, /Opiekun – Ewa/);
+  const detail = render('InterestsPanel', { page: 1, caseId: '17' }, {
+    ...item, editors: [{ id: 7, name: 'Ewa' }],
+    history: [{ id: 1, status: 'contact', owner: 'Ewa', actor: 'Jan', created_at: item.updated_at }],
+  });
+  assert.match(detail, /Historia obsługi/);
+  assert.match(detail, /W kontakcie/);
+  assert.match(detail, /Jan/);
+  assert.match(detail, /Ewa \(ja\)/);
+  assert.doesNotMatch(list + detail, /Tylko do mojej wiadomości/);
 });
 
 test('the newsroom count is separate from the download and usage counts', () => {

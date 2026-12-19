@@ -63,7 +63,7 @@ function MaterialCard({ material, showStatus, selected, open }: {
   const Icon = formatIcons[material.kind] ?? FileText;
   return (
     <button
-      type="button" className={selected ? 'press-item selected' : 'press-item'} data-kind={material.kind}
+      type="button" className={selected ? 'press-item selected' : 'press-item'} data-kind={material.kind} data-material-id={material.id}
       aria-pressed={selected} onClick={event => open(event.currentTarget)}
     >
       <span className="press-item-format">
@@ -145,7 +145,7 @@ export function Library({
   }, [search, phrase]);
   const value = searchParams.get('material');
   const selected = value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
-  const returnTo = useRef<{ y: number; button?: HTMLButtonElement } | null>(null);
+  const returnTo = useRef<{ y: number; id: number; top?: number } | null>(null);
   const browser = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -193,7 +193,7 @@ export function Library({
     if (mine) url.searchParams.set('pressTab', 'mine');
     // Keep a single list entry behind the detail, even when switching cards on desktop.
     if (selected === null) {
-      returnTo.current = { y: window.scrollY, button };
+      returnTo.current = { y: window.scrollY, id, top: button?.getBoundingClientRect().top };
       window.history.pushState({ pressFromList: true }, '', url);
     } else {
       window.history.replaceState({ pressFromList: !!window.history.state?.pressFromList }, '', url);
@@ -228,11 +228,31 @@ export function Library({
         const top = panel.current.getBoundingClientRect().top;
         if (top < 80 || top > window.innerHeight * 0.6) panel.current.scrollIntoView({ block: 'start' });
       }
-    } else if (returnTo.current) {
-      returnTo.current.button?.focus({ preventScroll: true });
-      window.scrollTo({ top: returnTo.current.y, behavior: 'instant' });
     }
   }, [selected, editor]);
+
+  useLayoutEffect(() => {
+    // A debounced search can replace every card while the detail is open.
+    const target = returnTo.current;
+    if (!target || selected !== null || editor || search !== phrase || materials.isPending) return;
+    returnTo.current = null;
+    const card = browser.current?.querySelector<HTMLButtonElement>(`[data-material-id="${target.id}"]`);
+    card?.focus({ preventScroll: true });
+    const restore = () => {
+      const top = card && target.top !== undefined
+        ? window.scrollY + card.getBoundingClientRect().top - target.top
+        : target.y;
+      window.scrollTo({ top, behavior: 'instant' });
+    };
+    restore();
+    // Account for layout shifts after the loading state is replaced with the full list.
+    const previousTop = target.top;
+    if (!card || previousTop === undefined) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (card.isConnected && Math.abs(card.getBoundingClientRect().top - previousTop) > 1) restore();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [selected, editor, search, phrase, materials.isPending]);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['press', userId] });

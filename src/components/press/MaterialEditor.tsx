@@ -22,7 +22,10 @@ import { RightsFields } from './WorkspacePanels';
 import { RADIO_WORDS_PER_MINUTE, radioReading } from '@/lib/pressRadio';
 import { RESULT_FORMS, pluralPl } from '@/lib/utils/polish';
 
-type EventChoice = { id: number; title: string; start_date: string; organizer: string; status: string };
+type EventChoice = {
+  id: number; title: string; start_date: string; organizer: string; status: string;
+  event_date?: string; event_city?: string;
+};
 
 type SelectedEvent = Pick<EventChoice, 'id' | 'title'>;
 
@@ -136,7 +139,11 @@ export function EventSelector({ material, filter }: {
               >
                 <span className="press-event-info">
                   <strong>{event.title}</strong>
-                  <span>{new Date(event.start_date).toLocaleDateString('pl-PL')} · {event.organizer} · {event.status}</span>
+                  <span>
+                    {new Date(event.event_date || event.start_date).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' })}
+                    {event.event_city && ' · ' + event.event_city} · #{event.id}
+                  </span>
+                  <span>{event.organizer} · {event.status}</span>
                 </span>
                 {selected?.id === event.id ? <Check size={18} aria-hidden /> : <ChevronRight size={18} aria-hidden />}
               </button>

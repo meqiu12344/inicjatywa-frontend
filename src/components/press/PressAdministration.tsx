@@ -18,7 +18,8 @@ import {
 } from '@/lib/api/press';
 import { clearMaterialSelection, Library } from './MaterialLibrary';
 import { Feedback, Pages } from './PressFeedback';
-import { Dashboard, InterestsPanel } from './WorkspacePanels';
+import { Dashboard } from './WorkspacePanels';
+import { InterestsPanel } from './InterestsPanel';
 import { PressReports } from './PressReports';
 import { EditorialMail } from './EditorialMail';
 
@@ -196,6 +197,7 @@ export function Administration({ userId }: { userId: number }) {
   const [selectedTab, setTab] = useState(searchParams.has('material') ? 'materials' : 'dashboard');
   // Follow links from the interests panel even when navigation reuses this instance.
   const tab = searchParams.has('material') ? 'materials' :
+    searchParams.get('pressTab') === 'interests' ? 'interests' :
     searchParams.get('pressTab') === 'access' ? 'access' :
     searchParams.get('pressTab') === 'reports' ? 'reports' : selectedTab;
   const [message, setMessage] = useState('');
@@ -232,10 +234,11 @@ export function Administration({ userId }: { userId: number }) {
             aria-current={tab === key ? 'page' : undefined}
             key={key}
             onClick={() => {
-              if (key === 'reports') {
-                if (tab !== key) window.history.pushState(null, '', '/admin/prasa?pressTab=reports');
+              if (key === 'reports' || key === 'interests') {
+                if (tab !== key || searchParams.has('interest')) window.history.pushState(null, '', `/admin/prasa?pressTab=${key}`);
               } else {
-                if (tab !== key) clearMaterialSelection();
+                if (searchParams.has('interest')) window.history.pushState(null, '', '/admin/prasa');
+                else if (tab !== key) clearMaterialSelection();
                 setTab(key);
               }
               setPage(1);
@@ -249,7 +252,8 @@ export function Administration({ userId }: { userId: number }) {
       <div className="press-workspace-content">
         {tab === 'dashboard' && <Dashboard userId={userId} admin />}
         {tab === 'reports' && <PressReports userId={userId} scope="admin" />}
-        {tab === 'interests' && <InterestsPanel userId={userId} page={page} setPage={setPage} />}
+        {tab === 'interests' && <InterestsPanel userId={userId} page={page} setPage={setPage}
+          caseId={searchParams.get('interest')} />}
         {tab === 'materials' && <Library admin userId={userId} />}
         {tab === 'access' && (
           <>

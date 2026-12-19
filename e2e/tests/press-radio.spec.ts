@@ -76,6 +76,6 @@ test('Redakcja zapisuje tekst radiowy, kontakt i odrębne prawa razem z plikiem'
   await expect(entry).toContainText('Tylko do jednorazowej emisji');
   await page.getByRole('button', { name: 'Pulpit', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Aktywność partnerów' })).toBeVisible();
-  await expect(page.getByText('Zgłoszone emisje', { exact: true })).toBeVisible();
+  await expect(page.getByText('Deklaracje emisji', { exact: true })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('press-dashboard.png') });
 });

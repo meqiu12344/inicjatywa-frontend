@@ -9,7 +9,7 @@ import {
   Plus, Search, Star, AlertCircle, Clock,
   ChevronLeft, ChevronRight, CalendarX, Megaphone,
   FileText, EyeOff, Lock, CheckCircle,
-  ChevronDown, BarChart3, Settings, ScanLine
+  ChevronDown, BarChart3, Settings, ScanLine, Newspaper
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -29,7 +29,7 @@ const EMPTY_EVENTS: EventListItem[] = [];
 
 export default function MyEventsPage() {
   const router = useRouter();
-  const { isAuthenticated, user } = useAuthStore();
+  const { isAuthenticated, user, isOrganizer } = useAuthStore();
   const hydrated = useHydration();
   const queryClient = useQueryClient();
   
@@ -175,7 +175,7 @@ export default function MyEventsPage() {
             <h1 className="text-3xl font-bold text-white">Moje wydarzenia</h1>
             <p className="text-gray-400 mt-1">Zarządzaj swoimi wydarzeniami</p>
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3 sm:justify-end">
             <Link
               href="/wydarzenia/dodaj"
               className="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-black font-semibold rounded-xl shadow-lg shadow-amber-500/25 hover:shadow-amber-500/40 transition-all duration-300 transform hover:scale-105"
@@ -190,6 +190,15 @@ export default function MyEventsPage() {
               <Users className="w-5 h-5" />
               Społeczność organizatorów
             </Link>
+            {isOrganizer() && (
+              <Link
+                href="/dla-mediow?pressTab=mine"
+                className="inline-flex items-center gap-2 px-5 py-3 border border-slate-600 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-xl transition-colors"
+              >
+                <Newspaper className="w-5 h-5 shrink-0" aria-hidden />
+                Moje materiały prasowe
+              </Link>
+            )}
           </div>
         </div>
 

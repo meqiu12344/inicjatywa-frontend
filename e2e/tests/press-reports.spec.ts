@@ -17,10 +17,14 @@ async function checkPublication(page: Page) {
 
 async function checkTotals(page: Page) {
   for (const [metric, count] of Object.entries({
-    views: 1, publications: 1, downloads: 1, received: 1, files: 2, packages: 1, events: 1, materials: 1,
+    views: 1, publications: 1, broadcasts: 1, downloads: 1, received: 1, files: 2, packages: 1, events: 1, materials: 1,
   })) {
     await expect(page.locator(`[data-metric="${metric}"] > dd`)).toHaveText(String(count));
   }
+  const declarations = page.getByRole('table', { name: 'Deklaracje wykorzystania' });
+  await expect(declarations).toBeVisible();
+  const totals = declarations.getByRole('row').filter({ hasText: 'Łącznie' });
+  await expect(totals.locator('td')).toHaveText(['Deklaracje2', 'Różne materiały1', 'Zgłaszające redakcje1']);
   await checkPublication(page);
 }
 
@@ -87,6 +91,9 @@ test('Partner zgłasza publikację, IK widzi redakcję, a organizator eksportuje
   await detail.getByRole('textbox', { name: /Publiczny link do publikacji/ }).fill(article);
   await detail.getByRole('button', { name: 'Zgłoś publikację' }).click();
   await expect(detail.getByText('Publikacja zgłoszona', { exact: true })).toBeVisible();
+  await detail.getByRole('button', { name: 'Zgłoś emisję' }).click();
+  await expect(detail.getByText('Emisja zgłoszona', { exact: true })).toBeVisible();
+  await expect(detail.getByRole('button', { name: 'Zgłoś emisję' })).toHaveCount(0);
 
   await page.goto('/dla-mediow?pressTab=stats');
   await expect(hub.getByRole('heading', { level: 2, name: 'Moje statystyki' })).toBeVisible();
@@ -113,19 +120,31 @@ test('Partner zgłasza publikację, IK widzi redakcję, a organizator eksportuje
     await owner.getByRole('button', { name: 'Wybierz wydarzenie' }).click();
     const dialog = owner.getByRole('dialog', { name: 'Wybierz wydarzenie' });
     await dialog.getByRole('searchbox').fill(event.title);
-    await dialog.getByRole('button').filter({ hasText: event.title }).click();
+    const option = dialog.getByRole('button').filter({ hasText: event.title });
+    await expect(option).toContainText(`#${event.id}`);
+    await option.click();
     await expect(owner.locator('.press-event-title')).toHaveText(event.title);
     await checkTotals(owner);
     await expect(owner.locator('[data-metric="newsrooms"] > dd')).toHaveText('1');
     await expect(owner.getByRole('table', { name: 'Typy mediów' })).toContainText('Portal');
     await expect(owner.locator('.press-hub')).not.toContainText(newsroom);
     await expect(owner.getByRole('button', { name: 'Drukuj / PDF' })).toBeVisible();
+    const eventTable = owner.getByRole('table', { name: 'Wydarzenia', exact: true });
+    const materialTable = owner.getByRole('table', { name: 'Materiały', exact: true });
+    await expect(eventTable).toContainText(`Wydarzenie #${event.id}`);
+    await expect(materialTable).toContainText(`Materiał #${item.id}`);
+    await owner.emulateMedia({ media: 'print' });
+    await expect(eventTable.getByText(`Wydarzenie #${event.id}`, { exact: false })).toBeVisible();
+    await expect(materialTable.getByText(`Materiał #${item.id}`, { exact: false })).toBeVisible();
+    await owner.emulateMedia({ media: 'screen' });
     const exportReady = owner.waitForEvent('download');
     await owner.getByRole('button', { name: 'Pobierz CSV' }).click();
     const file = await exportReady;
     expect(file.suggestedFilename()).toMatch(/\.csv$/);
     const csv = await readFile(await file.path(), 'utf8');
-    for (const visible of [article, item.title, event.title]) expect(csv).toContain(visible);
+    for (const visible of [article, item.title, event.title, 'ID wydarzenia', 'ID materiału']) {
+      expect(csv).toContain(visible);
+    }
     for (const hidden of [reader.email, reader.username, 'Barbara Testowa', newsroom, privateNote]) {
       expect(csv).not.toContain(hidden);
     }

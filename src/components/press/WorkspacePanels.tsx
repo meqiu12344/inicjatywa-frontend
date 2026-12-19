@@ -1,12 +1,11 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
-import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, Bookmark, Building2, Copy, Download, FileText, KeyRound, Newspaper, Radio, RefreshCw, Save, Send, Trash2, Users } from 'lucide-react';
+import { Archive, Bookmark, Building2, Copy, Download, FileText, KeyRound, Newspaper, Radio, Save, Send, Trash2, Users } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore } from '@/stores/authStore';
-import { PressAttachment, PressMaterial, PressPage, pressError, pressLocalDate, pressMedia, pressWorkflow } from '@/lib/api/press';
+import { PressAttachment, PressMaterial, pressError, pressLocalDate, pressMedia, pressWorkflow } from '@/lib/api/press';
 import { Feedback, Pages } from './PressFeedback';
 
 export function QueryFailure({ error, retry }: { error: unknown; retry: () => void }) {
@@ -32,7 +31,7 @@ export function Dashboard({ userId, admin = false }: { userId: number; admin?: b
   const data = query.data;
   const metrics: [string, number, typeof Download][] = admin
     ? [['Pobrane pliki', data.downloads, Download], ['Pobrane pakiety ZIP', data.packages, Archive], ['Konta pobierające', data.accounts, Users],
-       ['Redakcje pobierające', data.newsrooms, Building2], ['Zgłoszone emisje', data.broadcasts, Radio], ['Zgłoszone publikacje', data.publications, Newspaper]]
+       ['Redakcje pobierające', data.newsrooms, Building2], ['Deklaracje emisji', data.broadcasts, Radio], ['Zgłoszone publikacje', data.publications, Newspaper]]
     : [['Dostępne materiały', data.materials, FileText], ['Moje pobrania', data.downloads, Download], ['Zapisane', data.saved, Bookmark]];
   return (
     <section>
@@ -309,67 +308,6 @@ export function AttachmentRights({ attachment, refresh }: { attachment: PressAtt
     catch (failure) { setError(pressError(failure)); } finally { setBusy(false); }
   }
   return <details className="press-file-rights"><summary>Prawa pliku: {attachment.original_name}</summary><form className="press-form" onSubmit={save}>{error && <p role="alert" className="press-error">{error}</p>}{message && <p role="status">{message}</p>}<RightsFields rights={attachment} /><label>Autor<input name="author" maxLength={200} defaultValue={attachment.author} /></label><label>Wymagany podpis<input name="credit" maxLength={300} defaultValue={attachment.credit} /></label><label>Licencja pliku<textarea name="license" rows={3} maxLength={3000} defaultValue={attachment.license} /></label><button disabled={busy}><Save size={16} />Zapisz prawa pliku</button></form></details>;
-}
-
-interface Interest {
-  id: number;
-  material_id: number;
-  material: string;
-  newsroom: string;
-  email: string;
-  updated_at: string;
-}
-
-export function InterestsPanel({ userId, page, setPage }: {
-  userId: number; page: number; setPage: (page: number) => void;
-}) {
-  const query = useQuery({
-    queryKey: ['press', userId, 'interests', page],
-    queryFn: async () => (await apiClient.get<PressPage<Interest>>('/press/admin/interests/', { params: { page } })).data,
-    retry: false,
-    gcTime: 0,
-  });
-  return (
-    <section>
-      <div className="press-row">
-        <h2>Zainteresowanie tematami</h2>
-        <button type="button" disabled={query.isFetching} onClick={() => void query.refetch()}>
-          <RefreshCw size={17} aria-hidden />Odśwież
-        </button>
-      </div>
-      {query.isPending && <p role="status">Ładowanie zgłoszeń…</p>}
-      {query.isError && (
-        <>
-          <QueryFailure error={query.error} retry={() => void query.refetch()} />
-          {page > 1 && <button type="button" onClick={() => setPage(1)}>Wróć na pierwszą stronę</button>}
-        </>
-      )}
-      {query.isSuccess && (
-        <>
-          <p role="status" className="press-muted">
-            {query.data.count ? `Liczba aktywnych zgłoszeń · ${query.data.count}` : 'Brak zgłoszeń zainteresowania.'}
-          </p>
-          {query.data.results.map(item => (
-            <article className="press-review" key={item.id}>
-              <div className="press-row">
-                <h3>
-                  <Link prefetch={false} href={`/admin/prasa?material=${item.material_id}`}>{item.material}</Link>
-                </h3>
-                <time dateTime={item.updated_at} className="press-muted">
-                  {new Date(item.updated_at).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })}
-                </time>
-              </div>
-              <p>
-                <strong>{item.newsroom || 'Brak nazwy redakcji'}</strong>
-                {item.email && <> · <a href={`mailto:${item.email}`}>{item.email}</a></>}
-              </p>
-            </article>
-          ))}
-          <Pages data={query.data} page={page} setPage={setPage} />
-        </>
-      )}
-    </section>
-  );
 }
 
 export function IntegrationsPanel({ userId }: { userId: number }) {

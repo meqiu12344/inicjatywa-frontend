@@ -17,22 +17,32 @@ type Props = { scope: Scope; userId: number };
 type Filters = { from: string; to: string; event: { id: number; title: string } | null };
 const initialFilters: Filters = { from: '', to: '', event: null };
 const labels = {
-  newsrooms: 'Aktywne redakcje', downloads: 'Próby pobrania', received: 'Potwierdzone odbiory', publications: 'Publikacje', broadcasts: 'Emisje',
+  newsrooms: 'Aktywne redakcje', downloads: 'Próby pobrania', received: 'Potwierdzone odbiory', publications: 'Deklaracje publikacji', broadcasts: 'Deklaracje emisji',
   views: 'Otwarcia', previews: 'Podglądy', plays: 'Odtworzenia', interests: 'Zainteresowania',
   files: 'Pliki w próbach', packages: 'Paczki ZIP', radio_packages: 'W tym radiowe',
   events: 'Wydarzenia', materials: 'Materiały',
 };
 type Metric = keyof typeof labels;
-type Metrics = Record<Metric, number>;
-type Row = Metrics & { label: string };
-type Usage = {
+type Metrics = Record<Metric, number> & {
+  declared_materials?: number; declaring_newsrooms?: number;
+  publication_materials?: number; publication_newsrooms?: number;
+  broadcast_materials?: number; broadcast_newsrooms?: number;
+};
+type Identity = {
+  event_id?: number;
+  event_date?: string | null;
+  event_city?: string | null;
+  material_id?: number | null;
+};
+type Row = Metrics & Identity & { label: string };
+type Usage = Identity & {
   kind: 'publication' | 'broadcast';
   title: string;
   publication_url: string;
   created_at: string;
   newsroom?: string;
 };
-type Report = {
+type Report = Identity & {
   scope: Scope;
   event_title: string | null;
   inferred_history?: boolean;
@@ -58,6 +68,16 @@ const formatNumber = new Intl.NumberFormat('pl-PL');
 const formatDay = new Intl.DateTimeFormat('pl-PL', {
   timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', year: 'numeric',
 });
+
+function ReportIdentity({ item }: { item: Identity }) {
+  const details = [
+    item.material_id && `Materiał #${item.material_id}`,
+    item.event_id && `Wydarzenie #${item.event_id}`,
+    item.event_date && formatDay.format(new Date(item.event_date)),
+    item.event_city,
+  ].filter(Boolean);
+  return details.length ? <small className={styles.identity}>{details.join(' · ')}</small> : null;
+}
 
 function period({ from, to }: Filters) {
   const start = from && formatDay.format(new Date(from));
@@ -160,6 +180,45 @@ function DownloadBreakdown({ totals }: { totals: Metrics }) {
   );
 }
 
+function Declarations({ totals }: { totals: Metrics }) {
+  // A previous backend may still serve this page during the rollout.
+  if (totals.declared_materials == null || !(totals.publications || totals.broadcasts)) return null;
+  const rows = [
+    { label: 'Publikacje', reports: totals.publications, materials: totals.publication_materials, newsrooms: totals.publication_newsrooms },
+    { label: 'Emisje', reports: totals.broadcasts, materials: totals.broadcast_materials, newsrooms: totals.broadcast_newsrooms },
+    { label: 'Łącznie', reports: totals.publications + totals.broadcasts, materials: totals.declared_materials, newsrooms: totals.declaring_newsrooms },
+  ];
+  return (
+    <section className={styles.ranking}>
+      <h3>Wykorzystanie materiałów</h3>
+      <table aria-label="Deklaracje wykorzystania">
+        <thead>
+          <tr>
+            <th scope="col">Rodzaj</th><th scope="col">Deklaracje</th>
+            <th scope="col">Różne materiały</th><th scope="col">Zgłaszające redakcje</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(row => (
+            <tr key={row.label}>
+              <th scope="row">{row.label}</th>
+              <td><span>Deklaracje</span>{formatNumber.format(row.reports)}</td>
+              <td><span>Różne materiały</span>{formatNumber.format(row.materials ?? 0)}</td>
+              <td><span>Zgłaszające redakcje</span>{formatNumber.format(row.newsrooms ?? 0)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className={styles.note}>
+        Jedno konto może zgłosić dla materiału jedną emisję i jedną publikację. Powtórek nie liczymy.
+        W wierszu „Łącznie” każdy materiał i każdą redakcję uwzględniamy raz, nawet jeśli dotyczą obu rodzajów zgłoszeń.
+        Redakcje rozróżniamy po nazwie z chwili zgłoszenia. Data przy deklaracji wskazuje dzień zgłoszenia.
+        Przy numerze wydarzenia podajemy datę jego rozpoczęcia, jeśli została zapisana.
+      </p>
+    </section>
+  );
+}
+
 function Summary({ data }: { data: Report }) {
   const { totals, scope } = data;
   const partner = scope === 'partner';
@@ -237,6 +296,7 @@ function Ranking({ title, rows, columns }: { title: string; rows?: Row[]; column
             <tr key={i} className={!expanded && i >= 5 ? styles.extra : undefined}>
               <th scope="row">
                 {row.label}
+                <ReportIdentity item={row} />
                 {peak > 0 && (
                   <span className={styles.bar} aria-hidden="true">
                     <span style={{ width: (100 * row.downloads / peak) + '%' }} />
@@ -292,7 +352,7 @@ function ReportedUsage({ data }: { data: Report }) {
                 <time dateTime={item.created_at}>{formatDay.format(new Date(item.created_at))}</time>
                 {data.scope === 'admin' && item.newsroom && <span>{item.newsroom}</span>}
               </div>
-              <strong>{item.title}</strong>
+              <strong>{item.title}<ReportIdentity item={item} /></strong>
               {link && (
                 <a href={link.href} rel="noreferrer noopener nofollow ugc" target="_blank">
                   <ExternalLink size={14} aria-hidden="true" /> {link.hostname}
@@ -333,6 +393,7 @@ function Results({ data }: { data: Report }) {
           Pełne wyniki znajdziesz w CSV.
         </p>
       )}
+      <Declarations totals={data.totals} />
       <ReportedUsage data={data} />
       <Ranking title="Wydarzenia" rows={data.events} columns={overview} />
       <Ranking title="Materiały" rows={data.materials} columns={[...consumption, 'publications', 'broadcasts']} />
@@ -440,6 +501,7 @@ function ReportPanel({ userId, scope }: Props) {
             <div>
               <span className={styles.brand}>Inicjatywa Katolicka · IK Media Hub</span>
               <strong>{result.event_title || period(filters)}</strong>
+              <ReportIdentity item={result} />
               <span>
                 <CalendarDays size={14} aria-hidden /> {result.event_title && period(filters) + ' · '}Czas w Warszawie{from && to && ', obie daty włącznie'}
               </span>
