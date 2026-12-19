@@ -25,7 +25,7 @@ test('eBilet — link na karcie, kliknięcie, testowa sprzedaż i zwrot w raporc
 }) => {
   const seller = 'https://www.ebilet.pl/muzyka/test';
   const event = await api.createPublicEvent(seed.users.organizer, seed.users.admin, {
-    event_type: 'paid', ticket_url: seller, ticket_price: '150.00',
+    event_type: 'paid', is_free: false, ticket_url: seller, ticket_price: '150.00',
   });
   const outsideIK = (url: URL) => ![E2E.apiURL, E2E.baseURL].includes(url.origin);
   await page.context().route(outsideIK, route => route.abort());

@@ -99,7 +99,7 @@ function MetricsTable({ rows, label }: { rows: (AffiliatePartner | AffiliateEven
             return (
               <tr
                 data-event-id={isEvent ? row.event_id : undefined}
-                key={isEvent ? `${row.partner}-${row.event_id}` : row.partner}
+                key={isEvent ? `${row.partner}-${row.host}-${row.event_id}` : row.partner}
                 className="grid grid-cols-2 gap-3 p-5 hover:bg-gray-50 sm:grid-cols-3 lg:table-row"
               >
                 <th scope="row" className="col-span-full min-w-0 text-left font-semibold [overflow-wrap:anywhere] lg:w-1/3 lg:px-5 lg:py-4">
