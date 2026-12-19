@@ -1,0 +1,117 @@
+.preferences h2 {
+  margin: 0;
+}
+
+.preferences fieldset {
+  padding: 16px 22px 22px;
+  border-radius: 12px;
+  background: white;
+}
+
+.preferences legend {
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 600;
+}
+
+.preferences legend svg {
+  display: inline;
+  margin-right: 4px;
+  color: var(--press-accent);
+  vertical-align: text-bottom;
+}
+
+.settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.preferences .urgent {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--press-border);
+}
+
+.preferences :global(.press-checkbox) {
+  min-height: 40px;
+}
+
+.preferences .suggestions {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.preferences .suggestions button {
+  min-height: 34px;
+  padding: 4px 9px;
+  font-size: 12px;
+  color: #174eaa;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  margin: 20px 0;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid var(--press-border);
+  border-radius: 10px;
+}
+
+.actions h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.actions p.hint,
+.preferences p.hint {
+  margin: 6px 0 16px;
+  color: #465970;
+  font-size: 13px;
+}
+
+.preferences .settings p.hint {
+  margin: 0;
+  align-self: center;
+}
+
+.actions p.saved {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: #155943;
+  font-size: 13px;
+  font-weight: 500;
+  margin: 12px 0 0;
+}
+
+.actions details {
+  margin-top: 12px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--press-border);
+}
+
+.actions details[open] {
+  padding-bottom: 12px;
+}
+
+.actions textarea {
+  margin-bottom: 8px;
+}
+
+@media (max-width: 700px) {
+  .settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .preferences fieldset {
+    padding: 12px 14px 16px;
+  }
+
+  .actions button {
+    width: 100%;
+  }
+}

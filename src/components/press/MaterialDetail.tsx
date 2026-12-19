@@ -11,7 +11,6 @@ import {
   pressExtendedFeaturesEnabled,
   pressKinds,
   pressMedia,
-  pressPartnerToolsEnabled,
   PressAttachment,
   PressMaterial,
 } from '@/lib/api/press';
@@ -20,6 +19,7 @@ import { AttachmentUpload } from './AttachmentUpload';
 import MediaPreview from './MediaPreview';
 import { Feedback } from './PressFeedback';
 import { UsageReport } from './UsageReport';
+import { PartnerActions } from './PartnerActions';
 import { AttachmentRights, BookmarkPanel, WorkflowPanel } from './WorkspacePanels';
 import styles from './MaterialDetail.module.css';
 
@@ -164,6 +164,7 @@ function AttachmentItem({
 interface MaterialDetailProps {
   material: PressMaterial;
   admin: boolean;
+  partner?: boolean;
   mine: boolean;
   userId: number;
   refresh: () => void;
@@ -171,7 +172,7 @@ interface MaterialDetailProps {
   edit: () => void;
 }
 
-export function MaterialDetail({ material, admin, mine, userId, refresh, close, edit }: MaterialDetailProps) {
+export function MaterialDetail({ material, admin, partner, mine, userId, refresh, close, edit }: MaterialDetailProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const files = useRef<HTMLHeadingElement>(null);
@@ -239,6 +240,7 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
         </button>
       </div>
       <h2>{material.title}</h2>
+      {mine && <WorkflowPanel material={material} userId={userId} admin={admin} refresh={refresh} />}
       {embargo && (
         <p className="press-embargo">
           Embargo do {new Date(material.embargo_until!).toLocaleString('pl-PL')}.{' '}
@@ -302,7 +304,7 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
         </p>
       )}
       <Feedback error={error} />
-      {pressExtendedFeaturesEnabled && material.urgent && (
+      {material.urgent && (
         <p className="press-alert">
           <Bell size={16} />
           Pilny materiał
@@ -429,7 +431,8 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
           )}
         </>
       )}
-      {(admin || pressPartnerToolsEnabled) && !mine && <BookmarkPanel materialId={material.id} userId={userId} />}
+      {admin && !mine && <BookmarkPanel materialId={material.id} userId={userId} />}
+      {partner && !admin && !mine && <PartnerActions materialId={material.id} userId={userId} />}
       <h3 ref={files} tabIndex={-1} className={styles.files}>
         Pliki ({material.attachments.length})
       </h3>
@@ -455,7 +458,7 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
           refresh={refresh}
         />
       ))}
-      {!mine && !admin && <UsageReport material={material} />}
+      {partner && !mine && !admin && <UsageReport material={material} />}
       {editable && (
         <>
           <button onClick={edit}>
@@ -471,7 +474,7 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
           <AttachmentUpload materialId={material.id} disabled={busy} refresh={refresh} />
         </>
       )}
-      {(admin || mine) && <WorkflowPanel material={material} userId={userId} admin={admin} refresh={refresh} />}
+      {admin && !mine && <WorkflowPanel material={material} userId={userId} admin={admin} refresh={refresh} />}
     </article>
   );
 }

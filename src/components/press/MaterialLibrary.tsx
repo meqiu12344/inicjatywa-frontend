@@ -10,7 +10,6 @@ import {
   pressError,
   pressExtendedFeaturesEnabled,
   pressKinds,
-  pressPartnerToolsEnabled,
   pressWorkflow,
   PressMaterial,
   PressPage,
@@ -19,11 +18,11 @@ import { MaterialDetail } from './MaterialDetail';
 import { MaterialEditor } from './MaterialEditor';
 import { Feedback, Pages } from './PressFeedback';
 
-export function clearMaterialSelection() {
+export function clearMaterialSelection(keepTab = false) {
   const url = new URL(window.location.href);
   if (!url.searchParams.has('material') && !url.searchParams.has('pressTab')) return;
   url.searchParams.delete('material');
-  url.searchParams.delete('pressTab');
+  if (!keepTab) url.searchParams.delete('pressTab');
   window.history.replaceState(null, '', url);
 }
 
@@ -48,6 +47,7 @@ function attachmentSummary(material: PressMaterial): string {
 export function Library({
   admin,
   userId,
+  partner = false,
   mine = false,
   saved = false,
   initialKind = '',
@@ -55,6 +55,7 @@ export function Library({
 }: {
   admin: boolean;
   userId: number;
+  partner?: boolean;
   mine?: boolean;
   saved?: boolean;
   initialKind?: string;
@@ -69,6 +70,8 @@ export function Library({
   const [ordering, setOrdering] = useState('-available_from');
   const [workflow, setWorkflow] = useState('');
   const [personalized, setPersonalized] = useState(false);
+  const [urgentOnly, setUrgentOnly] = useState(false);
+  const [interested, setInterested] = useState(false);
   const [radioOnly, setRadioOnly] = useState(false);
   const [page, setPage] = useState(1);
   const value = searchParams.get('material');
@@ -91,7 +94,8 @@ export function Library({
     mine: mine ? '1' : '',
     saved: saved ? '1' : '',
     personalized: personalized ? '1' : '',
-    urgent: urgent ? '1' : '',
+    urgent: urgent || urgentOnly ? '1' : '',
+    interested: saved && interested ? '1' : undefined,
     radio: radioOnly ? '1' : undefined,
   };
   const materials = useQuery({
@@ -129,7 +133,7 @@ export function Library({
   function closeMaterial() {
     if (window.history.state?.pressFromList) window.history.back();
     else {
-      clearMaterialSelection();
+      clearMaterialSelection(true);
       browser.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
     }
     if (unavailable) void materials.refetch();
@@ -263,19 +267,34 @@ export function Library({
             </select>
           </label>
         ) : (
-          pressPartnerToolsEnabled &&
-          !mine && (
-            <label className="press-checkbox">
-              <input
-                type="checkbox"
-                checked={personalized}
-                onChange={event => {
+          partner && !mine && (
+            <div className="press-checks">
+              <label className="press-checkbox">
+                <input type="checkbox" checked={personalized} onChange={event => {
                   setPersonalized(event.target.checked);
                   setPage(1);
-                }}
-              />
-              Moje zainteresowania
-            </label>
+                }} />
+                Moje zainteresowania
+              </label>
+              {!urgent && (
+                <label className="press-checkbox">
+                  <input type="checkbox" checked={urgentOnly} onChange={event => {
+                    setUrgentOnly(event.target.checked);
+                    setPage(1);
+                  }} />
+                  Tylko pilne
+                </label>
+              )}
+              {saved && (
+                <label className="press-checkbox">
+                  <input type="checkbox" checked={interested} onChange={event => {
+                    setInterested(event.target.checked);
+                    setPage(1);
+                  }} />
+                  Zgłoszone zainteresowanie
+                </label>
+              )}
+            </div>
           )
         )}
       </div>
@@ -345,6 +364,8 @@ export function Library({
           dateFrom ||
           dateTo ||
           personalized ||
+          urgentOnly ||
+          interested ||
           radioOnly ||
           ordering !== '-available_from') && (
           <button
@@ -359,6 +380,8 @@ export function Library({
               setDateFrom('');
               setDateTo('');
               setPersonalized(false);
+              setUrgentOnly(false);
+              setInterested(false);
               setRadioOnly(false);
               setOrdering('-available_from');
               setPage(1);
@@ -388,7 +411,7 @@ export function Library({
                   {pressKinds[material.kind]}
                   {material.radio_kit?.ready && ' · Pakiet radiowy'}
                   {(admin || mine) && ` · ${pressWorkflow[material.workflow]}`}
-                  {pressExtendedFeaturesEnabled && material.urgent && ' · PILNE'}
+                  {material.urgent && ' · PILNE'}
                 </span>
                 <span className="press-item-heading">
                   <strong>{material.title}</strong>
@@ -446,6 +469,7 @@ export function Library({
                 key={detail.data.id}
                 material={detail.data}
                 admin={admin}
+                partner={partner}
                 mine={mine}
                 userId={userId}
                 refresh={refresh}

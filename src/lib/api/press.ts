@@ -32,7 +32,7 @@ export interface PressPage<T> { count: number; next: string | null; previous: st
 export const pressKinds: Record<string, string> = { release: 'Komunikat', photo: 'Zdjęcia', audio: 'Audio', video: 'Wideo', package: 'Paczka prasowa', program: 'Materiał prasowy', interview: 'Wywiad', broll: 'B-roll' };
 // Funkcje spoza obecnego zakresu Hubu: Oto Nadchodzi, Media Alert, API i RSS.
 export const pressExtendedFeaturesEnabled = false;
-// Pulpit, Zapisane z notatkami i Zainteresowania. Specyfikacja panelu dziennikarza ich nie obejmuje.
+// Opcjonalny pulpit partnera. Biblioteka, zapisane materiały i powiadomienia działają niezależnie.
 export const pressPartnerToolsEnabled = false;
 export const pressWorkflow: Record<string, string> = { draft: 'Szkic', review: 'Do weryfikacji', approved: 'Zaakceptowany', published: 'Opublikowany', archived: 'Archiwalny', rejected: 'Odrzucony' };
 export const pressMedia: Record<string, string> = { radio: 'Radio', tv: 'Telewizja', internet: 'Internet', social: 'Social media', print: 'Druk' };

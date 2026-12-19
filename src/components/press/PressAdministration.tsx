@@ -146,7 +146,9 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
 
 export function Administration({ userId }: { userId: number }) {
   const searchParams = useSearchParams();
-  const [tab, setTab] = useState(searchParams.has('material') ? 'materials' : 'dashboard');
+  const [selectedTab, setTab] = useState(searchParams.has('material') ? 'materials' : 'dashboard');
+  // Follow links from the interests panel even when navigation reuses this instance.
+  const tab = searchParams.has('material') ? 'materials' : selectedTab;
   const [message, setMessage] = useState('');
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState('pending');
@@ -192,7 +194,7 @@ export function Administration({ userId }: { userId: number }) {
       </nav>
       <div className="press-workspace-content">
         {tab === 'dashboard' && <Dashboard userId={userId} admin />}
-        {tab === 'interests' && <InterestsPanel userId={userId} />}
+        {tab === 'interests' && <InterestsPanel userId={userId} page={page} setPage={setPage} />}
         {tab === 'materials' && <Library admin userId={userId} />}
         {tab === 'access' && (
           <>

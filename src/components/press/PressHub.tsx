@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -20,54 +19,58 @@ import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
 import { pressError, pressExtendedFeaturesEnabled, pressPartnerToolsEnabled, PressAccess } from '@/lib/api/press';
 import { Application } from './AccessApplication';
-import { clearMaterialSelection, Library } from './MaterialLibrary';
+import { Library } from './MaterialLibrary';
 import { Administration } from './PressAdministration';
 import { Feedback } from './PressFeedback';
-import { Dashboard, EmailAlertsToggle, IntegrationsPanel, PreferencesPanel } from './WorkspacePanels';
+import { Dashboard, IntegrationsPanel } from './WorkspacePanels';
+import { PartnerPreferences } from './PartnerPreferences';
 import './press.css';
 
 type AccessState = { is_staff: boolean; can_submit: boolean; access: PressAccess | null };
-const partnerTools = ['dashboard', 'saved', 'preferences'];
 
 function PartnerWorkspace({
   userId,
   allowed,
   canSubmit,
-  emailAlerts,
+  partner,
   application,
 }: {
   userId: number;
   allowed: boolean;
   canSubmit: boolean;
-  emailAlerts: boolean;
+  partner: boolean;
   application: React.ReactNode;
 }) {
   const searchParams = useSearchParams();
-  const [tab, setTab] = useState(() => {
-    if (canSubmit && (!allowed || searchParams.get('pressTab') === 'mine')) return 'mine';
-    if (!allowed) return 'access';
-    return pressPartnerToolsEnabled && !searchParams.has('material') ? 'dashboard' : 'materials';
-  });
   const items = allowed
     ? [
-        { key: 'dashboard', label: 'Pulpit', icon: LayoutDashboard },
         { key: 'materials', label: 'Biblioteka', icon: FileText },
-        { key: 'program', label: 'Oto Nadchodzi', icon: Archive },
-        { key: 'alerts', label: 'Media Alert', icon: Bell },
-        { key: 'saved', label: 'Zapisane', icon: Bookmark },
-        {
-          key: 'preferences',
-          label: pressExtendedFeaturesEnabled ? 'Zainteresowania i alerty' : 'Zainteresowania',
-          icon: Settings2,
-        },
-        { key: 'integrations', label: 'API i RSS', icon: KeyRound },
-      ].filter(
-        item =>
-          item.key === 'materials' ||
-          (partnerTools.includes(item.key) ? pressPartnerToolsEnabled : pressExtendedFeaturesEnabled),
-      )
+        ...(partner ? [
+          { key: 'saved', label: 'Zapisane', icon: Bookmark },
+          { key: 'preferences', label: 'Powiadomienia i zainteresowania', icon: Settings2 },
+        ] : []),
+        ...(partner && pressPartnerToolsEnabled ? [{ key: 'dashboard', label: 'Pulpit', icon: LayoutDashboard }] : []),
+        ...(pressExtendedFeaturesEnabled ? [
+          { key: 'program', label: 'Oto Nadchodzi', icon: Archive },
+          { key: 'alerts', label: 'Media Alert', icon: Bell },
+          { key: 'integrations', label: 'API i RSS', icon: KeyRound },
+        ] : []),
+      ]
     : [{ key: 'access', label: 'Dostęp dla mediów', icon: ShieldCheck }];
   if (canSubmit) items.push({ key: 'mine', label: 'Moje zgłoszenia', icon: Upload });
+  const requested = searchParams.get('pressTab');
+  const tab = items.find(item => item.key === requested)?.key ??
+    (allowed ? 'materials' : canSubmit ? 'mine' : 'access');
+
+  function selectTab(key: string) {
+    if (key === tab) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('material');
+    if (key === 'materials') url.searchParams.delete('pressTab');
+    else url.searchParams.set('pressTab', key);
+    // Keep the previous material link intact when moving to preferences or saved items.
+    window.history.pushState(null, '', url);
+  }
   return (
     <div className="press-workspace">
       <nav className="press-sidebar" aria-label="Panel partnera">
@@ -75,30 +78,27 @@ function PartnerWorkspace({
           <button
             key={key}
             aria-current={tab === key ? 'page' : undefined}
-            onClick={() => {
-              if (tab !== key) clearMaterialSelection();
-              setTab(key);
-            }}
+            onClick={() => selectTab(key)}
           >
             <Icon size={18} />
-            {label}
+            <span style={{ overflowWrap: 'anywhere' }}>{label}</span>
           </button>
         ))}
       </nav>
       <div className="press-workspace-content">
         {pressPartnerToolsEnabled && tab === 'dashboard' && allowed && <Dashboard userId={userId} />}
-        {pressPartnerToolsEnabled && tab === 'preferences' && allowed && <PreferencesPanel userId={userId} />}
+        {partner && tab === 'preferences' && <PartnerPreferences userId={userId} />}
         {pressExtendedFeaturesEnabled && tab === 'integrations' && allowed && <IntegrationsPanel userId={userId} />}
-        {tab === 'materials' && emailAlerts && <EmailAlertsToggle userId={userId} />}
         {[
           'materials',
-          ...(pressPartnerToolsEnabled ? ['saved'] : []),
+          ...(partner ? ['saved'] : []),
           ...(pressExtendedFeaturesEnabled ? ['program', 'alerts'] : []),
         ].includes(tab) &&
           allowed && (
             <Library
               key={tab}
               admin={false}
+              partner={partner}
               userId={userId}
               saved={tab === 'saved'}
               initialKind={tab === 'program' ? 'program' : ''}
@@ -174,11 +174,11 @@ export default function PressHub({ admin = false }: { admin?: boolean }) {
         )
       ) : (
         <PartnerWorkspace
-          key={`${user.id}-${allowed}`}
+          key={`${user.id}-${allowed}-${session.data?.is_staff}`}
           userId={user.id}
           allowed={!!allowed}
           canSubmit={!!session.data?.can_submit}
-          emailAlerts={session.data?.access?.status === 'approved'}
+          partner={!session.data?.is_staff && session.data?.access?.status === 'approved'}
           application={<Application access={session.data?.access ?? null} onDone={() => void session.refetch()} />}
         />
       )}

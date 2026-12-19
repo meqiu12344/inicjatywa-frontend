@@ -20,20 +20,21 @@ function load(file, stubs) {
 const label = text => () => text;
 const pressFlags = { pressExtendedFeaturesEnabled: false, pressPartnerToolsEnabled: false };
 
-function renderHub({ session, admin = false, flags = {} }) {
+function renderHub({ session, admin = false, flags = {}, query = '' }) {
   const { default: PressHub } = load('PressHub.tsx', {
     '@tanstack/react-query': { useQuery: () => ({ data: session, isPending: false, isError: false }) },
     '@/stores/authStore': { useHydration: () => true, useAuthStore: () => ({ user: { id: 7 }, isAuthenticated: true }) },
     '@/lib/api/client': { apiClient: {} },
     '@/lib/api/press': { pressError: String, ...pressFlags, ...flags },
     'next/link': { default: ({ children }) => React.createElement('a', null, children) },
-    'next/navigation': { useSearchParams: () => new URLSearchParams() },
+    'next/navigation': { useSearchParams: () => new URLSearchParams(query) },
     './AccessApplication': { Application: label('WNIOSEK') },
-    './MaterialLibrary': { Library: label('LISTA') },
+    './MaterialLibrary': { Library: ({ mine, saved, partner }) => mine ? 'WŁASNE' : saved ? 'ZAPISANE' : partner ? 'LISTA PARTNERA' : 'LISTA' },
+    './PartnerPreferences': { PartnerPreferences: label('PREFERENCJE') },
     './PressAdministration': { Administration: label('PANEL-ADMINA') },
     './PressFeedback': { Feedback: label('') },
     './WorkspacePanels': {
-      Dashboard: label('PULPIT'), EmailAlertsToggle: label('ALERTY'), IntegrationsPanel: label('API'), PreferencesPanel: label('PREFERENCJE'),
+      Dashboard: label('PULPIT'), IntegrationsPanel: label('API'),
     },
     './press.css': {},
   });
@@ -42,24 +43,41 @@ function renderHub({ session, admin = false, flags = {} }) {
 
 const journalist = { is_staff: false, can_submit: false, access: { status: 'approved' } };
 
-test('journalist workspace contains only the library with the e-mail opt-in', () => {
+test('approved journalist starts in the library with a separate saved list and preferences', () => {
   const html = renderHub({ session: journalist });
-  for (const text of ['Biblioteka', 'LISTA', 'ALERTY']) assert.ok(html.includes(text), text);
-  for (const text of ['Pulpit', 'Zapisane', 'Zainteresowania', 'Moje zgłoszenia', 'API i RSS', 'Media Alert', 'PANEL-ADMINA']) {
+  for (const text of ['Biblioteka', 'LISTA PARTNERA', 'Zapisane', 'Powiadomienia i zainteresowania']) assert.ok(html.includes(text), text);
+  for (const text of ['Pulpit', 'PREFERENCJE', 'Moje zgłoszenia', 'API i RSS', 'Media Alert', 'PANEL-ADMINA']) {
     assert.ok(!html.includes(text), text);
   }
 });
 
-test('enabling extended features does not give journalists the tools left out of their role', () => {
+test('extended features remain independent of partner dashboard', () => {
   const html = renderHub({ session: journalist, flags: { pressExtendedFeaturesEnabled: true } });
   for (const text of ['Biblioteka', 'Oto Nadchodzi', 'Media Alert', 'API i RSS']) assert.ok(html.includes(text), text);
-  for (const text of ['Pulpit', 'Zapisane', 'Zainteresowania']) assert.ok(!html.includes(text), text);
+  assert.ok(!html.includes('Pulpit'));
 });
 
-test('partner tools come back only through their own switch', () => {
+test('dashboard stays optional and does not replace the library', () => {
   const html = renderHub({ session: journalist, flags: { pressPartnerToolsEnabled: true } });
-  for (const text of ['Pulpit', 'Zapisane', 'Zainteresowania']) assert.ok(html.includes(text), text);
+  for (const text of ['Pulpit', 'Zapisane', 'Powiadomienia i zainteresowania', 'LISTA PARTNERA']) assert.ok(html.includes(text), text);
   assert.ok(!html.includes('Media Alert'));
+});
+
+test('links to settings, saved and organizer submissions respect the active role', () => {
+  for (const [query, match] of [
+    ['pressTab=preferences', 'PREFERENCJE'], ['pressTab=saved&material=4', 'ZAPISANE'],
+    ['pressTab=mine&material=4', 'WŁASNE'], ['material=9', 'LISTA PARTNERA'],
+  ]) {
+    const html = renderHub({ session: { ...journalist, can_submit: true }, query });
+    assert.ok(html.includes(match), query);
+  }
+  for (const session of [
+    { ...journalist, is_staff: true }, { ...journalist, access: { status: 'suspended' } },
+    { ...journalist, access: { status: 'pending' } },
+  ]) {
+    const html = renderHub({ session, query: 'pressTab=preferences' });
+    assert.doesNotMatch(html, /PREFERENCJE|LISTA PARTNERA|Zapisane|Powiadomienia i zainteresowania/);
+  }
 });
 
 test('organizer keeps own submissions and a person without access sees the application', () => {
@@ -71,7 +89,7 @@ test('organizer keeps own submissions and a person without access sees the appli
 
 test('staff have no e-mail opt-in in the partner view and keep the full administration panel', () => {
   const staff = { is_staff: true, can_submit: true, access: null };
-  assert.ok(!renderHub({ session: staff }).includes('ALERTY'));
+  assert.ok(!renderHub({ session: staff }).includes('Powiadomienia i zainteresowania'));
   assert.ok(renderHub({ session: staff, admin: true }).includes('PANEL-ADMINA'));
   assert.ok(!renderHub({ session: journalist, admin: true }).includes('PANEL-ADMINA'));
 });
@@ -95,6 +113,7 @@ function renderDetail(props) {
     '@/lib/api/client': { apiClient: {} },
     '@/lib/api/press': { pressError: String, ...pressFlags, pressKinds: { release: 'Komunikat' }, pressMedia: { radio: 'Radio' } },
     './AttachmentUpload': upload,
+    './PartnerActions': { PartnerActions: label('DLA-PARTNERA') },
     './MaterialDetail.module.css': { default: {} },
     './UsageReport': { UsageReport: label('ZGŁOSZENIE') },
     './MediaPreview': { default: label('PODGLAD') },
@@ -102,14 +121,20 @@ function renderDetail(props) {
     './WorkspacePanels': { AttachmentRights: label('PRAWA-PLIKU'), BookmarkPanel: label('NOTATKA'), WorkflowPanel: label('OBIEG') },
   });
   return renderToStaticMarkup(React.createElement(MaterialDetail, {
-    material, admin: false, mine: false, userId: 7, refresh() {}, close() {}, edit() {}, ...props,
+    material, admin: false, mine: false, partner: true, userId: 7, refresh() {}, close() {}, edit() {}, ...props,
   }));
 }
 
-test('journalist can preview and download but gets no deleting, editing or notes', () => {
+test('journalist can preview, download and save but gets no editing controls', () => {
   const html = renderDetail();
-  for (const text of ['Pobierz pakiet ZIP', 'Pobierz brief.pdf', 'PODGLAD', 'Podpis', 'fot. IK']) assert.ok(html.includes(text), text);
+  for (const text of ['Pobierz pakiet ZIP', 'Pobierz brief.pdf', 'PODGLAD', 'Podpis', 'fot. IK', 'DLA-PARTNERA']) assert.ok(html.includes(text), text);
   for (const text of ['Usuń', 'Edytuj materiał', 'Dodaj plik', 'NOTATKA', 'OBIEG', 'PRAWA-PLIKU']) assert.ok(!html.includes(text), text);
+});
+
+test('personal tools and usage reports are absent for staff, own submissions and non-partners', () => {
+  for (const context of [{ admin: true }, { mine: true }, { partner: false }]) {
+    assert.doesNotMatch(renderDetail(context), /DLA-PARTNERA|ZGŁOSZENIE/);
+  }
 });
 
 test('administrator keeps deleting, editing, notes and the editorial workflow', () => {
@@ -135,7 +160,7 @@ test('radio text, the event and phone are available without enabling the extende
   for (const text of ['href="tel:+48000111222"', 'Gość redakcji', 'Koncert', '17:30 · Poznań', 'Tekst krótki',
                       'Tekst długi', 'Kopiuj tekst', 'ZGŁOSZENIE']) assert.ok(html.includes(text), text);
   assert.ok(html.indexOf('Pobierz pakiet ZIP') < html.indexOf('Tekst krótki'));
-  assert.ok(!html.includes('Ukryta transkrypcja') && !html.includes('Pilny materiał'));
+  assert.ok(!html.includes('Ukryta transkrypcja') && html.includes('Pilny materiał'));
 });
 
 test('MP3 is listed first with individual rights and attribution above the download action', () => {
@@ -168,4 +193,51 @@ test('ZIP explains omitted files and is unavailable if no license is still valid
   const all = renderDetail({ material: { ...material, attachments: [expired] } });
   assert.match(all, /<button disabled=""[^>]*>(?:(?!<\/button>).)*Pobierz pakiet ZIP/);
   assert.ok(all.includes('Pakiet jest niedostępny'));
+});
+
+function renderPartnerPanel(name, data) {
+  const component = load(`${name}.tsx`, {
+    '@tanstack/react-query': { useQuery: () => ({ data }), useQueryClient: () => ({}) },
+    '@/lib/api/client': { apiClient: {} },
+    '@/lib/api/press': {
+      ...pressFlags, pressKinds: { audio: 'Audio', program: 'Oto Nadchodzi' },
+      splitPressValues: text => text.split(',').map(s => s.trim()).filter(Boolean),
+    },
+    './PressFeedback': { Feedback: label('') },
+    './PartnerTools.module.css': { default: {} },
+  })[name];
+  return renderToStaticMarkup(React.createElement(component, { materialId: 3, userId: 7 }));
+}
+
+test('personal filters and suggestions are available with e-mail turned off', () => {
+  const html = renderPartnerPanel('PartnerPreferences', {
+    email_frequency: 'off', urgent_only: false, regions: ['Mazowsze'], topics: [],
+    available_regions: ['Mazowsze', 'Śląsk'], available_topics: ['Kultura'], formats: ['audio'],
+  });
+  assert.match(html, /value="off" selected=""/);
+  for (const value of ['immediate', 'daily', 'weekly', 'Mazowsze', 'Śląsk', 'Kultura', 'Audio', 'Zapisz ustawienia',
+                       'Tylko pilne materiały w e-mailach i filtrze']) {
+    assert.ok(html.includes(value), value);
+  }
+  assert.doesNotMatch(html, /Oto Nadchodzi/);
+});
+
+test('existing subscriptions keep their frequency and urgent filter', () => {
+  const html = renderPartnerPanel('PartnerPreferences', {
+    email_frequency: 'immediate', urgent_only: true, regions: [], topics: [], formats: [],
+  });
+  assert.match(html, /value="immediate" selected=""/);
+  assert.match(html, /name="urgent_only" checked=""/);
+  assert.match(html, /najwyżej raz na 5 minut/);
+});
+
+test('a saved private note is distinct from a request to contact the newsroom', () => {
+  const before = renderPartnerPanel('PartnerActions', { saved: true, interested: false, note: 'Zadzwoń w piątek' });
+  assert.ok(before.indexOf('nazwę Twojej redakcji i adres e-mail') >= 0);
+  assert.ok(before.indexOf('nazwę Twojej redakcji i adres e-mail') < before.indexOf('Interesuje mnie ten temat'));
+  assert.match(before, /Prywatna notatka/);
+  const after = renderPartnerPanel('PartnerActions', { saved: true, interested: true, note: 'Zadzwoń w piątek' });
+  assert.match(after, /Wycofaj zainteresowanie/);
+  assert.match(after, /Zadzwoń w piątek/);
+  assert.doesNotMatch(after, /Interesuje mnie ten temat/);
 });

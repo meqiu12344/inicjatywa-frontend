@@ -202,6 +202,7 @@ export function MaterialEditor({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    if (!admin) form.delete('urgent');
     const values = Object.fromEntries(form.entries());
     const payload = {
       ...values,
@@ -209,7 +210,7 @@ export function MaterialEditor({
       allowed_media: form.getAll('allowed_media'),
       tags: splitPressValues(form.get('tags')),
       selected_partners: splitPressValues(form.get('selected_partners')).map(Number),
-      ...(pressExtendedFeaturesEnabled ? { urgent: values.urgent === 'on' } : {}),
+      ...(admin ? { urgent: values.urgent === 'on' } : {}),
       license_expires_at: values.license_expires_at ? new Date(String(values.license_expires_at)).toISOString() : null,
       embargo_until: values.embargo_until ? new Date(String(values.embargo_until)).toISOString() : null,
       available_from: values.available_from
@@ -377,24 +378,29 @@ export function MaterialEditor({
           <input name="guest" maxLength={200} defaultValue={material?.guest} />
         </label>
       </details>
-      {pressExtendedFeaturesEnabled && (
-        <>
+      {admin && (
+        <div>
           <label className="press-checkbox">
             <input name="urgent" type="checkbox" defaultChecked={material?.urgent} />
-            Pilny materiał (opcjonalne)
+            Pilny materiał
           </label>
-          <details className="press-editor-details">
-            <summary>Program / wywiad / transkrypcja (opcjonalne)</summary>
-            <label>
-              Adres filmu YouTube (opcjonalne)
-              <input name="youtube_url" type="url" defaultValue={material?.youtube_url} />
-            </label>
-            <label>
-              Transkrypcja (opcjonalne)
-              <textarea name="transcript" rows={8} maxLength={100000} defaultValue={material?.transcript} />
-            </label>
-          </details>
-        </>
+          <p className="press-muted">
+            Redakcje mogą wybrać powiadomienia tylko o pilnych materiałach. Nadal obowiązują terminy i ustawienia odbiorców.
+          </p>
+        </div>
+      )}
+      {pressExtendedFeaturesEnabled && (
+        <details className="press-editor-details">
+          <summary>Program / wywiad / transkrypcja (opcjonalne)</summary>
+          <label>
+            Adres filmu YouTube (opcjonalne)
+            <input name="youtube_url" type="url" defaultValue={material?.youtube_url} />
+          </label>
+          <label>
+            Transkrypcja (opcjonalne)
+            <textarea name="transcript" rows={8} maxLength={100000} defaultValue={material?.transcript} />
+          </label>
+        </details>
       )}
       <button className="press-primary" disabled={busy}>
         <Save size={18} />
