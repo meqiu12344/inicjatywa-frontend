@@ -58,13 +58,18 @@ test('Dziennikarz wraca po logowaniu do materiału i z telefonu do pozycji na li
   await expect(title).toBeInViewport();
   await page.reload();
   await expect(title).toBeInViewport();
-  await page.screenshot({ path: test.info().outputPath('mobile-detail.png') });
+  const back = hub.getByRole('button', { name: 'Wróć do listy' });
+  // A sticky header can cover a button even when it is inside the viewport.
+  await expect.poll(() => back.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + 2));
+  })).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('mobile-detail.png'), animations: 'disabled' });
   await hub.getByText('Zgłoś wykorzystanie materiału', { exact: true }).click();
   await hub.getByRole('button', { name: 'Zgłoś emisję', exact: true }).click();
   await expect(hub.getByText('Emisja zgłoszona', { exact: true })).toBeVisible();
   await hub.getByRole('button', { name: 'Cofnij zgłoszenie emisji' }).click();
   await expect(hub.getByRole('button', { name: 'Zgłoś emisję', exact: true })).toBeVisible();
-  const back = hub.getByRole('button', { name: 'Wróć do listy' });
   await back.click();
   await expect(page).toHaveURL(list);
 

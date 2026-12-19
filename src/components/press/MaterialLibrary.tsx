@@ -195,7 +195,13 @@ export function Library({
     if (selected !== null) {
       if (window.matchMedia('(max-width: 700px)').matches) {
         back.current?.focus({ preventScroll: true });
-        panel.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+        const align = () => panel.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+        align();
+        // On reload the browser can restore its scroll position after the layout effect.
+        const frame = window.requestAnimationFrame(() => {
+          if (panel.current && panel.current.getBoundingClientRect().top < 96) align();
+        });
+        return () => window.cancelAnimationFrame(frame);
       } else if (panel.current) {
         const top = panel.current.getBoundingClientRect().top;
         if (top < 80 || top > window.innerHeight * 0.6) panel.current.scrollIntoView({ block: 'start' });
