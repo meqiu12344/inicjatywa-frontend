@@ -124,7 +124,7 @@ export default function AdminDashboard() {
     },
     ...(AFFILIATE_TEST_ENABLED ? [{
       title: 'Afiliacja',
-      description: 'Sprawdź kliknięcia, sprzedaż i prowizje testowe według partnerów i wydarzeń',
+      description: 'Połącz Tradedoubler i Awin, sprawdź prowizje lub przetestuj zakup w symulatorze',
       href: '/admin/afiliacja',
       icon: Link2,
       stats: null,

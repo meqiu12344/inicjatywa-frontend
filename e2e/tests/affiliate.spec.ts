@@ -6,6 +6,39 @@ import { expect, test } from '../support/fixtures';
 test.use({ userAgent: devices['Desktop Chrome'].userAgent });
 test.skip(!E2E.isLocal, 'Symulacja afiliacji działa wyłącznie na lokalnych danych E2E');
 
+test('panel sieci oddziela symulacje i nie aktywuje prawdziwego ruchu na localhost', async ({ browser }) => {
+  const admin = await browser.newPage({
+    baseURL: E2E.baseURL, storageState: storageStateFor('admin'), viewport: { width: 390, height: 844 },
+  });
+  try {
+    await admin.route(url => ![E2E.apiURL, E2E.baseURL].includes(url.origin), route => route.abort());
+    await admin.goto('/admin/afiliacja');
+    await admin.getByRole('button', { name: 'Ustawienia sieci' }).click();
+    await expect(admin.getByText('Brak połączenia', { exact: true })).toHaveCount(2);
+    for (const [name, id, label] of [['Tradedoubler', 'Website ID', 'Token CONVERSIONS'],
+      ['Awin', 'Publisher ID', 'Personal Access Token']]) {
+      const card = admin.getByRole('region', { name });
+      await card.getByLabel(id).fill('12345');
+      const field = card.getByLabel(label);
+      await field.fill('a'.repeat(40));
+      const confirm = card.getByRole('checkbox');
+      await expect(confirm).not.toBeChecked();
+      await confirm.check();
+      await card.getByRole('button', { name: /Sprawdź i włącz linki/ }).click();
+      await expect(card.getByRole('alert')).toContainText('IK Test');
+      await expect(field).toHaveValue('');
+      await expect(confirm).not.toBeChecked();
+    }
+    await expect(admin.getByText('Brak połączenia', { exact: true })).toHaveCount(2);
+    await admin.getByRole('button', { name: 'Wyniki sieci' }).click();
+    await expect(admin.getByText(/Brak kliknięć w linki sieci/)).toBeVisible();
+    await expect(admin.getByText('Otwórz symulację')).toHaveCount(0);
+    expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  } finally {
+    await admin.close();
+  }
+});
+
 async function checkReport(row: Locator, refunded: boolean) {
   const expected = {
     'Kliknięcia': '1',

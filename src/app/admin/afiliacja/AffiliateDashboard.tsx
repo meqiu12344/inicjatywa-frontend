@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import Link from 'next/link';
-import { ArrowLeft, ExternalLink, FlaskConical, Link2, MousePointerClick, RefreshCw, Search, ShoppingBag, Wallet } from 'lucide-react';
+import { ArrowLeft, BarChart3, ExternalLink, FlaskConical, Link2, MousePointerClick, RefreshCw, Search, Settings, ShoppingBag, Wallet } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { affiliateHref } from '@/lib/affiliate';
 import {
@@ -14,12 +14,19 @@ import {
   type AffiliatePartner,
   type AffiliateReport,
 } from '@/lib/api/affiliate-admin';
+import { NetworkSettingsPanel } from './NetworkSettingsPanel';
+import { NetworkResults } from './NetworkResults';
 
 const money = new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN' });
 const percent = new Intl.NumberFormat('pl-PL', { style: 'percent', maximumFractionDigits: 2 });
 const rate = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2 });
 const field = 'rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500';
 const pageSize = 20;
+const views = [
+  { id: 'simulation', label: 'Symulacja', icon: FlaskConical },
+  { id: 'network', label: 'Wyniki sieci', icon: BarChart3 },
+  { id: 'settings', label: 'Ustawienia sieci', icon: Settings },
+] as const;
 
 function conversion(row: AffiliateMetrics) {
   return row.clicks ? percent.format(row.sales / row.clicks) : '—';
@@ -181,6 +188,7 @@ function EventList({ events, partners }: AffiliateReport) {
 export default function AffiliateDashboard() {
   const { user, isAuthenticated, isLoading } = useAuth();
   const [days, setDays] = useState(30);
+  const [view, setView] = useState<typeof views[number]['id']>('simulation');
   const allowed = isAuthenticated && user?.is_staff;
   const report = useQuery({
     queryKey: ['affiliate-admin', user?.id, days],
@@ -216,7 +224,7 @@ export default function AffiliateDashboard() {
           <Link2 className="h-8 w-8 text-teal-700" aria-hidden="true" /> Afiliacja
         </h1>
         <div className="flex flex-wrap gap-2">
-          <select aria-label="Okres kliknięć" className={field} value={days} onChange={e => setDays(Number(e.target.value))}>
+          <select hidden={view === 'settings'} aria-label="Okres kliknięć" className={field} value={days} onChange={e => setDays(Number(e.target.value))}>
             <option value={1}>Dzisiaj</option>
             {[7, 30, 90].map(d => <option key={d} value={d}>Ostatnie {d} dni</option>)}
             <option value={0}>Cały okres</option>
@@ -228,17 +236,31 @@ export default function AffiliateDashboard() {
           </button>
         </div>
       </div>
-      <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-        <strong>Symulacja.</strong> Sprzedaż, zwroty, stawki i prowizje służą wyłącznie do testów. Partnerzy nie wypłacają tych kwot.
-      </p>
+      <div role="group" aria-label="Widok afiliacji" className="grid grid-cols-3 gap-1 rounded-xl border border-gray-200 bg-white p-1 sm:flex sm:w-fit">
+        {views.map(({ id, label, icon: Icon }) => (
+          <button type="button" key={id} aria-pressed={id === view} onClick={() => setView(id)}
+            className={`flex flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-xs font-semibold sm:flex-row sm:gap-2 sm:px-4 sm:text-sm ${id === view ? 'bg-teal-700 text-white' : 'text-gray-700 hover:bg-gray-100'}`}>
+            <Icon className="h-4 w-4" aria-hidden="true" /> {label}
+          </button>
+        ))}
+      </div>
       {report.isError ? (
         <p role="alert" className="rounded-lg bg-red-50 p-5 text-red-800">
           {denied ? 'Brak uprawnień do raportu afiliacji.' : 'Nie udało się pobrać raportu. Spróbuj ponownie przyciskiem „Odśwież”.'}
         </p>
       ) : !data ? (
         <p role="status" className="p-8 text-center text-gray-600">Pobieramy statystyki…</p>
+      ) : view !== 'simulation' && (!data.network_report || !data.networks) ? (
+        <p role="status" className="rounded-lg bg-gray-100 p-4 text-sm">Serwer testowy nie udostępnia jeszcze połączeń z sieciami.</p>
+      ) : view === 'settings' ? (
+        <NetworkSettingsPanel key={user?.id} networks={data.networks} canManage={data.can_manage} refresh={report.refetch} />
+      ) : view === 'network' ? (
+        <NetworkResults {...data.network_report} />
       ) : (
         <>
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            <strong>Symulacja.</strong> Sprzedaż, zwroty, stawki i prowizje służą wyłącznie do testów. Partnerzy nie wypłacają tych kwot.
+          </p>
           <Totals totals={data.totals} />
           {data.totals.clicks === 0 && (
             <p className="rounded-lg bg-indigo-50 p-4 text-sm text-indigo-900" role="status">

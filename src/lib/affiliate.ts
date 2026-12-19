@@ -9,18 +9,19 @@ export const AFFILIATE_TEST_ENABLED = IS_TEST_ENV && (
   || (local.test(site) && local.test(api))
 );
 
-function clickPath(eventId: number) {
-  return `/api/statistics/affiliate/go/${eventId}/`;
+function clickPath(eventId: number, route: 'go' | 'network') {
+  return `/api/statistics/affiliate/${route}/${eventId}/`;
 }
 
-export function affiliateHref(eventId: number) {
+export function affiliateHref(eventId: number, route: 'go' | 'network' = 'go') {
   if (!AFFILIATE_TEST_ENABLED || !Number.isSafeInteger(eventId) || eventId <= 0) return null;
-  return api + clickPath(eventId);
+  return api + clickPath(eventId, route);
 }
 
 // Rozpoznanie partnera należy do API. Nigdy nie używamy otrzymanej ścieżki jako dowolnego adresu.
 export function affiliateTicketHref(eventId: number, path?: string | null) {
-  return path === clickPath(eventId) ? affiliateHref(eventId) : null;
+  if (path === clickPath(eventId, 'network')) return affiliateHref(eventId, 'network');
+  return path === clickPath(eventId, 'go') ? affiliateHref(eventId) : null;
 }
 
 export function originalSellerUrl(url: string | null, host: string) {

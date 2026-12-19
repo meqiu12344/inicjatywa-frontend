@@ -20,6 +20,7 @@ function load(source, deps = {}) {
 const frontend = 'https://test.inicjatywakatolicka.pl';
 const backend = 'https://api-test.inicjatywakatolicka.pl';
 const click = '/api/statistics/affiliate/go/123/';
+const network = '/api/statistics/affiliate/network/123/';
 function affiliate(site = frontend, api = backend, testEnv = true) {
   return load('lib/affiliate.ts', {
     '@/lib/env': { getSiteUrl: () => site, getPublicApiBaseUrl: () => api, IS_TEST_ENV: testEnv },
@@ -35,6 +36,7 @@ test('affiliate links require the test build and a matching test environment pai
     assert.equal(disabled.AFFILIATE_TEST_ENABLED, false);
     assert.equal(disabled.affiliateHref(123), null);
     assert.equal(disabled.affiliateTicketHref(123, click), null);
+    assert.equal(disabled.affiliateTicketHref(123, network), null);
   }
   const local = affiliate('http://localhost:3100', 'http://127.0.0.1:8000');
   assert.equal(local.affiliateTicketHref(123, click), 'http://127.0.0.1:8000' + click);
@@ -44,10 +46,72 @@ test('only an exact API path for the same event replaces the original ticket lin
   const { affiliateHref, affiliateTicketHref } = affiliate();
   assert.equal(affiliateHref(123), backend + click);
   assert.equal(affiliateTicketHref(123, click), backend + click);
-  for (const value of [undefined, null, '', click + '?url=test', 'https://example.org' + click, click.replace('123', '1')]) {
+  assert.equal(affiliateTicketHref(123, network), backend + network);
+  for (const value of [undefined, null, '', click + '?url=test', 'https://example.org' + click, click.replace('123', '1'),
+    network + '?url=test', 'https://example.org' + network, network.replace('123', '456')]) {
     assert.equal(affiliateTicketHref(123, value), null);
   }
   for (const id of [-1, 0, '123', 1.5, Infinity]) assert.equal(affiliateHref(id), null);
+});
+
+test('network administration only posts to the test API and strips Axios metadata and reflected secrets', async () => {
+  const action = { action: 'activate', publisher_id: '157', token: 'test-secret', confirmed: true };
+  const calls = [];
+  function client(enabled, post) {
+    return load('lib/api/affiliate-admin.ts', {
+      '@/lib/affiliate': { AFFILIATE_TEST_ENABLED: enabled },
+      './client': { apiClient: { post } },
+    }).updateNetwork;
+  }
+  const success = async (url, body) => {
+    calls.push({ url, body });
+    return { data: { detail: 'Połączono', ...action }, config: { data: body } };
+  };
+  assert.equal((await client(false, success)('awin', action)).ok, false);
+  assert.equal((await client(true, success)('../invalid', action)).ok, false);
+  assert.equal(calls.length, 0);
+  const result = await client(true, success)('awin', action);
+  assert.equal(result.ok, true);
+  assert.equal(result.detail, 'Połączono');
+  assert.doesNotMatch(JSON.stringify(result), /test-secret/);
+  assert.deepEqual(calls, [{ url: '/statistics/affiliate/admin/awin/', body: action }]);
+  const fail = async () => {
+    throw { isAxiosError: true, config: { data: action }, response: { data: { detail: 'Błąd test-secret' } } };
+  };
+  const failure = await client(true, fail)('tradedoubler', action);
+  assert.equal(failure.ok, false);
+  assert.doesNotMatch(JSON.stringify(failure), /test-secret/);
+});
+
+test('only account managers can enter credentials and must confirm traffic for IK Test', () => {
+  const { NetworkSettingsPanel } = load('app/admin/afiliacja/NetworkSettingsPanel.tsx', { '@/lib/api/affiliate-admin': {} });
+  const networks = [
+    { network: 'tradedoubler', configured: false, enabled: false, publisher_id: '' },
+    { network: 'awin', configured: true, enabled: true, publisher_id: '123' },
+  ];
+  const panel = canManage => renderToStaticMarkup(React.createElement(NetworkSettingsPanel, { networks, canManage }));
+  assert.doesNotMatch(panel(false), /<input|<button/);
+  const html = panel(true);
+  assert.equal(html.match(/type="password"/g).length, 2);
+  assert.equal(html.match(/type="checkbox"/g).length, 2);
+  assert.equal(html.match(/test\.inicjatywakatolicka\.pl/g).length, 2);
+  assert.match(html, /339253/);
+  assert.match(html, /19044/);
+  assert.match(html, /Pobierz transakcje/);
+  assert.match(html, /Wstrzymaj linki/);
+});
+
+test('network report keeps approved and pending earnings separate without simulation controls', () => {
+  const { NetworkResults } = load('app/admin/afiliacja/NetworkResults.tsx');
+  const totals = { clicks: 4, sales: 1, revenue: '100.00', commission: '0.80', pending: 2, pending_commission: '2.40', declined: 1 };
+  const partner = { ...totals, partner: 'ebilet', partner_name: 'eBilet' };
+  const html = renderToStaticMarkup(React.createElement(NetworkResults, {
+    totals, partners: [partner], events: [{ ...partner, event_id: 3, event_title: 'Koncert', host: 'www.ebilet.pl' }],
+  }));
+  assert.match(html, /Koncert/);
+  assert.match(html, /Prowizja oczekująca<\/dt><dd[^>]*>2,40/);
+  assert.match(html, /Prowizja zatwierdzona<\/dt><dd[^>]*>0,80/);
+  assert.doesNotMatch(html, /Otwórz symulację|href=/);
 });
 
 test('original ticket link preserves query and fragment only for the recorded partner host', () => {

@@ -45,7 +45,7 @@ import toast from 'react-hot-toast';
 import { OrganizerEventStatus } from '@/components/events/OrganizerEventStatus';
 import { useEventViewTracking } from '@/hooks/useEventViewTracking';
 import { trackEventInteraction } from '@/lib/event-tracking';
-import { affiliateTicketHref } from '@/lib/affiliate';
+import { affiliateHref, affiliateTicketHref } from '@/lib/affiliate';
 import {
   isEventExpired,
   isEventOngoing,
@@ -345,6 +345,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
   const organizerSiteHref = event.organizer_website || organizerHref;
   const affiliateUrl = event.event_type === 'paid' && event.ticket_url
     ? affiliateTicketHref(event.id, event.affiliate_path) : null;
+  const opensSeller = affiliateUrl && affiliateUrl === affiliateHref(event.id, 'network');
 
   const priceLabels: Record<EventType, string> = {
     free: 'Bezpłatne',
@@ -469,7 +470,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                     className="btn btn-primary flex items-center gap-2"
                   >
                     <ExternalLink className="w-5 h-5" />
-                    Kup bilet zewnętrzny{event.ticket_price ? ` - ${formatPln(event.ticket_price)}` : ''}
+                    {opensSeller ? 'Przejdź do sklepu z biletami' : 'Kup bilet zewnętrzny'}{event.ticket_price ? ` - ${formatPln(event.ticket_price)}` : ''}
                   </a>
                 )}
 
@@ -487,13 +488,15 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
 
                 {['paid', 'platform'].includes(event.event_type) && !isClosed && (
                   <div className="flex items-start gap-2 px-4 py-2 rounded-lg bg-amber-50 text-amber-800 text-sm border border-amber-200">
-                    <AlertTriangle className="w-4 h-4 mt-0.5" />
+                    <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
                     <span>
                       {event.event_type === 'platform'
                         ? ticketNotice
-                        : affiliateUrl
-                          ? 'Testowy link afiliacyjny. Przycisk otworzy symulację zakupu bez płatności.'
-                          : 'Rejestracja odbywa się przez zakup biletu.'}
+                        : opensSeller
+                          ? 'Reklama · Link afiliacyjny. Przejdziesz do prawdziwego sklepu. Zakup wymaga rzeczywistej płatności, a IK może otrzymać prowizję.'
+                          : affiliateUrl
+                            ? 'Testowy link afiliacyjny. Przycisk otworzy symulację zakupu bez płatności.'
+                            : 'Rejestracja odbywa się przez zakup biletu.'}
                     </span>
                   </div>
                 )}
