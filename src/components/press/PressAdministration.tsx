@@ -3,11 +3,12 @@
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { BarChart3, Bell, Check, FileText, LayoutDashboard, Users, X } from 'lucide-react';
+import { BarChart3, Bell, Check, FileText, LayoutDashboard, PieChart, Users, X } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import {
   pressError,
   pressMedia,
+  pressMediums,
   pressExtendedFeaturesEnabled,
   pressStatuses,
   PressAccess,
@@ -18,6 +19,7 @@ import {
 import { clearMaterialSelection, Library } from './MaterialLibrary';
 import { Feedback, Pages } from './PressFeedback';
 import { Dashboard, InterestsPanel } from './WorkspacePanels';
+import { PressReports } from './PressReports';
 
 function RightsHistory({ entry }: { entry: PressDownload }) {
   const rights = entry.rights_snapshot;
@@ -44,10 +46,26 @@ function RightsHistory({ entry }: { entry: PressDownload }) {
   );
 }
 
-function Review({ access, onDecision }: { access: PressAccess; onDecision: (message: string) => void }) {
+function Review({ access, onDecision }: { access: PressAccess; onDecision: (message: string) => Promise<void> }) {
   const [note, setNote] = useState('');
+  const [mediumDraft, setMediumDraft] = useState<string | null>(null);
+  const medium = mediumDraft ?? access.medium ?? '';
+  const mediumChanged = medium !== (access.medium ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  async function saveMedium() {
+    setBusy(true);
+    setError('');
+    try {
+      await apiClient.patch(`/press/admin/access/${access.id}/medium/`, { medium });
+      await onDecision('Zapisano rodzaj medium. Status dostępu pozostał bez zmian.');
+      setMediumDraft(null);
+    } catch (failure) {
+      setError(pressError(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function decide(status: string) {
     setBusy(true);
     setError('');
@@ -56,7 +74,7 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
         status,
         decision_note: note,
       });
-      onDecision(
+      await onDecision(
         data.notification_sent
           ? 'Decyzja zapisana, e-mail wysłany.'
           : 'Decyzja zapisana. Nie udało się wysłać e-maila.',
@@ -72,7 +90,7 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
     setError('');
     try {
       await apiClient.post(`/press/admin/access/${access.id}/technical/`, { enabled });
-      onDecision(enabled ? 'Przyznano dostęp techniczny.' : 'Cofnięto dostęp techniczny i unieważniono klucz.');
+      await onDecision(enabled ? 'Przyznano dostęp techniczny.' : 'Cofnięto dostęp techniczny i unieważniono klucz.');
     } catch (failure) {
       setError(pressError(failure));
     } finally {
@@ -88,6 +106,33 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
       <p>
         {access.newsroom} · {access.email} · ID konta: {access.user_id}
       </p>
+      <p className="press-muted">
+        Ostatnie logowanie · {access.last_login ? (
+          <time dateTime={access.last_login}>
+            {new Date(access.last_login).toLocaleString('pl-PL', {
+              dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Warsaw',
+            })}
+          </time>
+        ) : 'brak danych'}
+      </p>
+      <div className="press-actions" style={{ alignItems: 'end' }}>
+        <label>
+          Rodzaj medium
+          <select
+            name="medium"
+            disabled={busy}
+            value={medium}
+            onChange={event => setMediumDraft(event.target.value)}
+          >
+            {Object.entries(pressMediums).map(([key, label]) => (
+              <option key={key} value={key}>{label}</option>
+            ))}
+          </select>
+        </label>
+        <button type="button" disabled={busy || !mediumChanged} onClick={() => void saveMedium()}>
+          Zapisz rodzaj medium
+        </button>
+      </div>
       <p className="press-body">{access.motivation}</p>
       <div className="press-actions">
         <a href={access.portfolio} target="_blank" rel="noopener noreferrer">
@@ -148,7 +193,8 @@ export function Administration({ userId }: { userId: number }) {
   const searchParams = useSearchParams();
   const [selectedTab, setTab] = useState(searchParams.has('material') ? 'materials' : 'dashboard');
   // Follow links from the interests panel even when navigation reuses this instance.
-  const tab = searchParams.has('material') ? 'materials' : selectedTab;
+  const tab = searchParams.has('material') ? 'materials' :
+    searchParams.get('pressTab') === 'reports' ? 'reports' : selectedTab;
   const [message, setMessage] = useState('');
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState('pending');
@@ -173,6 +219,7 @@ export function Administration({ userId }: { userId: number }) {
       <nav className="press-sidebar" aria-label="Zarządzanie prasą">
         {[
           { key: 'dashboard', label: 'Pulpit', icon: LayoutDashboard },
+          { key: 'reports', label: 'Raporty', icon: PieChart },
           { key: 'access', label: 'Partnerzy', icon: Users },
           { key: 'materials', label: 'Materiały', icon: FileText },
           { key: 'interests', label: 'Zainteresowanie tematami', icon: Bell },
@@ -182,8 +229,12 @@ export function Administration({ userId }: { userId: number }) {
             aria-current={tab === key ? 'page' : undefined}
             key={key}
             onClick={() => {
-              if (tab !== key) clearMaterialSelection();
-              setTab(key);
+              if (key === 'reports') {
+                if (tab !== key) window.history.pushState(null, '', '/admin/prasa?pressTab=reports');
+              } else {
+                if (tab !== key) clearMaterialSelection();
+                setTab(key);
+              }
               setPage(1);
             }}
           >
@@ -194,6 +245,7 @@ export function Administration({ userId }: { userId: number }) {
       </nav>
       <div className="press-workspace-content">
         {tab === 'dashboard' && <Dashboard userId={userId} admin />}
+        {tab === 'reports' && <PressReports userId={userId} scope="admin" />}
         {tab === 'interests' && <InterestsPanel userId={userId} page={page} setPage={setPage} />}
         {tab === 'materials' && <Library admin userId={userId} />}
         {tab === 'access' && (
@@ -228,9 +280,9 @@ export function Administration({ userId }: { userId: number }) {
                   <Review
                     key={access.id}
                     access={access}
-                    onDecision={message => {
+                    onDecision={async message => {
                       setMessage(message);
-                      void requests.refetch();
+                      await requests.refetch();
                     }}
                   />
                 ))}

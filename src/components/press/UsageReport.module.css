@@ -1,0 +1,23 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.entry {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--press-border);
+  border-radius: 12px;
+  background: white;
+  overflow-wrap: anywhere;
+}
+
+.done {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #176345;
+}

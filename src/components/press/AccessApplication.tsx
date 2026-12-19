@@ -3,7 +3,7 @@
 import { FormEvent, useState } from 'react';
 import { Check, ShieldCheck } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
-import { pressError, pressStatuses, PressAccess, PressDecision } from '@/lib/api/press';
+import { pressError, pressMediums, pressStatuses, PressAccess, PressDecision } from '@/lib/api/press';
 import { Feedback } from './PressFeedback';
 
 const inputValues = (form: HTMLFormElement) => Object.fromEntries(new FormData(form).entries());
@@ -36,7 +36,7 @@ export function Application({ access, onDone }: { access: PressAccess | null; on
           <ShieldCheck size={24} />
           <div>
             <h2>{pressStatuses[access.status]}</h2>
-            <p>{access.newsroom}</p>
+            <p>{access.newsroom}{access.medium && ` · ${pressMediums[access.medium]}`}</p>
             {access.decision_note && <p>{access.decision_note}</p>}
           </div>
         </div>
@@ -59,6 +59,14 @@ export function Application({ access, onDone }: { access: PressAccess | null; on
                 defaultValue={access?.newsroom}
                 autoComplete="organization"
               />
+            </label>
+            <label>
+              Rodzaj medium (opcjonalnie)
+              <select name="medium" defaultValue={access?.medium ?? ''}>
+                {Object.entries(pressMediums).map(([key, label]) => (
+                  <option key={key} value={key}>{label}</option>
+                ))}
+              </select>
             </label>
             <label>
               Strona redakcji

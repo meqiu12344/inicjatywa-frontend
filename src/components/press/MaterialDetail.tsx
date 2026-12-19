@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Archive, Bell, Copy, Download, FileAudio, FileText, Radio, Trash2, X } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
@@ -79,6 +79,7 @@ interface AttachmentItemProps {
   busy: boolean;
   blocked: boolean;
   inRadioKit: boolean;
+  onPlayback?: (id: number) => void;
   download: () => void;
   remove: () => void;
   refresh: () => void;
@@ -93,6 +94,7 @@ function AttachmentItem({
   busy,
   blocked,
   inRadioKit,
+  onPlayback,
   download,
   remove,
   refresh,
@@ -153,7 +155,7 @@ function AttachmentItem({
             <Download size={18} aria-hidden />
             {audioFormat ? `Pobierz ${audioFormat}` : 'Pobierz plik'}
           </button>
-          {!(inRadioKit && audioFormat) && <MediaPreview attachment={attachment} blocked={blocked || expired} />}
+          {!(inRadioKit && audioFormat) && <MediaPreview attachment={attachment} blocked={blocked || expired} onPlayback={onPlayback} />}
         </div>
       )}
       {editable && <AttachmentRights attachment={attachment} refresh={refresh} />}
@@ -173,6 +175,13 @@ interface MaterialDetailProps {
 }
 
 export function MaterialDetail({ material, admin, partner, mine, userId, refresh, close, edit }: MaterialDetailProps) {
+  const activityPath = partner && !admin && !mine ? `/press/materials/${material.id}/activity/` : null;
+  useEffect(() => {
+    if (activityPath) void apiClient.post(activityPath, { kind: 'view' }).catch(() => undefined);
+  }, [activityPath, userId]);
+  function recordPlay(attachment: number) {
+    if (activityPath) void apiClient.post(activityPath, { kind: 'play', attachment }).catch(() => undefined);
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const files = useRef<HTMLHeadingElement>(null);
@@ -366,6 +375,7 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
             return (
               <MediaPreview
                 key={attachment.id}
+                onPlayback={recordPlay}
                 attachment={attachment}
                 blocked={blocked || (!!expiry && new Date(expiry) <= new Date())}
                 radio
@@ -448,6 +458,7 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
           busy={busy}
           blocked={blocked}
           inRadioKit={radioFiles.has(attachment.id)}
+          onPlayback={recordPlay}
           download={() =>
             void run(async () => {
               await downloadPressFile(attachment);

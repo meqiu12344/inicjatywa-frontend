@@ -61,6 +61,13 @@ test('Dziennikarz filtruje paczki, odsłuchuje nagranie i pobiera radiowy ZIP na
   await expect(detail.locator('audio')).toHaveCount(0);
   await detail.getByRole('button', { name: 'Odsłuchaj rozmowa.wav' }).click();
   await expect(detail.getByText('Czas nagrania 0:01')).toBeVisible();
+  const report = '/api/press/reports/?scope=partner';
+  expect((await api.get(report, user)).totals).toMatchObject({ previews: 1, plays: 0, downloads: 0 });
+  const playing = page.waitForResponse(r => r.url().endsWith(base + 'activity/')
+    && r.request().method() === 'POST' && r.request().postDataJSON().kind === 'play');
+  await detail.locator('audio').evaluate((audio: HTMLAudioElement) => audio.play());
+  expect((await playing).status()).toBe(204);
+  expect((await api.get(report, user)).totals).toMatchObject({ previews: 1, plays: 1, downloads: 0 });
   await expect(detail.getByText('Pakiet gotowy')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const alignDetail = () => detail.evaluate(el => window.scrollBy({
@@ -76,6 +83,7 @@ test('Dziennikarz filtruje paczki, odsłuchuje nagranie i pobiera radiowy ZIP na
   expect(await file.failure()).toBeNull();
   const stats = await api.get('/api/press/dashboard/', user);
   expect(stats).toMatchObject({ radio_packages: 1, packages: 1, downloads: 1 });
+  expect((await api.get(report, user)).totals).toMatchObject({ radio_packages: 1, packages: 1, downloads: 1 });
   await page.setViewportSize({ width: 1440, height: 1080 });
   await expect(kit).toBeEnabled();
   await alignDetail();

@@ -1,8 +1,14 @@
 import axios from 'axios';
 import { apiClient } from './client';
 
+export const pressMediums = {
+  '': 'Nie określono', radio: 'Radio', portal: 'Portal', tv: 'Telewizja', press: 'Prasa', other: 'Inne',
+};
+
 export interface PressAccess {
   id: number; full_name: string; newsroom: string; website: string; portfolio: string;
+  medium?: keyof typeof pressMediums;
+  last_login?: string | null;
   motivation: string; status: 'pending' | 'approved' | 'rejected' | 'suspended';
   decision_note: string; email: string; created_at: string;
   user_id: number; api_enabled: boolean;
@@ -71,8 +77,9 @@ export async function fetchPressBlob(path: string, signal?: AbortSignal): Promis
   }
 }
 
-export async function downloadPressResource(path: string, filename: string) {
-  const blob = await fetchPressBlob(path);
+export async function downloadPressResource(path: string, filename: string, signal?: AbortSignal) {
+  const blob = await fetchPressBlob(path, signal);
+  if (signal?.aborted) return;
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

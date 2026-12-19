@@ -5,12 +5,14 @@ import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
   Archive,
+  BarChart3,
   Bell,
   Bookmark,
   ChevronRight,
   FileText,
   KeyRound,
   LayoutDashboard,
+  PieChart,
   Settings2,
   ShieldCheck,
   Upload,
@@ -24,6 +26,7 @@ import { Administration } from './PressAdministration';
 import { Feedback } from './PressFeedback';
 import { Dashboard, IntegrationsPanel } from './WorkspacePanels';
 import { PartnerPreferences } from './PartnerPreferences';
+import { PressReports } from './PressReports';
 import './press.css';
 
 type AccessState = { is_staff: boolean; can_submit: boolean; access: PressAccess | null };
@@ -33,12 +36,14 @@ function PartnerWorkspace({
   allowed,
   canSubmit,
   partner,
+  organizer,
   application,
 }: {
   userId: number;
   allowed: boolean;
   canSubmit: boolean;
   partner: boolean;
+  organizer: boolean;
   application: React.ReactNode;
 }) {
   const searchParams = useSearchParams();
@@ -48,6 +53,7 @@ function PartnerWorkspace({
         ...(partner ? [
           { key: 'saved', label: 'Zapisane', icon: Bookmark },
           { key: 'preferences', label: 'Powiadomienia i zainteresowania', icon: Settings2 },
+          { key: 'stats', label: 'Moje statystyki', icon: PieChart },
         ] : []),
         ...(partner && pressPartnerToolsEnabled ? [{ key: 'dashboard', label: 'Pulpit', icon: LayoutDashboard }] : []),
         ...(pressExtendedFeaturesEnabled ? [
@@ -58,6 +64,7 @@ function PartnerWorkspace({
       ]
     : [{ key: 'access', label: 'Dostęp dla mediów', icon: ShieldCheck }];
   if (canSubmit) items.push({ key: 'mine', label: 'Moje zgłoszenia', icon: Upload });
+  if (organizer) items.push({ key: 'reports', label: 'Raporty', icon: BarChart3 });
   const requested = searchParams.get('pressTab');
   const tab = items.find(item => item.key === requested)?.key ??
     (allowed ? 'materials' : canSubmit ? 'mine' : 'access');
@@ -88,6 +95,8 @@ function PartnerWorkspace({
       <div className="press-workspace-content">
         {pressPartnerToolsEnabled && tab === 'dashboard' && allowed && <Dashboard userId={userId} />}
         {partner && tab === 'preferences' && <PartnerPreferences userId={userId} />}
+        {partner && tab === 'stats' && <PressReports userId={userId} scope="partner" />}
+        {organizer && tab === 'reports' && <PressReports userId={userId} scope="organizer" />}
         {pressExtendedFeaturesEnabled && tab === 'integrations' && allowed && <IntegrationsPanel userId={userId} />}
         {[
           'materials',
@@ -178,6 +187,7 @@ export default function PressHub({ admin = false }: { admin?: boolean }) {
           userId={user.id}
           allowed={!!allowed}
           canSubmit={!!session.data?.can_submit}
+          organizer={!!session.data?.can_submit && !session.data.is_staff}
           partner={!session.data?.is_staff && session.data?.access?.status === 'approved'}
           application={<Application access={session.data?.access ?? null} onDone={() => void session.refetch()} />}
         />

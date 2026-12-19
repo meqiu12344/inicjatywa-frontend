@@ -21,16 +21,24 @@ import { RESULT_FORMS, pluralPl } from '@/lib/utils/polish';
 
 type EventChoice = { id: number; title: string; start_date: string; organizer: string; status: string };
 
-function EventSelector({ material }: { material?: PressMaterial }) {
+type SelectedEvent = Pick<EventChoice, 'id' | 'title'>;
+
+export function EventSelector({ material, filter }: {
+  material?: PressMaterial;
+  filter?: { value: SelectedEvent | null; onChange: (value: SelectedEvent | null) => void };
+}) {
   const userId = useAuthStore(state => state.user?.id);
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<{ id: number; title: string } | null>(
+  const [linked, setLinked] = useState<SelectedEvent | null>(
     material?.event ? { id: material.event, title: material.event_title || 'Wybrane wydarzenie' } : null,
   );
+  const selected = filter ? filter.value : linked;
+  const setSelected = filter ? filter.onChange : setLinked;
+  const clearLabel = filter ? 'Wszystkie wydarzenia' : 'Usuń powiązanie';
   const events = useQuery({
     queryKey: ['press', userId, 'event-choices', deferredSearch, page],
     queryFn: async () =>
@@ -47,8 +55,8 @@ function EventSelector({ material }: { material?: PressMaterial }) {
   }
   return (
     <div className="press-event-selector">
-      <span id="press-event-label">Powiązane wydarzenie (opcjonalne)</span>
-      <input type="hidden" name="event" value={selected?.id ?? ''} />
+      <span id="press-event-label">{filter ? 'Wydarzenie' : 'Powiązane wydarzenie (opcjonalne)'}</span>
+      {!filter && <input type="hidden" name="event" value={selected?.id ?? ''} />}
       {selected && <strong className="press-event-title">{selected.title}</strong>}
       <div className="press-actions">
         <button
@@ -62,7 +70,7 @@ function EventSelector({ material }: { material?: PressMaterial }) {
           {selected ? 'Zmień wydarzenie' : 'Wybierz wydarzenie'}
         </button>
         {selected && (
-          <button type="button" title="Usuń powiązanie" aria-label="Usuń powiązanie" onClick={() => setSelected(null)}>
+          <button type="button" title={clearLabel} aria-label={clearLabel} onClick={() => setSelected(null)}>
             <X size={18} />
           </button>
         )}

@@ -31,6 +31,7 @@ function renderHub({ session, admin = false, flags = {}, query = '' }) {
     './AccessApplication': { Application: label('WNIOSEK') },
     './MaterialLibrary': { Library: ({ mine, saved, partner }) => mine ? 'WŁASNE' : saved ? 'ZAPISANE' : partner ? 'LISTA PARTNERA' : 'LISTA' },
     './PartnerPreferences': { PartnerPreferences: label('PREFERENCJE') },
+    './PressReports': { PressReports: ({ scope }) => 'RAPORT-' + scope },
     './PressAdministration': { Administration: label('PANEL-ADMINA') },
     './PressFeedback': { Feedback: label('') },
     './WorkspacePanels': {
@@ -85,6 +86,25 @@ test('organizer keeps own submissions and a person without access sees the appli
   const html = renderHub({ session: { is_staff: false, can_submit: false, access: null } });
   assert.ok(html.includes('WNIOSEK'));
   assert.ok(!html.includes('Biblioteka'));
+});
+
+test('report links select the requested role only for eligible users', () => {
+  const organizer = { is_staff: false, can_submit: true, access: null };
+  const both = { ...journalist, can_submit: true };
+  for (const [tab, session, scope] of [
+    ['stats', journalist, 'partner'], ['stats', both, 'partner'],
+    ['reports', organizer, 'organizer'], ['reports', both, 'organizer'],
+  ]) {
+    const html = renderHub({ session, query: 'pressTab=' + tab });
+    assert.ok(html.includes('RAPORT-' + scope));
+    assert.equal(html.split('RAPORT-').length, 2);
+  }
+  for (const [tab, session] of [
+    ['reports', journalist], ['reports', { ...organizer, is_staff: true }],
+    ['stats', organizer], ['stats', { ...journalist, access: { status: 'suspended' } }],
+  ]) {
+    assert.doesNotMatch(renderHub({ session, query: 'pressTab=' + tab }), /RAPORT-/);
+  }
 });
 
 test('staff have no e-mail opt-in in the partner view and keep the full administration panel', () => {
