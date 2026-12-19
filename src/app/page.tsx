@@ -19,7 +19,9 @@ async function fetchPublicData<T>(path: string): Promise<T | null> {
       next: { revalidate },
     });
 
-    return response.ok ? (response.json() as Promise<T>) : null;
+    // Await obejmuje też błąd parsowania np. strony HTML zwróconej przez hosting.
+    // Puste sekcje pobierze ponownie HomePageContent po załadowaniu w przeglądarce.
+    return response.ok ? (await response.json() as T) : null;
   } catch {
     return null;
   }
