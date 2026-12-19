@@ -1,30 +1,42 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
+import { isAxiosError } from 'axios';
+import { CorrectionHistory } from './AccessCorrections';
+import styles from './AccessCorrections.module.css';
 import { BadgeCheck, Clock3, FilePenLine, Send, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
-import { pressError, pressMediums, pressStatuses, PressAccess, PressDecision } from '@/lib/api/press';
+import { pressError, pressMediums, pressStatuses, pressAccessFields, PressAccess, PressAccessField, PressDecision } from '@/lib/api/press';
 import { Feedback } from './PressFeedback';
 
 const inputValues = (form: HTMLFormElement) => Object.fromEntries(new FormData(form).entries());
 
 export function Application({ access, onDone }: { access: PressAccess | null; onDone: () => void }) {
+  const form = useRef<HTMLFormElement>(null);
+  const correcting = access?.status === 'needs_info';
+  const fields = correcting ? access.corrections?.[0]?.fields ?? [] : [];
+  const mark = (key: PressAccessField) => fields.includes(key)
+    ? <span className={styles.mark}>Wskazane przez redakcję</span> : null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const values = inputValues(event.currentTarget);
+    const values = { ...inputValues(event.currentTarget), revision: access?.revision };
     setBusy(true);
     setError('');
+    setMessage('');
     try {
       const { data } = await apiClient.post<PressDecision>('/press/access/', values);
       setMessage(
-        data.notification_sent ? 'Wniosek wysłany.' : 'Wniosek zapisany, ale wiadomość e-mail nie została wysłana.',
+        data.notification_sent
+          ? (correcting ? 'Wniosek przekazany ponownie do oceny.' : 'Wniosek wysłany.')
+          : 'Wniosek zapisany. Wiadomość czeka na ponowną wysyłkę.',
       );
       onDone();
     } catch (failure) {
       setError(pressError(failure));
+      if (isAxiosError(failure) && failure.response?.status === 409) onDone();
     } finally {
       setBusy(false);
     }
@@ -39,26 +51,47 @@ export function Application({ access, onDone }: { access: PressAccess | null; on
             <h2>{pressStatuses[access.status]}</h2>
             <p>{access.newsroom}{access.medium && ` · ${pressMediums[access.medium]}`}</p>
             {access.status === 'pending' && <p>Wniosek trafił do redakcji IK. Po zatwierdzeniu otworzysz tu bibliotekę materiałów.</p>}
-            {access.decision_note && <p>{access.decision_note}</p>}
+            {access.decision_note && <p className={styles.note}>{access.decision_note}</p>}
+            {correcting && fields.length > 0 && (
+              <>
+                <p>Przejdź do wskazanego pola</p>
+                <div className={styles.links}>
+                  {fields.map(key => (
+                    <button type="button" key={key} onClick={() => {
+                      const control = form.current?.elements.namedItem(key);
+                      if (control instanceof HTMLElement) {
+                        control.focus({ preventScroll: true });
+                        control.scrollIntoView({ block: 'center' });
+                      }
+                    }}>{pressAccessFields[key]}</button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
       <Feedback error={error} message={message} />
-      {(!access || access.status === 'rejected') && (
-        <form onSubmit={submit} className="press-form">
+      <CorrectionHistory corrections={access?.corrections?.filter(item => item.responded_at)} />
+      {(!access || access.status === 'rejected' || correcting) && (
+        <form key={access?.revision} ref={form} onSubmit={submit} className={`press-form ${styles.form}`}>
           <div className="press-access-heading">
             <BadgeCheck size={22} aria-hidden />
             <div>
-              <h2>Wniosek o dostęp dla mediów</h2>
-              <p className="press-form-hint">Podaj dane swojej redakcji. Po weryfikacji uzyskasz dostęp do materiałów prasowych.</p>
+              <h2>{correcting ? 'Uzupełnij wniosek' : 'Wniosek o dostęp dla mediów'}</h2>
+              <p className="press-form-hint">{correcting
+                ? 'Popraw dane lub odpowiedz na prośbę redakcji. Po wysłaniu ten sam wniosek wróci do oceny.'
+                : 'Podaj dane swojej redakcji. Po weryfikacji uzyskasz dostęp do materiałów prasowych.'}</p>
             </div>
           </div>
           <div className="press-fields">
-            <label>
+            <label data-requested={fields.includes('full_name') || undefined}>
+              {mark('full_name')}
               <span>Imię i nazwisko <em aria-hidden>*</em></span>
               <input name="full_name" required maxLength={200} defaultValue={access?.full_name} autoComplete="name" />
             </label>
-            <label>
+            <label data-requested={fields.includes('newsroom') || undefined}>
+              {mark('newsroom')}
               <span>Redakcja / medium <em aria-hidden>*</em></span>
               <input
                 name="newsroom"
@@ -68,7 +101,8 @@ export function Application({ access, onDone }: { access: PressAccess | null; on
                 autoComplete="organization"
               />
             </label>
-            <label>
+            <label data-requested={fields.includes('medium') || undefined}>
+              {mark('medium')}
               Rodzaj medium (opcjonalnie)
               <select name="medium" defaultValue={access?.medium ?? ''}>
                 {Object.entries(pressMediums).map(([key, label]) => (
@@ -76,26 +110,35 @@ export function Application({ access, onDone }: { access: PressAccess | null; on
                 ))}
               </select>
             </label>
-            <label>
+            <label data-requested={fields.includes('website') || undefined}>
+              {mark('website')}
               Strona redakcji (opcjonalnie)
               <input name="website" type="text" inputMode="url" placeholder="https://" defaultValue={access?.website} />
             </label>
           </div>
           <section className="press-form-group">
             <h3><FilePenLine size={18} aria-hidden />Twoja praca w mediach</h3>
-            <label>
+            <label data-requested={fields.includes('portfolio') || undefined}>
+              {mark('portfolio')}
               <span>Link do publikacji / profil autora <em aria-hidden>*</em></span>
               <input name="portfolio" type="text" inputMode="url" required placeholder="https://" defaultValue={access?.portfolio} />
             </label>
-            <label>
+            <label data-requested={fields.includes('motivation') || undefined}>
+              {mark('motivation')}
               <span>Cel korzystania z materiałów <em aria-hidden>*</em></span>
               <textarea name="motivation" required maxLength={3000} rows={4} placeholder="Opisz krótko, gdzie i jak wykorzystasz materiały." defaultValue={access?.motivation} />
             </label>
           </section>
+          {correcting && (
+            <label>
+              Odpowiedź dla redakcji (opcjonalnie)
+              <textarea name="response" rows={3} maxLength={3000} placeholder="Możesz doprecyzować informacje z wniosku." />
+            </label>
+          )}
           <p className="press-form-hint">Pola z gwiazdką są wymagane.</p>
           <button className="press-primary" disabled={busy}>
             <Send size={17} aria-hidden />
-            {busy ? 'Wysyłanie…' : 'Wyślij wniosek'}
+            {busy ? 'Wysyłanie…' : correcting ? 'Prześlij ponownie do oceny' : 'Wyślij wniosek'}
           </button>
         </form>
       )}

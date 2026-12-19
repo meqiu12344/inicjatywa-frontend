@@ -1,17 +1,20 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Bell, Check, FileText, LayoutDashboard, PieChart, Users, X } from 'lucide-react';
+import { isAxiosError } from 'axios';
+import { ArrowLeft, BarChart3, Bell, Check, FilePenLine, FileText, LayoutDashboard, PieChart, Send, Users, X } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import {
+  pressAccessFields,
   pressError,
   pressMedia,
   pressMediums,
   pressExtendedFeaturesEnabled,
   pressStatuses,
   PressAccess,
+  PressAccessField,
   PressDecision,
   PressDownload,
   PressPage,
@@ -22,6 +25,7 @@ import { Dashboard } from './WorkspacePanels';
 import { InterestsPanel } from './InterestsPanel';
 import { PressReports } from './PressReports';
 import { EditorialMail } from './EditorialMail';
+import { CorrectionHistory } from './AccessCorrections';
 
 function RightsHistory({ entry }: { entry: PressDownload }) {
   const rights = entry.rights_snapshot;
@@ -48,41 +52,98 @@ function RightsHistory({ entry }: { entry: PressDownload }) {
   );
 }
 
-function Review({ access, onDecision }: { access: PressAccess; onDecision: (message: string) => Promise<void> }) {
+function RequestChanges({ busy, send, cancel }: {
+  busy: boolean;
+  send: (note: string, fields: PressAccessField[]) => void;
+  cancel: () => void;
+}) {
   const [note, setNote] = useState('');
+  const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { input.current?.focus(); }, []);
+  return (
+    <form className="press-form press-maintain" onSubmit={event => {
+      event.preventDefault();
+      if (busy || !note.trim()) return;
+      const fields = new FormData(event.currentTarget).getAll('fields') as PressAccessField[];
+      send(note.trim(), fields);
+    }}>
+      <label>
+        Co trzeba uzupełnić?
+        <textarea required ref={input} rows={3} maxLength={3000} disabled={busy}
+          placeholder="Podaj proszę link do podpisanego przez Ciebie artykułu."
+          value={note} onChange={event => setNote(event.target.value)} />
+      </label>
+      <fieldset disabled={busy}>
+        <legend>Pola do uzupełnienia (opcjonalnie)</legend>
+        <div className="press-fields">
+          {Object.entries(pressAccessFields).map(([field, label]) => (
+            <label key={field} className="press-checkbox">
+              <input type="checkbox" name="fields" value={field} />
+              {label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div>
+        <p className="press-muted">Dziennikarz zobaczy Twoją wiadomość i wskazane pola. Po uzupełnieniu wniosek wróci do oceny.</p>
+        <div className="press-actions">
+          <button type="submit" className="press-primary" disabled={busy || !note.trim()}>
+            <Send size={17} aria-hidden />Wyślij prośbę
+          </button>
+          <button type="button" disabled={busy} onClick={cancel}>Anuluj</button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+type ReviewResult = { message?: string; error?: string; decided?: boolean };
+
+function Review({ access, onDecision }: { access: PressAccess; onDecision: (result: ReviewResult) => Promise<void> }) {
+  const [note, setNote] = useState('');
+  const [requesting, setRequesting] = useState(false);
   const [mediumDraft, setMediumDraft] = useState<string | null>(null);
   const medium = mediumDraft ?? access.medium ?? '';
   const mediumChanged = medium !== (access.medium ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  async function handleFailure(failure: unknown) {
+    if (isAxiosError(failure) && failure.response?.status === 409) {
+      await onDecision({ error: 'Wniosek zmienił się w trakcie oceny. Sprawdź aktualne dane przed ponowną decyzją.' });
+    } else {
+      setError(pressError(failure));
+    }
+  }
   async function saveMedium() {
     setBusy(true);
     setError('');
     try {
-      await apiClient.patch(`/press/admin/access/${access.id}/medium/`, { medium });
-      await onDecision('Zapisano rodzaj medium. Status dostępu pozostał bez zmian.');
+      await apiClient.patch(`/press/admin/access/${access.id}/medium/`, { medium, revision: access.revision });
+      await onDecision({ message: 'Zapisano rodzaj medium. Status dostępu pozostał bez zmian.' });
       setMediumDraft(null);
     } catch (failure) {
-      setError(pressError(failure));
+      await handleFailure(failure);
     } finally {
       setBusy(false);
     }
   }
-  async function decide(status: string) {
+  async function decide(status: string, decisionNote = note, fields?: PressAccessField[]) {
     setBusy(true);
     setError('');
     try {
       const { data } = await apiClient.post<PressDecision>(`/press/admin/access/${access.id}/decision/`, {
         status,
-        decision_note: note,
+        decision_note: decisionNote,
+        revision: access.revision,
+        fields,
       });
-      await onDecision(
-        data.notification_sent
-          ? 'Decyzja zapisana, e-mail wysłany.'
-          : 'Decyzja zapisana. Wiadomość czeka na ponowną wysyłkę.',
-      );
+      const saved = status === 'needs_info' ? 'Prośba zapisana' : 'Decyzja zapisana';
+      await onDecision({
+        decided: true,
+        message: data.notification_sent ? `${saved}, e-mail wysłany.` : `${saved}. Wiadomość czeka na ponowną wysyłkę.`,
+      });
     } catch (failure) {
-      setError(pressError(failure));
+      await handleFailure(failure);
     } finally {
       setBusy(false);
     }
@@ -92,7 +153,7 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
     setError('');
     try {
       await apiClient.post(`/press/admin/access/${access.id}/technical/`, { enabled });
-      await onDecision(enabled ? 'Przyznano dostęp techniczny.' : 'Cofnięto dostęp techniczny i unieważniono klucz.');
+      await onDecision({ message: enabled ? 'Przyznano dostęp techniczny.' : 'Cofnięto dostęp techniczny i unieważniono klucz.' });
     } catch (failure) {
       setError(pressError(failure));
     } finally {
@@ -103,7 +164,10 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
     <article className="press-review">
       <div className="press-row">
         <h3>{access.full_name}</h3>
-        <span className="press-tag" data-status={access.status}>{pressStatuses[access.status]}</span>
+        <div className="press-actions">
+          {access.resubmitted && <span className="press-tag">Uzupełniony</span>}
+          <span className="press-tag" data-status={access.status}>{pressStatuses[access.status]}</span>
+        </div>
       </div>
       <p>
         <strong>{access.newsroom}</strong> · <a href={`mailto:${access.email}`}>{access.email}</a> · ID konta {access.user_id}
@@ -117,12 +181,14 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
           </time>
         ) : 'brak danych'}
       </p>
-      <div className="press-actions" style={{ alignItems: 'end' }}>
+      {access.status === 'needs_info' ? (
+        <p>Rodzaj medium · {pressMediums[access.medium ?? '']}</p>
+      ) : <div className="press-actions" style={{ alignItems: 'end' }}>
         <label>
           Rodzaj medium
           <select
             name="medium"
-            disabled={busy}
+            disabled={busy || requesting}
             value={medium}
             onChange={event => setMediumDraft(event.target.value)}
           >
@@ -131,10 +197,10 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
             ))}
           </select>
         </label>
-        <button type="button" disabled={busy || !mediumChanged} onClick={() => void saveMedium()}>
+        <button type="button" disabled={busy || requesting || !mediumChanged} onClick={() => void saveMedium()}>
           Zapisz rodzaj medium
         </button>
-      </div>
+      </div>}
       <p className="press-body">{access.motivation}</p>
       <div className="press-actions">
         <a href={access.portfolio} target="_blank" rel="noopener noreferrer">
@@ -146,7 +212,10 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
           </a>
         )}
       </div>
-      {access.decision_note && <p><strong>Ostatnia decyzja</strong> · {access.decision_note}</p>}
+      {access.status === 'needs_info' ? (
+        <p className="press-body"><strong>Oczekiwanie na odpowiedź dziennikarza</strong>{'\n'}{access.decision_note}</p>
+      ) : access.decision_note && <p><strong>Ostatnia decyzja</strong> · {access.decision_note}</p>}
+      <CorrectionHistory corrections={access.corrections} />
       {pressExtendedFeaturesEnabled && access.status === 'approved' && (
         <label className="press-checkbox press-technical">
           <input
@@ -159,7 +228,10 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
         </label>
       )}
       <Feedback error={error} />
-      {access.status !== 'rejected' && (
+      {requesting && access.status === 'pending' ? (
+        <RequestChanges busy={busy} send={(note, fields) => void decide('needs_info', note, fields)}
+          cancel={() => { setError(''); setRequesting(false); }} />
+      ) : access.status !== 'rejected' && access.status !== 'needs_info' && (
         <>
           <label>
             Uzasadnienie decyzji
@@ -170,6 +242,11 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
               <button className="press-primary" disabled={busy} onClick={() => void decide('approved')}>
                 <Check size={18} />
                 {access.status === 'suspended' ? 'Przywróć dostęp' : 'Zatwierdź'}
+              </button>
+            )}
+            {access.status === 'pending' && access.revision != null && (
+              <button disabled={busy} onClick={() => { setError(''); setRequesting(true); }}>
+                <FilePenLine size={17} aria-hidden />Poproś o uzupełnienie
               </button>
             )}
             {access.status === 'pending' && (
@@ -200,14 +277,18 @@ export function Administration({ userId }: { userId: number }) {
     searchParams.get('pressTab') === 'interests' ? 'interests' :
     searchParams.get('pressTab') === 'access' ? 'access' :
     searchParams.get('pressTab') === 'reports' ? 'reports' : selectedTab;
-  const [message, setMessage] = useState('');
+  const [feedback, setFeedback] = useState<ReviewResult>({});
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState('pending');
+  const application = searchParams.get('application');
+  const single = application !== null;
+  const invalid = single && (!/^[1-9]\d*$/.test(application) || !Number.isSafeInteger(Number(application)));
+  const params = single ? { application } : { page, status: filter };
   const requests = useQuery({
-    queryKey: ['press', userId, 'requests', page, filter],
+    queryKey: ['press', userId, 'requests', params],
     queryFn: async () =>
-      (await apiClient.get<PressPage<PressAccess>>('/press/admin/access/', { params: { page, status: filter } })).data,
-    enabled: tab === 'access',
+      (await apiClient.get<PressPage<PressAccess>>('/press/admin/access/', { params })).data,
+    enabled: tab === 'access' && !invalid,
     retry: false,
     gcTime: 0,
   });
@@ -219,6 +300,21 @@ export function Administration({ userId }: { userId: number }) {
     retry: false,
     gcTime: 0,
   });
+  const visible = requests.data?.results.filter(item => !single || String(item.id) === application);
+  function showList() {
+    window.history.pushState(null, '', '/admin/prasa?pressTab=access');
+    setPage(1);
+    setFilter('pending');
+  }
+  async function onDecision(result: ReviewResult) {
+    setFeedback(result);
+    void queryClient.invalidateQueries({ queryKey: ['press', userId, 'editorial-mail'] });
+    if (single && result.decided && new URLSearchParams(window.location.search).get('application') === application) {
+      showList();
+    } else {
+      await requests.refetch();
+    }
+  }
   return (
     <div className="press-workspace">
       <nav className="press-sidebar" aria-label="Zarządzanie prasą">
@@ -234,10 +330,11 @@ export function Administration({ userId }: { userId: number }) {
             aria-current={tab === key ? 'page' : undefined}
             key={key}
             onClick={() => {
+              setFeedback({});
               if (key === 'reports' || key === 'interests') {
                 if (tab !== key || searchParams.has('interest')) window.history.pushState(null, '', `/admin/prasa?pressTab=${key}`);
               } else {
-                if (searchParams.has('interest')) window.history.pushState(null, '', '/admin/prasa');
+                if (searchParams.has('interest') || single) window.history.pushState(null, '', '/admin/prasa');
                 else if (tab !== key) clearMaterialSelection();
                 setTab(key);
               }
@@ -260,25 +357,36 @@ export function Administration({ userId }: { userId: number }) {
             <h2>Partnerzy</h2>
             <p className="press-muted">Sprawdź wnioski redakcji i zarządzaj dostępem do materiałów.</p>
             <EditorialMail userId={userId} />
-            <Feedback message={message} />
-            <label className="press-filter">
-              Status
-              <select
-                value={filter}
-                onChange={event => {
-                  setFilter(event.target.value);
-                  setPage(1);
-                }}
-              >
-                <option value="">Wszystkie</option>
-                {Object.entries(pressStatuses).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {requests.isPending && <p role="status">Ładowanie wniosków…</p>}
+            <Feedback message={feedback.message} error={feedback.error} />
+            {single ? (
+              <div className="press-row press-toolbar">
+                {!invalid && <h3>Wniosek nr {application}</h3>}
+                <button type="button" onClick={() => { setFeedback({}); showList(); }}>
+                  <ArrowLeft size={17} aria-hidden />Lista wniosków
+                </button>
+              </div>
+            ) : (
+              <label className="press-filter">
+                Status
+                <select
+                  value={filter}
+                  onChange={event => {
+                    setFeedback({});
+                    setFilter(event.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <option value="">Wszystkie</option>
+                  {Object.entries(pressStatuses).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {invalid ? <Feedback error="Nieprawidłowy numer wniosku." /> :
+              requests.isPending && <p role="status">Ładowanie wniosków…</p>}
             {requests.isError ? (
               <>
                 <Feedback error={pressError(requests.error)} />
@@ -286,19 +394,17 @@ export function Administration({ userId }: { userId: number }) {
               </>
             ) : (
               <>
-                {requests.data?.results.map(access => (
+                {visible?.map(access => (
                   <Review
-                    key={access.id}
+                    key={`${access.id}-${access.status}-${access.revision}`}
                     access={access}
-                    onDecision={async message => {
-                      setMessage(message);
-                      void queryClient.invalidateQueries({ queryKey: ['press', userId, 'editorial-mail'] });
-                      await requests.refetch();
-                    }}
+                    onDecision={onDecision}
                   />
                 ))}
-                {requests.data?.count === 0 && <p className="press-empty">Brak wniosków w tym statusie.</p>}
-                <Pages data={requests.data} page={page} setPage={setPage} />
+                {visible?.length === 0 && (
+                  <p className="press-empty">{single ? 'Wniosek jest niedostępny.' : 'Brak wniosków w tym statusie.'}</p>
+                )}
+                {!single && <Pages data={requests.data} page={page} setPage={setPage} />}
               </>
             )}
           </>

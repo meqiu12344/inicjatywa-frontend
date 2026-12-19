@@ -5,11 +5,26 @@ export const pressMediums = {
   '': 'Nie określono', radio: 'Radio', portal: 'Portal', tv: 'Telewizja', press: 'Prasa', other: 'Inne',
 };
 
+export const pressAccessFields = {
+  full_name: 'Imię i nazwisko',
+  newsroom: 'Redakcja / medium',
+  medium: 'Rodzaj medium',
+  website: 'Strona redakcji',
+  portfolio: 'Link do publikacji / profil autora',
+  motivation: 'Cel korzystania z materiałów',
+};
+export type PressAccessField = keyof typeof pressAccessFields;
+export interface PressCorrection {
+  note: string; fields: PressAccessField[]; requested_at: string;
+  response: string; changed_fields: PressAccessField[]; responded_at: string | null;
+}
+
 export interface PressAccess {
+  revision?: number; corrections?: PressCorrection[]; resubmitted?: boolean;
   id: number; full_name: string; newsroom: string; website: string; portfolio: string;
   medium?: keyof typeof pressMediums;
   last_login?: string | null;
-  motivation: string; status: 'pending' | 'approved' | 'rejected' | 'suspended';
+  motivation: string; status: 'pending' | 'needs_info' | 'approved' | 'rejected' | 'suspended';
   decision_note: string; email: string; created_at: string;
   user_id: number; api_enabled: boolean;
 }
@@ -49,7 +64,7 @@ export const pressWorkflow: Record<string, string> = { draft: 'Szkic', review: '
 export const pressMedia: Record<string, string> = { radio: 'Radio', tv: 'Telewizja', internet: 'Internet', social: 'Social media', print: 'Druk' };
 export const splitPressValues = (value: FormDataEntryValue | null) => String(value ?? '').split(',').map(item => item.trim()).filter(Boolean);
 export const pressLocalDate = (value?: string | null) => value ? new Date(new Date(value).getTime() - new Date(value).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
-export const pressStatuses = { pending: 'Oczekuje na weryfikację', approved: 'Dostęp aktywny', rejected: 'Wniosek odrzucony', suspended: 'Dostęp zawieszony' };
+export const pressStatuses = { pending: 'Oczekuje na weryfikację', needs_info: 'Do uzupełnienia', approved: 'Dostęp aktywny', rejected: 'Wniosek odrzucony', suspended: 'Dostęp zawieszony' };
 
 export function pressError(error: unknown): string {
   if (error instanceof PressTransferError) return error.message;

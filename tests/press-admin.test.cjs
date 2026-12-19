@@ -21,6 +21,73 @@ const polish = load('lib/utils/polish.ts');
 const feedback = load('components/press/PressFeedback.tsx', { '@/lib/utils/polish': polish });
 const radio = load('lib/pressRadio.ts');
 
+async function reviewApplications(results, query = '') {
+  const calls = [];
+  const press = load('lib/api/press.ts', { './client': {} });
+  const { Administration } = load('components/press/PressAdministration.tsx', {
+    'next/navigation': { useSearchParams: () => new URLSearchParams('pressTab=access' + query) },
+    '@tanstack/react-query': {
+      useQueryClient: () => ({}),
+      useQuery: options => {
+        if (!options.enabled) return { isPending: true };
+        calls.push(options.queryFn());
+        return { data: { count: results.length, results, next: null, previous: null } };
+      },
+    },
+    '@/lib/api/client': { apiClient: { get: async (url, { params }) => ({ data: { url, ...params } }) } },
+    '@/lib/api/press': press,
+    './PressFeedback': feedback,
+    './MaterialLibrary': {}, './WorkspacePanels': {}, './PressReports': {}, './InterestsPanel': {},
+    './EditorialMail': { EditorialMail: () => null },
+    './AccessCorrections': load('components/press/AccessCorrections.tsx', {
+      '@/lib/api/press': press, './AccessCorrections.module.css': { default: {} },
+    }),
+  });
+  const html = renderToStaticMarkup(React.createElement(Administration, { userId: 7 }));
+  return { html, calls: await Promise.all(calls) };
+}
+
+test('only pending requests on an updated backend can be returned for completion', async () => {
+  const pending = { id: 8, status: 'pending', revision: 1 };
+  const { html, calls } = await reviewApplications([pending]);
+  assert.deepEqual(calls, [{ url: '/press/admin/access/', page: 1, status: 'pending' }]);
+  assert.match(html, /Poproś o uzupełnienie/);
+  assert.match(html, /<option value="needs_info">Do uzupełnienia/);
+  const waiting = await reviewApplications([{
+    ...pending, status: 'needs_info', decision_note: 'Proszę o podpisaną publikację',
+  }]);
+  assert.match(waiting.html, /Oczekiwanie na odpowiedź dziennikarza/);
+  assert.match(waiting.html, /Proszę o podpisaną publikację/);
+  assert.doesNotMatch(waiting.html, /Poproś o uzupełnienie|Zatwierdź|Odrzuć|Zapisz rodzaj medium/);
+  const beforeMigration = await reviewApplications([{ id: 8, status: 'pending' }]);
+  assert.doesNotMatch(beforeMigration.html, /Poproś o uzupełnienie/);
+});
+
+test('a link to a resubmitted application does not filter by status or display unrelated requests', async () => {
+  const { html, calls } = await reviewApplications([
+    { id: 4, status: 'pending', revision: 3, resubmitted: true, corrections: [{
+      requested_at: '2026-10-12T10:00:00Z', fields: ['portfolio'], note: 'Prześlij link do artykułu',
+      responded_at: '2026-10-12T10:30:00Z', changed_fields: ['portfolio'], response: 'Dodałem artykuł',
+    }] },
+    { id: 5, status: 'pending', full_name: 'Inny wnioskodawca' },
+  ], '&application=4');
+  assert.deepEqual(calls, [{ url: '/press/admin/access/', application: '4' }]);
+  assert.match(html, /Lista wniosków/);
+  assert.match(html, /Wniosek nr 4/);
+  assert.match(html, /Uzupełniony/);
+  assert.match(html, /Historia uzupełnień \(1\)/);
+  assert.match(html, /Prześlij link do artykułu/);
+  assert.match(html, /Zmienione pola · Link do publikacji/);
+  assert.match(html, /Dodałem artykuł/);
+  assert.match(html, /Zatwierdź/);
+  assert.doesNotMatch(html, /Inny wnioskodawca|Wszystkie/);
+  const invalid = await reviewApplications([], '&application=0');
+  assert.deepEqual(invalid.calls, []);
+  assert.match(invalid.html, /Nieprawidłowy numer wniosku/);
+  const missing = await reviewApplications([], '&application=99');
+  assert.match(missing.html, /Wniosek jest niedostępny/);
+});
+
 function render(component, props, data) {
   const source = ['MaterialEditor', 'InterestsPanel'].includes(component) ? component : 'WorkspacePanels';
   const panel = load(`components/press/${source}.tsx`, {

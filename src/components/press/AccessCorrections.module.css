@@ -1,0 +1,60 @@
+.history {
+  margin: 14px 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.history summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #224e86;
+}
+.history ol {
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.history li {
+  padding: 4px 14px;
+  margin-bottom: 16px;
+  border-left: 3px solid #b7cdea;
+}
+.history time {
+  color: #526379;
+  display: inline-block;
+}
+.history li p, .note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.history li p {
+  margin: 5px 0 10px;
+}
+.note {
+  color: #172f4a;
+  font-weight: 500;
+}
+.links {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0 4px;
+}
+.links button {
+  text-align: left;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+.mark {
+  font-size: 13px;
+  font-weight: 600;
+  color: #804307;
+}
+.form [data-requested] {
+  padding: 12px;
+  border-left: 3px solid #db9035;
+  border-radius: 6px;
+  background: #fffaef;
+}
+.form :is(input, textarea, select) {
+  scroll-margin-top: 145px;
+}
