@@ -18,6 +18,15 @@ function pressRedirect(value: string | null) {
   return value && /^\/(?:dla-mediow|admin\/prasa)\/?(?:\?.*)?$/.test(value) ? value : '/dla-mediow';
 }
 
+// Keep tracking data and unrelated query parameters out of the activation email.
+function registrationDestination(redirect: string) {
+  const url = new URL(redirect, window.location.origin);
+  const material = url.searchParams.get('material');
+  return /^\/dla-mediow\/?$/.test(url.pathname) && material && /^[1-9]\d*$/.test(material) && Number.isSafeInteger(Number(material))
+    ? '/dla-mediow?material=' + material
+    : '/dla-mediow';
+}
+
 function errorText(value: unknown): string {
   if (Array.isArray(value)) return value.map(String).join(' ');
   return typeof value === 'string' ? value : '';
@@ -104,6 +113,7 @@ export function PressLogin() {
   return <AuthLayout>
     <h1>Zaloguj się</h1>
     <p className="press-auth-lead">Użyj swojego konta Inicjatywy Katolickiej.</p>
+    {searchParams.get('verified') === 'success' && <p className="press-auth-alert success" role="status">Adres e-mail potwierdzony. Zaloguj się, aby przejść do strefy prasowej.</p>}
     {searchParams.get('registered') === 'true' && <p className="press-auth-alert success" role="status">Konto utworzone. Kliknij link aktywacyjny wysłany na Twój adres e-mail, a następnie zaloguj się.</p>}
     {error && <p className="press-auth-alert" role="alert">{error}</p>}
     <form className="press-auth-form" onSubmit={submit}>
@@ -134,6 +144,7 @@ export function PressRegister() {
     const form = new FormData(event.currentTarget);
     const field = (key: string) => String(form.get(key) ?? '').trim();
     const values: RegisterData = {
+      press_return: registrationDestination(redirect),
       first_name: field('first_name'),
       last_name: field('last_name'),
       username: field('username'),

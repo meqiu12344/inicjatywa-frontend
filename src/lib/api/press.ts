@@ -19,6 +19,8 @@ export interface PressRights {
 }
 export interface PressAttachment extends PressRights { id: number; original_name: string; size: number; storage_backend?: 'local' | 'cloudinary' }
 export interface PressMaterial extends PressRights {
+  edit_version?: string;
+  requires_archive?: boolean;
   radio_kit?: { ready: boolean; audio_ids: number[]; photo_ids: number[]; missing: string[]; size: number };
   id: number; title: string; description: string; kind: string; event: number | null;
   event_title: string | null; event_info?: string; author: string; license: string; credit: string;

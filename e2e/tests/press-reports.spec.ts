@@ -54,7 +54,7 @@ test('Partner zgłasza publikację, IK widzi redakcję, a organizator eksportuje
   await api.post(base + 'workflow/', { status: 'review' }, organizer);
   const choice = await api.request.patch(base, {
     headers: { Authorization: `Bearer ${await api.token(admin)}` },
-    data: { audience: 'selected', selected_partners: [access.user_id] },
+    data: { edit_version: (await api.get(base, admin)).edit_version, audience: 'selected', selected_partners: [access.user_id] },
   });
   expect(choice.status()).toBe(200);
   await api.post(base + 'workflow/', { status: 'approved' }, admin);

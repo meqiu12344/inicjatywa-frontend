@@ -491,6 +491,7 @@ export interface LoginCredentials {
 }
 
 export interface RegisterData {
+  press_return?: string;
   email: string;
   username: string;
   password: string;

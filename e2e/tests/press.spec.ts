@@ -3,7 +3,7 @@ import { expect, test, waitForHydration } from '../support/fixtures';
 import { Mailbox } from '../support/mailbox';
 
 test.describe('IK Media Hub (strefa dla mediów)', () => {
-  test('rejestracja dziennikarza → aktywacja z maila → logowanie do strefy', async ({ page, mailbox }) => {
+  test('rejestracja dziennikarza → aktywacja z maila → logowanie do strefy', async ({ page, mailbox, pageErrors }) => {
     test.slow(); // kilka sesji, maile i moderacja — najdłuższy scenariusz
     const suffix = uniqueSuffix();
     const email = `ewa.${suffix}@e2e.test`;
@@ -23,16 +23,23 @@ test.describe('IK Media Hub (strefa dla mediów)', () => {
     await expect(page.getByRole('main').getByRole('status')).toContainText('Kliknij link aktywacyjny');
 
     const mail = await mailbox.waitFor(email, { subject: /Potwierdź adres e-mail/ });
-    await page.goto(Mailbox.link(mail, /\/verify-email\//));
-
-    await page.goto('/dla-mediow/logowanie?redirect=%2Fdla-mediow');
-    const submit = page.getByRole('button', { name: 'Zaloguj się' });
+    const activated = await page.context().newPage();
+    // The second tab does not inherit the fixture page's tracker and error handlers.
+    await activated.route('**/*', route => ['localhost', '127.0.0.1'].includes(new URL(route.request().url()).hostname)
+      ? route.continue() : route.abort());
+    activated.on('pageerror', error => pageErrors.push(error.message));
+    await activated.goto(Mailbox.link(mail, /\/verify-email\//));
+    await expect(activated).toHaveURL(/\/dla-mediow\/logowanie\?verified=success/);
+    await expect(activated.getByRole('main').getByRole('status')).toContainText('Adres e-mail potwierdzony');
+    const submit = activated.getByRole('button', { name: 'Zaloguj się' });
     await waitForHydration(submit);
-    await page.getByRole('textbox', { name: 'Adres e-mail' }).fill(email);
-    await page.getByRole('textbox', { name: /^Hasło/ }).fill(password);
+    await activated.getByRole('textbox', { name: 'Adres e-mail' }).fill(email);
+    await activated.getByRole('textbox', { name: /^Hasło/ }).fill(password);
     await submit.click();
-    await expect(page).toHaveURL(/\/dla-mediow$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'IK Media Hub' })).toBeVisible();
+    await expect(activated).toHaveURL(/\/dla-mediow$/);
+    await expect(activated.getByRole('heading', { level: 1, name: 'IK Media Hub' })).toBeVisible();
+    await expect(activated.getByRole('heading', { name: 'Wniosek o dostęp dla mediów' })).toBeVisible();
+    await expect(activated.getByRole('button', { name: 'Wyślij wniosek' })).toBeVisible();
   });
 
   test('błędne dane logowania w strefie prasowej', async ({ page }) => {

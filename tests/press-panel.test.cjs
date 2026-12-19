@@ -159,11 +159,16 @@ test('personal tools and usage reports are absent for staff, own submissions and
   }
 });
 
-test('administrator keeps deleting, editing, notes and the editorial workflow', () => {
+test('administrator archives published materials before permanent removal', () => {
   const html = renderDetail({ admin: true });
-  for (const text of ['Usuń materiał', 'Usuń brief.pdf', 'Edytuj materiał', 'Dodaj plik', 'NOTATKA', 'OBIEG', 'PRAWA-PLIKU']) {
+  for (const text of ['Przenieś do archiwum', 'Usuń brief.pdf', 'Edytuj materiał', 'Dodaj plik', 'NOTATKA', 'OBIEG', 'PRAWA-PLIKU']) {
     assert.ok(html.includes(text), text);
   }
+  assert.doesNotMatch(html, /Usuń materiał/);
+  const staff = { admin: true, partner: false };
+  assert.match(renderDetail({ ...staff, material: { ...material, workflow: 'archived' } }), /Usuń materiał/);
+  assert.match(renderDetail({ ...staff, material: { ...material, workflow: 'draft' } }), /Usuń materiał/);
+  assert.doesNotMatch(renderDetail({ ...staff, material: { ...material, workflow: 'draft', requires_archive: true } }), /Usuń materiał/);
 });
 
 test('download stays disabled for a journalist under a blocking embargo', () => {

@@ -35,6 +35,8 @@ type Usage = {
 type Report = {
   scope: Scope;
   event_title: string | null;
+  inferred_history?: boolean;
+  unlinked_history?: boolean;
   totals: Metrics & { saves?: number };
   events: Row[];
   materials: Row[];
@@ -310,6 +312,16 @@ function Results({ data }: { data: Report }) {
   return (
     <>
       <Summary data={data} />
+      {data.inferred_history && (
+        <p className={styles.note}>
+          Część starszych powiązań z wydarzeniami odtworzono według danych dostępnych przy aktualizacji systemu.
+        </p>
+      )}
+      {data.unlinked_history && (
+        <p className={styles.note}>
+          Historia bez powiązania z materiałem jest uwzględniona tylko w zestawieniach ogólnych.
+        </p>
+      )}
       {data.truncated && (
         <p className={styles.note}>
           Na ekranie i wydruku pokazujemy do 10 pozycji w każdym zestawieniu i 25 ostatnich zgłoszeń.
@@ -327,8 +339,12 @@ function Results({ data }: { data: Report }) {
         <summary>Jak odczytywać wyniki?</summary>
         <p>
           Paski porównują pobrania z najwyższym wynikiem w tym samym zestawieniu. Wydarzenia i materiały
-          liczymy, jeśli odnotowano dla nich aktywność. Powiązanie z wydarzeniem i typ medium wynikają z obecnych danych.
+          liczymy, jeśli odnotowano dla nich aktywność. Pobrania, podglądy, otwarcia, odtworzenia i zgłoszenia
+          publikacji lub emisji przypisujemy do wydarzenia z chwili danej czynności. Typ medium pochodzi z bieżącego profilu.
         </p>
+        {data.scope === 'organizer' && (
+          <p>Po odpięciu lub usunięciu materiału w wynikach wydarzenia pozostają liczby zgłoszeń bez linków do publikacji.</p>
+        )}
         <p>
           Otwarcie dotyczy szczegółów materiału, podgląd dotyczy pliku, a odtworzenie oznacza rozpoczęcie
           nagrania. Ponowne otwarcia lub odtworzenia tej samej pozycji z tego samego konta w tej samej minucie liczymy raz.
@@ -340,7 +356,7 @@ function Results({ data }: { data: Report }) {
           </p>
         )}
         <p>
-          Zainteresowania obejmują nadal aktywne zgłoszenia z wybranego okresu.
+          Zainteresowania obejmują nadal aktywne zgłoszenia z wybranego okresu i dotyczą bieżącego przypisania materiału.
           {data.scope === 'admin' && ' Zapisy obejmują pozycje z tego okresu, które partnerzy wciąż mają w Zapisanych, także po zgłoszeniu zainteresowania.'}
           {' '}Data przy publikacji lub emisji oznacza dzień zgłoszenia. IK nie weryfikuje zasięgu ani treści tych publikacji.
         </p>

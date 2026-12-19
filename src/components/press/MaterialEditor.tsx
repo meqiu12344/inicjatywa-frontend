@@ -2,6 +2,7 @@
 
 import { FormEvent, useDeferredValue, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { CalendarDays, CalendarRange, Check, ChevronDown, ChevronLeft, ChevronRight, ContactRound,
   FileText, MapPin, Radio, Save, ScrollText, Search, X } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
@@ -199,31 +200,53 @@ function RadioScript({ name, initialText }: { name: 'radio_short' | 'radio_long'
   );
 }
 
+const editFields: Partial<Record<keyof PressMaterial, string>> = {
+  title: 'Tytuł', description: 'Treść', kind: 'Format', event: 'Wydarzenie', region: 'Region', city: 'Miasto',
+  topic: 'Temat', tags: 'Tagi', contact_email: 'E-mail', contact_name: 'Osoba kontaktowa', contact_phone: 'Telefon',
+  author: 'Autor', credit: 'Podpis', license: 'Licencja', rights_owner: 'Właściciel praw', source: 'Źródło',
+  license_expires_at: 'Ważność licencji', allowed_media: 'Dozwolone media', audience: 'Dostęp',
+  selected_partners: 'Wybrani partnerzy', urgent: 'Pilność', available_from: 'Dostępny od',
+  embargo_until: 'Embargo do', embargo_mode: 'Tryb embarga', radio_short: 'Krótka informacja',
+  radio_long: 'Dłuższa informacja', guest: 'Gość', workflow: 'Status', youtube_url: 'Film', transcript: 'Transkrypcja',
+};
+
+function changedFields(original: PressMaterial, current: PressMaterial) {
+  return (Object.keys(editFields) as (keyof PressMaterial)[])
+    .filter(key => JSON.stringify(original[key]) !== JSON.stringify(current[key]))
+    .map(key => editFields[key]);
+}
+
 export function MaterialEditor({
   material,
   admin,
   onDone,
   onClose,
+  onReload,
 }: {
   material?: PressMaterial;
   admin: boolean;
   onDone: (id: number) => void;
   onClose: () => void;
+  onReload: (material: PressMaterial) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [conflict, setConflict] = useState<PressMaterial | null>(null);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || conflict) return;
     const form = new FormData(event.currentTarget);
-    if (!admin) form.delete('urgent');
     const values = Object.fromEntries(form.entries());
     const payload = {
       ...values,
+      ...(material?.edit_version ? { edit_version: material.edit_version } : {}),
       event: values.event ? Number(values.event) : null,
       allowed_media: form.getAll('allowed_media'),
       tags: splitPressValues(form.get('tags')),
-      selected_partners: splitPressValues(form.get('selected_partners')).map(Number),
-      ...(admin ? { urgent: values.urgent === 'on' } : {}),
+      ...(admin && form.has('selected_partners') ? {
+        selected_partners: splitPressValues(form.get('selected_partners')).map(Number),
+        urgent: values.urgent === 'on',
+      } : {}),
       license_expires_at: values.license_expires_at ? new Date(String(values.license_expires_at)).toISOString() : null,
       embargo_until: values.embargo_until ? new Date(String(values.embargo_until)).toISOString() : null,
       available_from: values.available_from
@@ -239,6 +262,12 @@ export function MaterialEditor({
       onDone(response.data.id);
       onClose();
     } catch (failure) {
+      if (material && isAxiosError(failure) && failure.response?.status === 409) {
+        const { code, current } = failure.response.data ?? {};
+        if (code === 'edit_conflict' && current?.id === material.id && current.edit_version) {
+          setConflict(current);
+        }
+      }
       setError(pressError(failure));
     } finally {
       setBusy(false);
@@ -441,7 +470,20 @@ export function MaterialEditor({
         </details>
       )}
       <Feedback error={error} />
-      <button className="press-primary" disabled={busy}>
+      {conflict && material && (
+        <section className="press-form-group" aria-label="Konflikt edycji">
+          <strong>Twoje poprawki pozostały w formularzu. Zapis został wstrzymany.</strong>
+          <p>Zmiany w zapisanej wersji obejmują następujące pola — {changedFields(material, conflict).join(', ') || 'data zapisu'}.</p>
+          <div className="press-actions">
+            <a href={admin ? `/admin/prasa?material=${material.id}` : `/dla-mediow?pressTab=mine&material=${material.id}`}
+              target="_blank" rel="noopener noreferrer">Porównaj w nowej karcie</a>
+            <button type="button" onClick={() => {
+              if (window.confirm('Odrzucić niezapisane poprawki i wczytać nowszą wersję materiału?')) onReload(conflict);
+            }}>Wczytaj nowszą wersję</button>
+          </div>
+        </section>
+      )}
+      <button className="press-primary" disabled={busy || !!conflict}>
         <Save size={18} />
         {busy ? 'Zapisywanie…' : 'Zapisz materiał'}
       </button>

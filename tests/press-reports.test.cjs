@@ -105,3 +105,12 @@ test('empty scope has explicit zeroes without fabricated activity or chart rows'
   assert.match(html, /data-metric="downloads"><dt>Pobrania<\/dt><dd>0</);
   assert.doesNotMatch(html, /<table|NaN|Infinity|Nieokreślona redakcja/);
 });
+
+test('reports distinguish recorded history, reconstructed links and unresolved rows', () => {
+  const { html } = render('admin', { inferred_history: true, unlinked_history: true });
+  assert.match(html, /z chwili danej czynności/);
+  assert.match(html, /starszych powiązań z wydarzeniami odtworzono/);
+  assert.match(html, /bez powiązania z materiałem/);
+  assert.doesNotMatch(render('partner').html, /starszych powiązań|bez powiązania z materiałem/);
+  assert.match(render('organizer').html, /liczby zgłoszeń bez linków/);
+});

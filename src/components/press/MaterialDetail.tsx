@@ -195,6 +195,7 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
   }).length;
   const allExpired = expiredCount > 0 && expiredCount === orderedFiles.length;
   const editable = admin || (mine && ['draft', 'rejected'].includes(material.workflow));
+  const archiveFirst = material.requires_archive || material.published || material.workflow === 'published';
   const embargo = material.embargo_until && new Date(material.embargo_until) > new Date();
   const blocked = !admin && !!embargo && material.embargo_mode === 'block';
   const kit = material.radio_kit;
@@ -231,7 +232,7 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
   async function removeMaterial() {
     if (
       !window.confirm(
-        `Usunąć materiał „${material.title}” razem z plikami (${material.attachments.length})? Tej operacji nie można cofnąć.`,
+        `Trwale usunąć materiał „${material.title}” i jego pliki (${material.attachments.length})? Znikną też zapisane notatki, zainteresowania i historia decyzji. Pliki zostaną usunięte z magazynu w tle. Tej operacji nie można cofnąć.`,
       )
     )
       return;
@@ -478,13 +479,17 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
               <FileText size={18} />
               Edytuj materiał
             </button>
-            {admin && (
+            {admin && !archiveFirst && (
               <button className="press-remove" disabled={busy} onClick={() => void removeMaterial()}>
                 <Trash2 size={18} />
                 Usuń materiał
               </button>
             )}
           </div>
+          {admin && archiveFirst && (
+            <p className="press-muted">Aby wycofać materiał, wybierz „Przenieś do archiwum” w obiegu redakcyjnym poniżej.
+              Archiwizacja zachowa pliki i historię. Dopiero w archiwum można trwale usunąć materiał.</p>
+          )}
           <AttachmentUpload materialId={material.id} disabled={busy} refresh={refresh} />
         </>
       )}

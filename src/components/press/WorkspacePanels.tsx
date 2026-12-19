@@ -14,6 +14,7 @@ export function QueryFailure({ error, retry }: { error: unknown; retry: () => vo
 }
 
 interface DashboardData {
+  pending_file_removals?: number;
   materials: number; downloads: number; saved: number; partners?: number; pending_access?: number; pending_materials?: number;
   packages: number; accounts: number; newsrooms: number; publications: number; broadcasts: number;
   staff_downloads?: number; legacy_downloads?: number; radio_packages?: number; interested?: number;
@@ -107,6 +108,9 @@ export function Dashboard({ userId, admin = false }: { userId: number; admin?: b
               <div><dt>Nowe załączniki</dt><dd>{data.storage.upload_backend === 'cloudinary' ? 'Cloudinary · dostęp chroniony' : 'Prywatny katalog lokalny'}</dd></div>
               <div><dt>Cloudinary / lokalne</dt><dd>{data.storage.cloud_files} / {data.storage.local_files}</dd></div>
               <div><dt>Limit pojedynczego pliku</dt><dd>{Math.round(data.storage.max_file_size / 1024 / 1024)} MiB</dd></div>
+              {!!data.pending_file_removals && (
+                <div><dt>Pliki czekające na usunięcie z magazynu</dt><dd>{data.pending_file_removals}</dd></div>
+              )}
             </dl>
           </section>
         )}
@@ -215,6 +219,9 @@ export function WorkflowPanel({ material, userId, admin, refresh }: {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error?: string; message?: string }>({});
   const actions = (transitions[material.workflow] ?? []).filter(status => admin || status === 'review');
+  if (admin && (material.requires_archive || material.published) && !actions.includes('archived')) {
+    actions.push('archived');
+  }
   const correction = material.workflow === 'rejected' && query.data?.find(
     entry => entry.status === 'rejected' && entry.previous_status !== 'rejected' && entry.note.trim(),
   );

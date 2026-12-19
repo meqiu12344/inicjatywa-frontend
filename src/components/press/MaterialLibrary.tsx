@@ -238,9 +238,13 @@ export function Library({
       </div>
       {editor && (
         <MaterialEditor
-          key={editor === 'new' ? 'new' : editor.id}
+          key={editor === 'new' ? 'new' : `${editor.id}-${editor.edit_version}`}
           admin={admin}
           material={editor === 'new' ? undefined : editor}
+          onReload={current => {
+            setEditor(current);
+            refresh();
+          }}
           onDone={id => {
             openMaterial(id);
             refresh();
