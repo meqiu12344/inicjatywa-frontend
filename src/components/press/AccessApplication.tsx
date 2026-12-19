@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
-import { Check, ShieldCheck } from 'lucide-react';
+import { BadgeCheck, Clock3, FilePenLine, Send, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { pressError, pressMediums, pressStatuses, PressAccess, PressDecision } from '@/lib/api/press';
 import { Feedback } from './PressFeedback';
@@ -29,14 +29,16 @@ export function Application({ access, onDone }: { access: PressAccess | null; on
       setBusy(false);
     }
   }
+  const StatusIcon = access?.status === 'pending' ? Clock3 : access?.status === 'approved' ? ShieldCheck : ShieldAlert;
   return (
-    <section className="press-section">
+    <section className="press-section press-access-request">
       {access && (
-        <div className="press-status">
-          <ShieldCheck size={24} />
+        <div className="press-status" data-status={access.status}>
+          <StatusIcon size={22} aria-hidden />
           <div>
             <h2>{pressStatuses[access.status]}</h2>
             <p>{access.newsroom}{access.medium && ` · ${pressMediums[access.medium]}`}</p>
+            {access.status === 'pending' && <p>Wniosek trafił do redakcji IK. Po zatwierdzeniu otworzysz tu bibliotekę materiałów.</p>}
             {access.decision_note && <p>{access.decision_note}</p>}
           </div>
         </div>
@@ -44,14 +46,20 @@ export function Application({ access, onDone }: { access: PressAccess | null; on
       <Feedback error={error} message={message} />
       {(!access || access.status === 'rejected') && (
         <form onSubmit={submit} className="press-form">
-          <h2>Wniosek o dostęp dla mediów</h2>
+          <div className="press-access-heading">
+            <BadgeCheck size={22} aria-hidden />
+            <div>
+              <h2>Wniosek o dostęp dla mediów</h2>
+              <p className="press-form-hint">Podaj dane swojej redakcji. Po weryfikacji uzyskasz dostęp do materiałów prasowych.</p>
+            </div>
+          </div>
           <div className="press-fields">
             <label>
-              Imię i nazwisko
+              <span>Imię i nazwisko <em aria-hidden>*</em></span>
               <input name="full_name" required maxLength={200} defaultValue={access?.full_name} autoComplete="name" />
             </label>
             <label>
-              Redakcja / medium
+              <span>Redakcja / medium <em aria-hidden>*</em></span>
               <input
                 name="newsroom"
                 required
@@ -69,20 +77,24 @@ export function Application({ access, onDone }: { access: PressAccess | null; on
               </select>
             </label>
             <label>
-              Strona redakcji
-              <input name="website" type="text" inputMode="url" defaultValue={access?.website} />
-            </label>
-            <label>
-              Link do publikacji / profil autora
-              <input name="portfolio" type="text" inputMode="url" required defaultValue={access?.portfolio} />
+              Strona redakcji (opcjonalnie)
+              <input name="website" type="text" inputMode="url" placeholder="https://" defaultValue={access?.website} />
             </label>
           </div>
-          <label>
-            Cel korzystania z materiałów
-            <textarea name="motivation" required maxLength={3000} rows={4} defaultValue={access?.motivation} />
-          </label>
+          <section className="press-form-group">
+            <h3><FilePenLine size={18} aria-hidden />Twoja praca w mediach</h3>
+            <label>
+              <span>Link do publikacji / profil autora <em aria-hidden>*</em></span>
+              <input name="portfolio" type="text" inputMode="url" required placeholder="https://" defaultValue={access?.portfolio} />
+            </label>
+            <label>
+              <span>Cel korzystania z materiałów <em aria-hidden>*</em></span>
+              <textarea name="motivation" required maxLength={3000} rows={4} placeholder="Opisz krótko, gdzie i jak wykorzystasz materiały." defaultValue={access?.motivation} />
+            </label>
+          </section>
+          <p className="press-form-hint">Pola z gwiazdką są wymagane.</p>
           <button className="press-primary" disabled={busy}>
-            <Check size={18} />
+            <Send size={17} aria-hidden />
             {busy ? 'Wysyłanie…' : 'Wyślij wniosek'}
           </button>
         </form>

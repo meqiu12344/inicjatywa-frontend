@@ -3,6 +3,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   align-items: start;
   gap: 12px;
+  margin-top: 16px;
 }
 
 .entry {
@@ -10,14 +11,23 @@
   gap: 12px;
   padding: 16px;
   border: 1px solid var(--press-border);
-  border-radius: 12px;
-  background: white;
+  border-radius: 14px;
+  background: #f8faff;
   overflow-wrap: anywhere;
+}
+
+.entry:has(.done) {
+  border-color: #acded5;
+  background: #f1fbf9;
+}
+
+.entry button {
+  width: 100%;
 }
 
 .done {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #176345;
+  color: #08796d;
 }

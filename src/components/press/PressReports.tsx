@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, ExternalLink, Printer, RefreshCw } from 'lucide-react';
+import {
+  Archive, CalendarDays, ChartNoAxesColumn, ChevronDown, ChevronUp, Download, ExternalLink, Files,
+  Inbox, Info, Newspaper, Printer, Radio, RefreshCw, SlidersHorizontal, UsersRound,
+} from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { downloadPressResource, pressError } from '@/lib/api/press';
 import { EventSelector } from './MaterialEditor';
@@ -63,6 +66,35 @@ function period({ from, to }: Filters) {
   return 'Cały okres';
 }
 
+// Offset calendar dates, not absolute hours, across the Warsaw daylight saving change.
+function dateSpan(days: number) {
+  if (!days) return { from: '', to: '' };
+  const parts = formatDay.formatToParts(new Date());
+  const part = (type: 'day' | 'month' | 'year') => Number(parts.find(p => p.type === type)?.value);
+  const day = new Date(Date.UTC(part('year'), part('month') - 1, part('day')));
+  const to = day.toISOString().slice(0, 10);
+  day.setUTCDate(day.getUTCDate() - days + 1);
+  return { from: day.toISOString().slice(0, 10), to };
+}
+
+function DateShortcuts({ filters, onChange }: { filters: Filters; onChange: (filters: Filters) => void }) {
+  return (
+    <div role="group" aria-label="Szybki wybór okresu" className={styles.shortcuts}>
+      {[0, 7, 30, 90].map(days => {
+        const range = dateSpan(days);
+        const active = filters.from === range.from && filters.to === range.to;
+        return (
+          <button key={days} type="button" aria-pressed={active}
+            aria-label={days ? `Ostatnie ${days} dni` : 'Cały okres'}
+            onClick={() => onChange({ ...filters, ...dateSpan(days) })}>
+            {days ? `${days} dni` : 'Cały okres'}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function ReportActions({ path }: { path: string }) {
   const pending = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
@@ -98,37 +130,87 @@ function ReportActions({ path }: { path: string }) {
   );
 }
 
+function DownloadBreakdown({ totals }: { totals: Metrics }) {
+  const { downloads, packages, radio_packages: radio } = totals;
+  const items = [
+    { label: 'Pojedyncze pliki', count: downloads - packages },
+    { label: 'Paczki standardowe', count: packages - radio },
+    { label: 'Paczki radiowe', count: radio },
+  ];
+  return (
+    <div className={styles.breakdown}>
+      <h3><Archive size={17} aria-hidden /> Sposoby pobierania</h3>
+      {downloads > 0 ? (
+        <>
+          <div className={styles.stack} aria-hidden="true">
+            {items.map(item => <span key={item.label} style={{ flexGrow: item.count }} />)}
+          </div>
+          <ul>
+            {items.map(item => (
+              <li key={item.label}>{item.label}<strong>{formatNumber.format(item.count)}</strong></li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p>Po pierwszym pobraniu zobaczysz tu podział na pliki, paczki standardowe i radiowe.</p>
+      )}
+    </div>
+  );
+}
+
 function Summary({ data }: { data: Report }) {
   const { totals, scope } = data;
   const partner = scope === 'partner';
-  const main: Metric[] = [partner ? 'materials' : 'newsrooms', 'downloads', 'publications', 'broadcasts'];
+  const main: { key: Metric; Icon: typeof Download }[] = [
+    partner ? { key: 'materials', Icon: Files } : { key: 'newsrooms', Icon: UsersRound },
+    { key: 'downloads', Icon: Download },
+    { key: 'publications', Icon: Newspaper },
+    { key: 'broadcasts', Icon: Radio },
+  ];
   const details: Metric[] = ['views', 'previews', 'plays', 'interests', 'files', 'packages', 'radio_packages', 'events'];
   if (!partner) details.push('materials');
   const empty = !Object.values(totals).some(Boolean);
   return (
-    <section aria-label="Podsumowanie">
+    <section aria-label="Podsumowanie" className={styles.summary}>
       <dl className={styles.totals}>
-        {[...main, ...details].map(key => (
-          <div key={key} data-metric={key} className={main.includes(key) ? styles.mainMetric : styles.metric}>
+        {main.map(({ key, Icon }) => (
+          <div key={key} data-metric={key} className={styles.mainMetric}>
             <dt>{labels[key]}</dt>
-            <dd>{formatNumber.format(totals[key])}</dd>
+            <dd>{formatNumber.format(totals[key])}<Icon size={20} aria-hidden /></dd>
           </div>
         ))}
-        {scope === 'admin' && (
-          <div data-metric="saves" className={styles.metric}>
-            <dt>Zapisy</dt><dd>{formatNumber.format(totals.saves ?? 0)}</dd>
-          </div>
-        )}
       </dl>
-      {empty && (
-        <p role="status" className={styles.empty}>
-          Brak aktywności w wybranym zakresie. Możesz zmienić filtry lub wrócić po kolejnych działaniach.
+      <div className={styles.secondary}>
+        <div className={styles.activity}>
+          <h3><ChartNoAxesColumn size={18} aria-hidden /> Aktywność w bibliotece</h3>
+          <dl className={styles.details}>
+            {details.map(key => (
+              <div key={key} data-metric={key} className={styles.metric}>
+                <dt>{labels[key]}</dt>
+                <dd>{formatNumber.format(totals[key])}</dd>
+              </div>
+            ))}
+            {scope === 'admin' && (
+              <div data-metric="saves" className={styles.metric}>
+                <dt>Zapisy</dt><dd>{formatNumber.format(totals.saves ?? 0)}</dd>
+              </div>
+            )}
+          </dl>
+        </div>
+        {empty ? (
+          <div role="status" className={styles.empty}>
+            <Inbox size={24} aria-hidden />
+            <strong>Brak aktywności w wybranym zakresie</strong>
+            <p>Zmień filtry lub wróć po pierwszych działaniach w bibliotece.</p>
+          </div>
+        ) : <DownloadBreakdown totals={totals} />}
+      </div>
+      <div className={styles.caption}>
+        <Info size={15} aria-hidden />
+        <p className={styles.note}>
+          Liczymy każde pobranie ZIP raz, a jego pliki osobno. Publikacje i emisje zgłaszają partnerzy.
         </p>
-      )}
-      <p className={styles.note}>
-        Każda paczka ZIP to jedno pobranie. Liczba plików obejmuje także zawartość paczek.
-        {' '}Publikacje i emisje wynikają ze zgłoszeń partnerów.
-      </p>
+      </div>
     </section>
   );
 }
@@ -170,6 +252,7 @@ function Ranking({ title, rows, columns }: { title: string; rows?: Row[]; column
       </table>
       {rows.length > 5 && (
         <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? <ChevronUp size={15} aria-hidden /> : <ChevronDown size={15} aria-hidden />}
           {expanded ? 'Pokaż mniej' : 'Pokaż więcej (' + (rows.length - 5) + ')'}
         </button>
       )}
@@ -199,7 +282,10 @@ function ReportedUsage({ data }: { data: Report }) {
           return (
             <li key={index}>
               <div>
-                <span className="press-tag">{item.kind === 'broadcast' ? 'Emisja' : 'Publikacja'}</span>
+                <span className={styles.usageKind} data-kind={item.kind}>
+                  {item.kind === 'broadcast' ? <Radio size={14} aria-hidden /> : <Newspaper size={14} aria-hidden />}
+                  {item.kind === 'broadcast' ? 'Emisja' : 'Publikacja'}
+                </span>
                 <time dateTime={item.created_at}>{formatDay.format(new Date(item.created_at))}</time>
                 {data.scope === 'admin' && item.newsroom && <span>{item.newsroom}</span>}
               </div>
@@ -295,6 +381,10 @@ function ReportPanel({ userId, scope }: Props) {
       </div>
       <p className={styles.note}>{introductions[scope]}</p>
       <div className={styles.filters}>
+        <div className={styles.presets}>
+          <span><SlidersHorizontal size={16} aria-hidden /> Filtry raportu</span>
+          <DateShortcuts filters={filters} onChange={setFilters} />
+        </div>
         <label>
           Data od
           <input type="date" name="from" value={from} aria-invalid={!valid}
@@ -325,7 +415,7 @@ function ReportPanel({ userId, scope }: Props) {
               <span className={styles.brand}>Inicjatywa Katolicka · IK Media Hub</span>
               <strong>{result.event_title || period(filters)}</strong>
               <span>
-                {result.event_title && period(filters) + ' · '}Czas w Warszawie{from && to && ', obie daty włącznie'}
+                <CalendarDays size={14} aria-hidden /> {result.event_title && period(filters) + ' · '}Czas w Warszawie{from && to && ', obie daty włącznie'}
               </span>
             </div>
             <ReportActions key={path} path={path} />

@@ -2,7 +2,8 @@
 
 import { FormEvent, useDeferredValue, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Save, Search, X } from 'lucide-react';
+import { CalendarDays, CalendarRange, Check, ChevronDown, ChevronLeft, ChevronRight, ContactRound,
+  FileText, MapPin, Radio, Save, ScrollText, Search, X } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
 import {
@@ -55,7 +56,7 @@ export function EventSelector({ material, filter }: {
   }
   return (
     <div className="press-event-selector">
-      <span id="press-event-label">{filter ? 'Wydarzenie' : 'Powiązane wydarzenie (opcjonalne)'}</span>
+      <span id="press-event-label">{filter ? 'Wydarzenie' : 'Powiązane wydarzenie'}</span>
       {!filter && <input type="hidden" name="event" value={selected?.id ?? ''} />}
       {selected && <strong className="press-event-title">{selected.title}</strong>}
       <div className="press-actions">
@@ -66,7 +67,7 @@ export function EventSelector({ material, filter }: {
             setOpen(true);
           }}
         >
-          <Search size={18} />
+          <CalendarDays size={18} aria-hidden />
           {selected ? 'Zmień wydarzenie' : 'Wybierz wydarzenie'}
         </button>
         {selected && (
@@ -90,15 +91,17 @@ export function EventSelector({ material, filter }: {
         }}
       >
         <div className="press-row">
-          <h2 id="press-event-dialog-title">Wybierz wydarzenie</h2>
+          <h2 id="press-event-dialog-title"><CalendarDays size={21} aria-hidden />Wybierz wydarzenie</h2>
           <button type="button" onClick={close} title="Zamknij wybór wydarzenia" aria-label="Zamknij wybór wydarzenia">
             <X size={20} />
           </button>
         </div>
         <label className="press-event-search">
           Szukaj wydarzenia
+          <Search size={18} aria-hidden />
           <input
             type="search"
+            placeholder="Wpisz tytuł wydarzenia"
             value={search}
             onChange={event => {
               setSearch(event.target.value);
@@ -121,17 +124,19 @@ export function EventSelector({ material, filter }: {
             events.data?.results.map(event => (
               <button
                 type="button"
-                className="press-item"
+                className="press-item press-event-option"
                 key={event.id}
+                aria-pressed={selected?.id === event.id}
                 onClick={() => {
                   setSelected(event);
                   close();
                 }}
               >
-                <strong>{event.title}</strong>
-                <span>
-                  {new Date(event.start_date).toLocaleDateString('pl-PL')} · {event.organizer} · {event.status}
+                <span className="press-event-info">
+                  <strong>{event.title}</strong>
+                  <span>{new Date(event.start_date).toLocaleDateString('pl-PL')} · {event.organizer} · {event.status}</span>
                 </span>
+                {selected?.id === event.id ? <Check size={18} aria-hidden /> : <ChevronRight size={18} aria-hidden />}
               </button>
             ))}
         </div>
@@ -240,136 +245,172 @@ export function MaterialEditor({
     }
   }
   return (
-    <form className="press-form press-section" onSubmit={submit}>
+    <form className="press-form press-section press-material-form" onSubmit={submit}>
       <div className="press-row">
-        <h2>{material ? 'Edycja materiału' : 'Nowy materiał'}</h2>
+        <div>
+          <h2>{material ? 'Edycja materiału' : 'Nowy materiał'}</h2>
+          <p className="press-form-hint">Pola z gwiazdką są wymagane. Pliki dodasz po zapisaniu materiału.</p>
+        </div>
         <button type="button" onClick={onClose} title="Zamknij edycję" aria-label="Zamknij edycję">
           <X size={20} />
         </button>
       </div>
-      <Feedback error={error} />
-      <label>
-        Tytuł (wymagane)
-        <input name="title" required maxLength={250} defaultValue={material?.title} />
-      </label>
-      <label>
-        Treść / opis (wymagane)
-        <textarea name="description" rows={8} required maxLength={20000} defaultValue={material?.description} />
-      </label>
-      <div className="press-fields">
+      <section className="press-form-group">
+        <h3><FileText size={18} aria-hidden />Informacje o materiale</h3>
         <label>
-          Format (opcjonalne, domyślnie komunikat)
-          <select name="kind" defaultValue={material?.kind ?? 'release'}>
-            {material?.kind === 'program' && !pressExtendedFeaturesEnabled && (
-              <option value="program" hidden>
-                Materiał prasowy
-              </option>
-            )}
-            {Object.entries(pressKinds)
-              .filter(([key]) => pressExtendedFeaturesEnabled || key !== 'program')
-              .map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-          </select>
-        </label>
-        <EventSelector material={material} />
-        <label>
-          Autor (wymagane)
-          <input name="author" required maxLength={200} defaultValue={material?.author} />
+          <span>Tytuł <em aria-hidden>*</em></span>
+          <input name="title" required maxLength={250} defaultValue={material?.title} />
         </label>
         <label>
-          Podpis przy publikacji (wymagane)
-          <input
-            name="credit"
-            required
-            maxLength={300}
-            placeholder="Np. fot. Jan Kowalski / Fundacja"
-            defaultValue={material?.credit}
-          />
+          <span>Treść / opis <em aria-hidden>*</em></span>
+          <textarea name="description" rows={6} required maxLength={20000} defaultValue={material?.description} />
         </label>
-        <label>
-          E-mail kontaktowy dla mediów (wymagane)
-          <input name="contact_email" type="email" required defaultValue={material?.contact_email} />
-        </label>
-        <label>
-          Dostępny od (opcjonalne, domyślnie teraz)
-          <input name="available_from" type="datetime-local" defaultValue={pressLocalDate(material?.available_from)} />
-        </label>
-        <label>
-          Region (opcjonalne)
-          <input name="region" maxLength={100} defaultValue={material?.region} />
-        </label>
-        <label>
-          Miasto (opcjonalne)
-          <input name="city" maxLength={100} defaultValue={material?.city} />
-        </label>
-        <label>
-          Temat (opcjonalne)
-          <input name="topic" maxLength={100} defaultValue={material?.topic} />
-        </label>
-        <label>
-          Tagi (opcjonalne, oddzielone przecinkami)
-          <input name="tags" defaultValue={material?.tags?.join(', ')} />
-        </label>
-        <label>
-          Osoba kontaktowa (opcjonalne)
-          <input name="contact_name" maxLength={200} defaultValue={material?.contact_name} />
-        </label>
-        <label>
-          Telefon dla mediów (opcjonalne)
-          <input name="contact_phone" type="tel" maxLength={40} defaultValue={material?.contact_phone} />
-        </label>
-      </div>
-      <label>
-        Licencja i warunki wykorzystania (wymagane)
-        <textarea
-          name="license"
-          rows={3}
-          required
-          maxLength={3000}
-          placeholder="Np. Do nieodpłatnej publikacji redakcyjnej w związku z wydarzeniem, z podaniem autora i źródła. Bez wykorzystania reklamowego."
-          defaultValue={material?.license}
-        />
-      </label>
-      <RightsFields rights={material} />
-      {admin && (
         <div className="press-fields">
           <label>
-            Dostęp (opcjonalne, domyślnie partnerzy)
-            <select name="audience" defaultValue={material?.audience ?? 'partners'}>
-              <option value="partners">Partnerzy</option>
-              <option value="selected">Wybrani partnerzy</option>
-              <option value="internal">Wewnętrzny</option>
+            Format
+            <select name="kind" defaultValue={material?.kind ?? 'release'}>
+              {material?.kind === 'program' && !pressExtendedFeaturesEnabled && (
+                <option value="program" hidden>
+                  Materiał prasowy
+                </option>
+              )}
+              {Object.entries(pressKinds)
+                .filter(([key]) => pressExtendedFeaturesEnabled || key !== 'program')
+                .map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
             </select>
           </label>
+          <EventSelector material={material} />
+        </div>
+      </section>
+      <section className="press-form-group">
+        <h3><MapPin size={18} aria-hidden />Miejsce i tematyka</h3>
+        <div className="press-fields">
           <label>
-            ID kont wybranych partnerów (opcjonalne, oddzielone przecinkami)
+            Region
+            <input name="region" maxLength={100} defaultValue={material?.region} />
+          </label>
+          <label>
+            Miasto
+            <input name="city" maxLength={100} defaultValue={material?.city} />
+          </label>
+          <label>
+            Temat
+            <input name="topic" maxLength={100} defaultValue={material?.topic} />
+          </label>
+          <label>
+            Tagi
+            <input name="tags" placeholder="Oddziel tagi przecinkami" defaultValue={material?.tags?.join(', ')} />
+          </label>
+        </div>
+      </section>
+      <section className="press-form-group">
+        <h3><ContactRound size={18} aria-hidden />Kontakt dla redakcji</h3>
+        <div className="press-fields press-inline-fields">
+          <label>
+            <span>E-mail kontaktowy dla mediów <em aria-hidden>*</em></span>
+            <input name="contact_email" type="email" required defaultValue={material?.contact_email} />
+          </label>
+          <label>
+            Osoba kontaktowa
+            <input name="contact_name" maxLength={200} defaultValue={material?.contact_name} />
+          </label>
+          <label>
+            Telefon dla mediów
+            <input name="contact_phone" type="tel" maxLength={40} defaultValue={material?.contact_phone} />
+          </label>
+        </div>
+      </section>
+      <section className="press-form-group">
+        <h3><ScrollText size={18} aria-hidden />Autor i prawa do materiału</h3>
+        <div className="press-fields">
+          <label>
+            <span>Autor <em aria-hidden>*</em></span>
+            <input name="author" required maxLength={200} defaultValue={material?.author} />
+          </label>
+          <label>
+            <span>Podpis przy publikacji <em aria-hidden>*</em></span>
             <input
-              name="selected_partners"
-              inputMode="numeric"
-              pattern="[0-9, ]*"
-              defaultValue={material?.selected_partners?.join(', ')}
+              name="credit"
+              required
+              maxLength={300}
+              placeholder="Np. fot. Jan Kowalski / Fundacja"
+              defaultValue={material?.credit}
             />
           </label>
         </div>
-      )}
-      <div className="press-fields">
         <label>
-          Embargo do (opcjonalne)
-          <input name="embargo_until" type="datetime-local" defaultValue={pressLocalDate(material?.embargo_until)} />
+          <span>Licencja i warunki wykorzystania <em aria-hidden>*</em></span>
+          <textarea
+            name="license"
+            rows={3}
+            required
+            maxLength={3000}
+            placeholder="Np. Do nieodpłatnej publikacji redakcyjnej w związku z wydarzeniem, z podaniem autora i źródła. Bez wykorzystania reklamowego."
+            defaultValue={material?.license}
+          />
         </label>
-        <label>
-          Tryb embarga (opcjonalne, domyślnie blokada)
-          <select name="embargo_mode" defaultValue={material?.embargo_mode ?? 'block'}>
-            <option value="block">Zablokuj pobieranie</option>
-            <option value="notice">Udostępnij z informacją o zakazie publikacji</option>
-          </select>
-        </label>
-      </div>
+        <RightsFields rights={material} />
+      </section>
+      <section className="press-form-group">
+        <h3><CalendarRange size={18} aria-hidden />Dostęp i terminy</h3>
+        {admin && (
+          <div className="press-fields">
+            <label>
+              Dostęp
+              <select name="audience" defaultValue={material?.audience ?? 'partners'}>
+                <option value="partners">Partnerzy</option>
+                <option value="selected">Wybrani partnerzy</option>
+                <option value="internal">Wewnętrzny</option>
+              </select>
+            </label>
+            <label>
+              ID kont wybranych partnerów
+              <input
+                name="selected_partners"
+                placeholder="Oddziel numery przecinkami"
+                inputMode="numeric"
+                pattern="[0-9, ]*"
+                defaultValue={material?.selected_partners?.join(', ')}
+              />
+            </label>
+          </div>
+        )}
+        <div className="press-fields press-inline-fields">
+          <label>
+            Dostępny od
+            <input name="available_from" type="datetime-local" defaultValue={pressLocalDate(material?.available_from)} />
+            <small>Puste pole oznacza dostęp od teraz.</small>
+          </label>
+          <label>
+            Embargo do
+            <input name="embargo_until" type="datetime-local" defaultValue={pressLocalDate(material?.embargo_until)} />
+          </label>
+          <label>
+            Tryb embarga
+            <select name="embargo_mode" defaultValue={material?.embargo_mode ?? 'block'}>
+              <option value="block">Zablokuj pobieranie</option>
+              <option value="notice">Udostępnij z informacją o zakazie publikacji</option>
+            </select>
+          </label>
+        </div>
+        {admin && (
+          <div className="press-editor-priority">
+            <label className="press-checkbox">
+              <input name="urgent" type="checkbox" defaultChecked={material?.urgent} />
+              Pilny materiał
+            </label>
+            <p className="press-form-hint">
+              Redakcje mogą wybrać powiadomienia tylko o pilnych materiałach. Nadal obowiązują terminy i ustawienia odbiorców.
+            </p>
+          </div>
+        )}
+      </section>
       <details className="press-editor-details" open={!!(material?.radio_short || material?.radio_long || material?.guest)}>
-        <summary>Dla radia (opcjonalne)</summary>
+        <summary><Radio size={19} aria-hidden />Dla radia (opcjonalne)<ChevronDown size={18} aria-hidden /></summary>
         <p className="press-muted">
           Aby przygotować pakiet radiowy, zaznacz „Radio” w polu „Dozwolone media” i wpisz co najmniej jeden tekst
           na antenę. Po zapisaniu materiału dodaj nagranie MP3 lub WAV. Możesz dołączyć też zdjęcie.
@@ -386,20 +427,9 @@ export function MaterialEditor({
           <input name="guest" maxLength={200} defaultValue={material?.guest} />
         </label>
       </details>
-      {admin && (
-        <div>
-          <label className="press-checkbox">
-            <input name="urgent" type="checkbox" defaultChecked={material?.urgent} />
-            Pilny materiał
-          </label>
-          <p className="press-muted">
-            Redakcje mogą wybrać powiadomienia tylko o pilnych materiałach. Nadal obowiązują terminy i ustawienia odbiorców.
-          </p>
-        </div>
-      )}
       {pressExtendedFeaturesEnabled && (
         <details className="press-editor-details">
-          <summary>Program / wywiad / transkrypcja (opcjonalne)</summary>
+          <summary>Program / wywiad / transkrypcja (opcjonalne)<ChevronDown size={18} aria-hidden /></summary>
           <label>
             Adres filmu YouTube (opcjonalne)
             <input name="youtube_url" type="url" defaultValue={material?.youtube_url} />
@@ -410,6 +440,7 @@ export function MaterialEditor({
           </label>
         </details>
       )}
+      <Feedback error={error} />
       <button className="press-primary" disabled={busy}>
         <Save size={18} />
         {busy ? 'Zapisywanie…' : 'Zapisz materiał'}

@@ -54,6 +54,7 @@ test('Dziennikarz ustawia alerty, zapisuje prywatną notatkę i zgłasza temat r
   await page.screenshot({ path: test.info().outputPath('preferences.png'), animations: 'disabled' });
   await hub.getByRole('button', { name: 'Biblioteka' }).click();
   await expect(hub.locator('.press-item')).toHaveCount(2);
+  await page.screenshot({ path: test.info().outputPath('library.png'), animations: 'disabled' });
   await hub.getByRole('checkbox', { name: 'Moje zainteresowania' }).check();
   await expect(hub.locator('.press-item')).toHaveCount(1);
   await hub.locator('.press-item').filter({ hasText: item.title }).click();
@@ -71,6 +72,8 @@ test('Dziennikarz ustawia alerty, zapisuje prywatną notatkę i zgłasza temat r
   const staff = await browser.newPage({ storageState: storageStateFor('admin'), baseURL: E2E.baseURL });
   try {
     await staff.goto('/admin/prasa');
+    await expect(staff.locator('.press-inbox')).toBeVisible();
+    await staff.screenshot({ path: test.info().outputPath('dashboard.png'), animations: 'disabled' });
     await staff.getByRole('button', { name: 'Zainteresowanie tematami' }).click();
     const row = staff.locator('.press-review').filter({ hasText: item.title });
     await expect(row).toContainText('Radio Nadzieja');

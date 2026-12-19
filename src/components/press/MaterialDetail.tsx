@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Archive, Bell, Copy, Download, FileAudio, FileText, Radio, Trash2, X } from 'lucide-react';
+import { Archive, Bell, CalendarDays, Copy, Download, FileAudio, FileImage, FileText, FileVideo, Radio, Trash2, X } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import {
   downloadPressFile,
@@ -103,15 +103,17 @@ function AttachmentItem({
   const expired = !admin && !!expiry && new Date(expiry) <= new Date();
   const media = attachment.allowed_media?.length ? attachment.allowed_media : (material.allowed_media ?? []);
   const audioFormat = isMp3(attachment) ? 'MP3' : isAudio(attachment) ? 'WAV' : '';
+  const FileIcon = audioFormat ? FileAudio : /\.(png|jpe?g|webp)$/i.test(attachment.original_name) ? FileImage :
+    /\.mp4$/i.test(attachment.original_name) ? FileVideo : FileText;
   return (
-    <section>
+    <section className="press-file-card">
       <div className="press-file">
-        {audioFormat ? <FileAudio size={20} aria-hidden /> : <FileText size={20} aria-hidden />}
+        <FileIcon size={20} aria-hidden />
         <span>
           {attachment.original_name}
           <small>
             {audioFormat && `${audioFormat} · `}
-            {Math.max(1, Math.round(attachment.size / 1024))} KB
+            {radioSize(attachment.size)}
             {inRadioKit && ' · W pakiecie radiowym'}
             {!inRadioKit && audioFormat && material.radio_kit?.ready && ' · Poza pakietem radiowym'}
             {admin && (attachment.storage_backend === 'cloudinary' ? ' · Cloudinary' : ' · Plik lokalny')}
@@ -323,14 +325,12 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
         <p className="press-muted">{[material.region, material.city, material.topic].filter(Boolean).join(' · ')}</p>
       )}
       {material.event_title && (
-        <p>
-          <strong>{material.event_title}</strong>
-          {material.event_info && (
-            <>
-              <br />
-              {material.event_info}
-            </>
-          )}
+        <p className="press-related-event">
+          <CalendarDays size={18} aria-hidden />
+          <span>
+            <strong>{material.event_title}</strong>
+            {material.event_info && <span>{material.event_info}</span>}
+          </span>
         </p>
       )}
       {(material.guest || material.contact_name || material.contact_phone || material.contact_email) && (
@@ -391,7 +391,8 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
           )}
         </section>
       )}
-      <p className="press-body">{material.description}</p>
+      <p className="press-body press-copy">{material.description}</p>
+      <h3>Warunki i prawa</h3>
       <dl className="press-rights">
         <div>
           <dt>Autor</dt>
@@ -472,16 +473,18 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
       {partner && !mine && !admin && <UsageReport material={material} />}
       {editable && (
         <>
-          <button onClick={edit}>
-            <FileText size={18} />
-            Edytuj materiał
-          </button>
-          {admin && (
-            <button disabled={busy} onClick={() => void removeMaterial()}>
-              <Trash2 size={18} />
-              Usuń materiał
+          <div className="press-actions press-maintain">
+            <button onClick={edit}>
+              <FileText size={18} />
+              Edytuj materiał
             </button>
-          )}
+            {admin && (
+              <button className="press-remove" disabled={busy} onClick={() => void removeMaterial()}>
+                <Trash2 size={18} />
+                Usuń materiał
+              </button>
+            )}
+          </div>
           <AttachmentUpload materialId={material.id} disabled={busy} refresh={refresh} />
         </>
       )}

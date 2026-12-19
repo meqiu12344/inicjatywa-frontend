@@ -3,7 +3,7 @@
 import { FormEvent, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, Copy, KeyRound, RefreshCw, Save, Send, Trash2 } from 'lucide-react';
+import { Archive, Bookmark, Building2, Copy, Download, FileText, KeyRound, Newspaper, Radio, RefreshCw, Save, Send, Trash2, Users } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore } from '@/stores/authStore';
 import { PressAttachment, PressMaterial, PressPage, pressError, pressLocalDate, pressMedia, pressWorkflow } from '@/lib/api/press';
@@ -29,19 +29,19 @@ export function Dashboard({ userId, admin = false }: { userId: number; admin?: b
   if (query.isPending) return <p role="status">Ładowanie pulpitu…</p>;
   if (query.isError) return <QueryFailure error={query.error} retry={() => void query.refetch()} />;
   const data = query.data;
-  const metrics = admin
-    ? [['Pobrane pliki', data.downloads], ['Pobrane pakiety ZIP', data.packages], ['Konta pobierające', data.accounts],
-       ['Redakcje pobierające', data.newsrooms], ['Zgłoszone emisje', data.broadcasts], ['Zgłoszone publikacje', data.publications]]
-    : [['Dostępne materiały', data.materials], ['Moje pobrania', data.downloads], ['Zapisane', data.saved]];
+  const metrics: [string, number, typeof Download][] = admin
+    ? [['Pobrane pliki', data.downloads, Download], ['Pobrane pakiety ZIP', data.packages, Archive], ['Konta pobierające', data.accounts, Users],
+       ['Redakcje pobierające', data.newsrooms, Building2], ['Zgłoszone emisje', data.broadcasts, Radio], ['Zgłoszone publikacje', data.publications, Newspaper]]
+    : [['Dostępne materiały', data.materials, FileText], ['Moje pobrania', data.downloads, Download], ['Zapisane', data.saved, Bookmark]];
   return (
     <section>
       <h2>{admin ? 'Pulpit redakcyjny' : 'Pulpit partnera'}</h2>
-      {firstName && <p className="press-greeting"><strong>Cześć, {firstName}!</strong></p>}
+      {firstName && <p className="press-greeting">Cześć, {firstName}!</p>}
       {admin && (
         <>
-          <dl className="press-rights">
-            <div><dt>Materiały do weryfikacji</dt><dd>{data.pending_materials}</dd></div>
-            <div><dt>Nowe wnioski</dt><dd>{data.pending_access}</dd></div>
+          <dl className="press-inbox">
+            <div data-pending={!!data.pending_materials}><dt>Materiały do weryfikacji</dt><dd>{data.pending_materials}</dd></div>
+            <div data-pending={!!data.pending_access}><dt>Nowe wnioski</dt><dd>{data.pending_access}</dd></div>
             <div><dt>Partnerzy</dt><dd>{data.partners}</dd></div>
             <div><dt>Wszystkie materiały</dt><dd>{data.materials}</dd></div>
             <div><dt>Aktualne zgłoszenia zainteresowania</dt><dd>{data.interested ?? 0}</dd></div>
@@ -51,7 +51,12 @@ export function Dashboard({ userId, admin = false }: { userId: number; admin?: b
         </>
       )}
       <div className="press-metrics">
-        {metrics.map(([label, value]) => <div key={label}><span>{label}</span><strong>{value ?? 0}</strong></div>)}
+        {metrics.map(([label, value, Icon]) => (
+          <div key={label}>
+            <span className="press-stat-icon"><Icon size={20} aria-hidden /></span>
+            <div><span>{label}</span><strong>{value ?? 0}</strong></div>
+          </div>
+        ))}
       </div>
       {admin && (
         <p className="press-muted">

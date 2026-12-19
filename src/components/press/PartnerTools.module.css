@@ -1,24 +1,65 @@
-.preferences h2 {
+:global(.press-hub) .preferences h2 {
   margin: 0;
 }
 
-.preferences fieldset {
-  padding: 16px 22px 22px;
-  border-radius: 12px;
+:global(.press-hub) .preferences fieldset {
+  position: relative;
+  min-inline-size: 0;
+  padding: 70px 24px 24px;
+  border: 1px solid var(--press-border);
+  border-radius: 16px;
   background: white;
+  box-shadow: 0 3px 12px #16386606;
 }
 
-.preferences legend {
+:global(.press-hub) .preferences legend {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  padding: 0;
+  color: var(--press-navy);
   font-size: 16px;
   line-height: 1.5;
   font-weight: 600;
 }
 
+.preferences legend span {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
 .preferences legend svg {
-  display: inline;
-  margin-right: 4px;
+  flex: none;
+  width: 35px;
+  height: 35px;
+  padding: 8px;
+  border-radius: 11px;
+  background: #eaf1ff;
   color: var(--press-accent);
-  vertical-align: text-bottom;
+}
+
+.preferences fieldset:nth-of-type(2) legend svg {
+  background: #e2f6f2;
+  color: #08796d;
+}
+
+.preferences .formats {
+  gap: 8px;
+}
+
+.preferences .formats :global(.press-checkbox) {
+  padding: 8px 12px;
+  font-weight: 500;
+  border: 1px solid var(--press-border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.preferences .formats :global(.press-checkbox):has(input:checked) {
+  background: #eff5ff;
+  color: #214ba7;
+  border-color: #b6cef9;
 }
 
 .settings {
@@ -29,8 +70,15 @@
 
 .preferences .urgent {
   margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--press-border);
+  padding: 12px 14px;
+  background: #f7f9fd;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.preferences .urgent:has(input:checked) {
+  color: #905012;
+  background: #fff6e8;
 }
 
 .preferences :global(.press-checkbox) {
@@ -45,19 +93,22 @@
 }
 
 .preferences .suggestions button {
-  min-height: 34px;
-  padding: 4px 9px;
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: 20px;
+  border-color: #d3e2ff;
+  background: #f3f7ff;
   font-size: 12px;
   color: #174eaa;
   overflow-wrap: anywhere;
 }
 
 .actions {
-  margin: 20px 0;
-  padding: 16px;
-  background: #fff;
+  margin: 22px 0;
+  padding: 18px;
+  background: #f8faff;
   border: 1px solid var(--press-border);
-  border-radius: 10px;
+  border-radius: 14px;
 }
 
 .actions h3 {
@@ -74,6 +125,9 @@
 
 .preferences .settings p.hint {
   margin: 0;
+  padding: 12px 16px;
+  background: #f4f7fc;
+  border-radius: 12px;
   align-self: center;
 }
 
@@ -107,10 +161,17 @@
     gap: 12px;
   }
 
-  .preferences fieldset {
-    padding: 12px 14px 16px;
+  :global(.press-hub) .preferences fieldset {
+    padding: 64px 14px 16px;
   }
 
+  :global(.press-hub) .preferences legend {
+    left: 14px;
+    top: 16px;
+    font-size: 14px;
+  }
+
+  .preferences :global(.press-actions) button,
   .actions button {
     width: 100%;
   }

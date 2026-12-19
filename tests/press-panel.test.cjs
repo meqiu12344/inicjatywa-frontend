@@ -38,6 +38,8 @@ function renderHub({ session, admin = false, flags = {}, query = '' }) {
       Dashboard: label('PULPIT'), IntegrationsPanel: label('API'),
     },
     './press.css': {},
+    './press-forms.css': {},
+    './press-library.css': {},
   });
   return renderToStaticMarkup(React.createElement(PressHub, { admin }));
 }

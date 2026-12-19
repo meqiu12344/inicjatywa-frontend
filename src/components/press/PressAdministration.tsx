@@ -101,10 +101,10 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
     <article className="press-review">
       <div className="press-row">
         <h3>{access.full_name}</h3>
-        <span className="press-tag">{pressStatuses[access.status]}</span>
+        <span className="press-tag" data-status={access.status}>{pressStatuses[access.status]}</span>
       </div>
       <p>
-        {access.newsroom} · {access.email} · ID konta: {access.user_id}
+        <strong>{access.newsroom}</strong> · <a href={`mailto:${access.email}`}>{access.email}</a> · ID konta {access.user_id}
       </p>
       <p className="press-muted">
         Ostatnie logowanie · {access.last_login ? (
@@ -144,7 +144,7 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
           </a>
         )}
       </div>
-      {access.decision_note && <p>Ostatnia decyzja: {access.decision_note}</p>}
+      {access.decision_note && <p><strong>Ostatnia decyzja</strong> · {access.decision_note}</p>}
       {pressExtendedFeaturesEnabled && access.status === 'approved' && (
         <label className="press-checkbox press-technical">
           <input
@@ -250,6 +250,8 @@ export function Administration({ userId }: { userId: number }) {
         {tab === 'materials' && <Library admin userId={userId} />}
         {tab === 'access' && (
           <>
+            <h2>Partnerzy</h2>
+            <p className="press-muted">Sprawdź wnioski redakcji i zarządzaj dostępem do materiałów.</p>
             <Feedback message={message} />
             <label className="press-filter">
               Status
@@ -294,6 +296,8 @@ export function Administration({ userId }: { userId: number }) {
         )}
         {tab === 'downloads' && (
           <>
+            <h2>Historia pobrań</h2>
+            <p className="press-muted">Każdy wiersz odpowiada jednemu plikowi. Rozwiń warunki, aby sprawdzić licencję z dnia pobrania.</p>
             {downloads.isPending && <p role="status">Ładowanie historii…</p>}
             {downloads.isError ? (
               <>

@@ -1,10 +1,13 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { ArrowLeft, ChevronRight, FileText, Plus, Radio, RotateCcw, Search } from 'lucide-react';
+import {
+  Archive, ArrowLeft, AudioLines, ChevronDown, ChevronRight, Clapperboard, FileText, Film,
+  FolderOpen, Image as ImageIcon, Mic2, Paperclip, Plus, Radio, RotateCcw, Search, SearchX, SlidersHorizontal,
+} from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import {
   pressError,
@@ -44,6 +47,47 @@ function attachmentSummary(material: PressMaterial): string {
   return counts.size ? [...counts].map(([type, count]) => `${count} × ${type}`).join(' · ') : 'Bez załączników';
 }
 
+const formatIcons: Record<string, typeof FileText> = {
+  release: FileText, photo: ImageIcon, audio: AudioLines, video: Film,
+  interview: Mic2, program: Radio, package: Archive, broll: Clapperboard,
+};
+
+function MaterialCard({ material, showStatus, selected, open }: {
+  material: PressMaterial; showStatus: boolean; selected: boolean; open: (button: HTMLButtonElement) => void;
+}) {
+  const Icon = formatIcons[material.kind] ?? FileText;
+  return (
+    <button
+      type="button" className={selected ? 'press-item selected' : 'press-item'} data-kind={material.kind}
+      aria-pressed={selected} onClick={event => open(event.currentTarget)}
+    >
+      <span className="press-item-format">
+        <span className="press-format-symbol"><Icon size={19} aria-hidden /></span>
+        {pressKinds[material.kind]}
+        <ChevronRight className="press-item-arrow" size={18} aria-hidden />
+      </span>
+      {(material.urgent || showStatus || material.radio_kit?.ready) && (
+        <span className="press-item-flags">
+          {material.urgent && <span className="press-item-urgent">Pilne</span>}
+          {showStatus && <span data-state={material.workflow}>{pressWorkflow[material.workflow]}</span>}
+          {material.radio_kit?.ready && <span className="press-item-radio"><Radio size={14} aria-hidden />Pakiet radiowy</span>}
+        </span>
+      )}
+      <strong>{material.title}</strong>
+      <span className="press-item-summary">{material.description}</span>
+      <span className="press-item-meta">
+        {material.author} · <time dateTime={material.available_from} title="Dostępny od">
+          {new Date(material.available_from).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' })}
+        </time>
+      </span>
+      <span className="press-item-files">
+        <Paperclip size={15} aria-hidden />
+        {attachmentSummary(material)}
+      </span>
+    </button>
+  );
+}
+
 export function Library({
   admin,
   userId,
@@ -73,6 +117,10 @@ export function Library({
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [interested, setInterested] = useState(false);
   const [radioOnly, setRadioOnly] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersId = useId();
+  const extraFilters = [kind !== initialKind, region, workflow, dateFrom, dateTo].filter(Boolean).length;
+  const filtered = Boolean(search || extraFilters || personalized || urgentOnly || interested || radioOnly);
   const [page, setPage] = useState(1);
   const value = searchParams.get('material');
   const selected = value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
@@ -141,7 +189,7 @@ export function Library({
 
   useLayoutEffect(() => {
     if (editor) {
-      browser.current?.querySelector('.press-form')?.scrollIntoView({ block: 'start' });
+      browser.current?.querySelector('.press-form')?.scrollIntoView({ block: 'start', behavior: 'instant' });
       return;
     }
     if (selected !== null) {
@@ -194,81 +242,103 @@ export function Library({
           onClose={() => setEditor(null)}
         />
       )}
-      <div className="press-filters">
-        <label>
-          <span>
-            <Search size={16} />
-            Szukaj materiałów
-          </span>
-          <input
-            type="search"
-            value={search}
-            onChange={event => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
-          />
-        </label>
-        <label>
-          Format
-          <select
-            value={kind}
-            onChange={event => {
-              setKind(event.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Wszystkie formaty</option>
-            {Object.entries(pressKinds)
-              .filter(([key]) => pressExtendedFeaturesEnabled || key !== 'program')
-              .map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-          </select>
-        </label>
-      </div>
-      <div className="press-filters">
-        <label>
-          Region
-          <select
-            value={region}
-            onChange={event => {
-              setRegion(event.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Wszystkie regiony</option>
-            {region && !materials.data?.regions?.includes(region) && <option value={region}>{region}</option>}
-            {materials.data?.regions?.map(value => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </select>
-        </label>
-        {admin ? (
+      <div className="press-library-controls">
+        <div className="press-library-search">
           <label>
-            Status
-            <select
-              value={workflow}
+            <Search size={19} aria-hidden />
+            <input
+              type="search"
+              aria-label="Szukaj materiałów"
+              placeholder="Szukaj materiałów"
+              value={search}
               onChange={event => {
-                setWorkflow(event.target.value);
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+            />
+          </label>
+          <button type="button" aria-controls={filtersId} aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen(!filtersOpen)}>
+            <SlidersHorizontal size={17} aria-hidden />
+            Filtry{extraFilters > 0 && ` (${extraFilters})`}
+            <ChevronDown size={16} aria-hidden />
+          </button>
+        </div>
+        <div className="press-library-more" hidden={!filtersOpen} id={filtersId}>
+          <label>
+            Format
+            <select
+              value={kind}
+              onChange={event => {
+                setKind(event.target.value);
                 setPage(1);
               }}
             >
-              <option value="">Wszystkie statusy</option>
-              {Object.entries(pressWorkflow).map(([key, value]) => (
-                <option key={key} value={key}>
+              <option value="">Wszystkie formaty</option>
+              {Object.entries(pressKinds)
+                .filter(([key]) => pressExtendedFeaturesEnabled || key !== 'program')
+                .map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            Region
+            <select
+              value={region}
+              onChange={event => {
+                setRegion(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">Wszystkie regiony</option>
+              {region && !materials.data?.regions?.includes(region) && <option value={region}>{region}</option>}
+              {materials.data?.regions?.map(value => (
+                <option key={value} value={value}>
                   {value}
                 </option>
               ))}
             </select>
           </label>
-        ) : (
-          partner && !mine && (
-            <div className="press-checks">
+          {admin && (
+            <label>
+              Status
+              <select
+                value={workflow}
+                onChange={event => {
+                  setWorkflow(event.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">Wszystkie statusy</option>
+                {Object.entries(pressWorkflow).map(([key, value]) => (
+                  <option key={key} value={key}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label>
+            Dostępny od — początek
+            <input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => {
+              setDateFrom(event.target.value);
+              setPage(1);
+            }} />
+          </label>
+          <label>
+            Dostępny od — koniec
+            <input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => {
+              setDateTo(event.target.value);
+              setPage(1);
+            }} />
+          </label>
+        </div>
+        <div className="press-library-quick">
+          {partner && !mine && !admin && (
+            <>
               <label className="press-checkbox">
                 <input type="checkbox" checked={personalized} onChange={event => {
                   setPersonalized(event.target.checked);
@@ -294,80 +364,29 @@ export function Library({
                   Zgłoszone zainteresowanie
                 </label>
               )}
-            </div>
-          )
-        )}
-      </div>
-      <div className="press-date-filters">
-        <label>
-          Dostępny od — początek
-          <input
-            type="date"
-            value={dateFrom}
-            max={dateTo || undefined}
-            onChange={event => {
-              setDateFrom(event.target.value);
-              setPage(1);
-            }}
-          />
-        </label>
-        <label>
-          Dostępny od — koniec
-          <input
-            type="date"
-            value={dateTo}
-            min={dateFrom || undefined}
-            onChange={event => {
-              setDateTo(event.target.value);
-              setPage(1);
-            }}
-          />
-        </label>
-        <label>
-          Sortowanie
-          <select
-            value={ordering}
-            onChange={event => {
-              setOrdering(event.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="-available_from">Najnowsze</option>
-            <option value="available_from">Najstarsze</option>
-            <option value="title">Tytuł A–Z</option>
-            <option value="-title">Tytuł Z–A</option>
-          </select>
-        </label>
+            </>
+          )}
+          {(materials.data?.radio_filter || radioOnly) && (
+            <button
+              type="button"
+              className={radioOnly ? 'press-primary' : undefined}
+              aria-pressed={radioOnly}
+              onClick={() => {
+                setRadioOnly(!radioOnly);
+                setPage(1);
+              }}
+            >
+              <Radio size={17} aria-hidden />
+              Tylko pakiety radiowe
+            </button>
+          )}
+        </div>
       </div>
       <div className="press-row press-results-toolbar">
-        {(materials.data?.radio_filter || radioOnly) && (
-          <button
-            type="button"
-            className={radioOnly ? 'press-primary' : undefined}
-            aria-pressed={radioOnly}
-            onClick={() => {
-              setRadioOnly(!radioOnly);
-              setPage(1);
-            }}
-          >
-            <Radio size={17} aria-hidden />
-            Tylko pakiety radiowe
-          </button>
-        )}
         <span className="press-muted" role="status">
-          {materials.data ? `Wyniki: ${materials.data.count}` : 'Ładowanie wyników...'}
+          {materials.data ? <>Wyniki <strong>{materials.data.count}</strong></> : 'Ładowanie wyników…'}
         </span>
-        {(search ||
-          kind ||
-          region ||
-          workflow ||
-          dateFrom ||
-          dateTo ||
-          personalized ||
-          urgentOnly ||
-          interested ||
-          radioOnly ||
-          ordering !== '-available_from') && (
+        {(filtered || ordering !== '-available_from') && (
           <button
             type="button"
             title="Wyczyść filtry"
@@ -387,9 +406,19 @@ export function Library({
               setPage(1);
             }}
           >
-            <RotateCcw size={18} />
+            <RotateCcw size={15} aria-hidden />
+            <span>Wyczyść filtry</span>
           </button>
         )}
+        <select aria-label="Sortowanie" value={ordering} onChange={event => {
+          setOrdering(event.target.value);
+          setPage(1);
+        }}>
+          <option value="-available_from">Najnowsze</option>
+          <option value="available_from">Najstarsze</option>
+          <option value="title">Tytuł A–Z</option>
+          <option value="-title">Tytuł Z–A</option>
+        </select>
       </div>
       {materials.isPending && selected === null && <p role="status">Ładowanie materiałów…</p>}
       {materials.isError && selected === null ? (
@@ -401,36 +430,26 @@ export function Library({
         <div className="press-library">
           <section aria-label="Lista materiałów">
             {materials.data?.results.map(material => (
-              <button
-                className={`press-item ${selected === material.id ? 'selected' : ''}`}
+              <MaterialCard
                 key={material.id}
-                aria-pressed={selected === material.id}
-                onClick={event => openMaterial(material.id, event.currentTarget)}
-              >
-                <span className="press-tag">
-                  {pressKinds[material.kind]}
-                  {material.radio_kit?.ready && ' · Pakiet radiowy'}
-                  {(admin || mine) && ` · ${pressWorkflow[material.workflow]}`}
-                  {material.urgent && ' · PILNE'}
-                </span>
-                <span className="press-item-heading">
-                  <strong>{material.title}</strong>
-                  <ChevronRight size={18} aria-hidden="true" />
-                </span>
-                <span className="press-item-meta">
-                  {material.author} · Dostępny od{' '}
-                  <time dateTime={material.available_from}>
-                    {new Date(material.available_from).toLocaleDateString('pl-PL')}
-                  </time>
-                </span>
-                <span className="press-item-summary">{material.description}</span>
-                <span className="press-item-files">
-                  <FileText size={15} aria-hidden="true" />
-                  {attachmentSummary(material)}
-                </span>
-              </button>
+                material={material}
+                selected={selected === material.id}
+                showStatus={admin || mine}
+                open={button => openMaterial(material.id, button)}
+              />
             ))}
-            {materials.data?.count === 0 && <p className="press-empty">Brak materiałów spełniających kryteria.</p>}
+            {materials.data?.count === 0 && (
+              <div className="press-no-results">
+                {filtered ? <SearchX size={25} aria-hidden /> : <FolderOpen size={25} aria-hidden />}
+                <h3>{filtered ? 'Brak materiałów spełniających kryteria.' :
+                  saved ? 'Nie masz jeszcze zapisanych materiałów' :
+                    mine ? 'Nie masz jeszcze zgłoszeń' : 'Brak materiałów'}</h3>
+                <p>{filtered ? 'Spróbuj zmienić frazę lub wyczyścić filtry.' :
+                  saved ? 'Otwórz materiał w bibliotece i wybierz „Zapisz materiał”.' :
+                    mine || admin ? 'Kliknij „Nowy materiał”, aby zacząć.' :
+                      'Tutaj pojawią się materiały udostępnione Twojej redakcji.'}</p>
+              </div>
+            )}
             <Pages data={materials.data} page={page} setPage={setPage} />
           </section>
           <div className="press-detail-panel" ref={panel}>
@@ -444,12 +463,6 @@ export function Library({
                 <ArrowLeft size={18} aria-hidden="true" />
                 Wróć do listy
               </button>
-            )}
-            {selected === null && !!materials.data?.count && (
-              <div className="press-detail-empty">
-                <FileText size={32} aria-hidden="true" />
-                <h3>Wybierz materiał</h3>
-              </div>
             )}
             {selected !== null && detail.isPending && <p role="status">Ładowanie materiału…</p>}
             {detail.isError && (

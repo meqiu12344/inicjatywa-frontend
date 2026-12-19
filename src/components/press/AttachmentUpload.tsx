@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
-import { Upload } from 'lucide-react';
+import { Paperclip, Upload } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { pressError } from '@/lib/api/press';
 import { Feedback } from './PressFeedback';
@@ -82,10 +82,11 @@ export function AttachmentUpload({
       }}
     >
       <fieldset className="press-form" disabled={disabled || uploading}>
-        <legend>Dodaj załącznik</legend>
-        <label>
+        <legend><Paperclip size={17} aria-hidden />Dodaj załącznik</legend>
+        <label className="press-file-choice">
           Plik do 25 MB
           <input name="file" type="file" required accept=".pdf,.jpg,.jpeg,.png,.webp,.mp3,.wav,.mp4,.zip,.docx,.txt" />
+          <small>PDF, DOCX, TXT, ZIP, JPG, PNG, WebP, MP3, WAV lub MP4</small>
         </label>
         <label>
           Prawa do pliku
@@ -102,14 +103,16 @@ export function AttachmentUpload({
               Pobieranie zakończy się wraz z wygaśnięciem pierwszej z obu licencji.
             </p>
             <RightsFields />
-            <label>
-              Autor pliku
-              <input name="author" maxLength={200} />
-            </label>
-            <label>
-              Wymagany podpis pliku
-              <input name="credit" maxLength={300} />
-            </label>
+            <div className="press-fields">
+              <label>
+                Autor pliku
+                <input name="author" maxLength={200} />
+              </label>
+              <label>
+                Wymagany podpis pliku
+                <input name="credit" maxLength={300} />
+              </label>
+            </div>
             <label>
               Licencja pliku i warunki wykorzystania
               <textarea name="license" rows={3} maxLength={3000} />

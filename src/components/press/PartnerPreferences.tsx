@@ -98,7 +98,7 @@ function SettingsForm({ initial, userId }: { initial: Preferences; userId: numbe
     <form className={`press-form ${styles.preferences}`} onSubmit={save} onChange={clearFeedback}>
       <h2>Powiadomienia i zainteresowania</h2>
       <fieldset disabled={busy}>
-        <legend><Bell size={17} aria-hidden /> Powiadomienia e-mail</legend>
+        <legend><span><Bell size={18} aria-hidden /> Powiadomienia e-mail</span></legend>
         <div className={styles.settings}>
           <label>
             Częstotliwość
@@ -109,7 +109,7 @@ function SettingsForm({ initial, userId }: { initial: Preferences; userId: numbe
               <option value="weekly">Raz w tygodniu</option>
             </select>
           </label>
-          <p className={styles.hint}>
+          <p className={styles.hint} aria-live="polite">
             {frequency === 'off'
               ? 'Możesz korzystać z filtra „Moje zainteresowania” w bibliotece bez włączania wiadomości e-mail.'
               : frequency === 'immediate'
@@ -119,18 +119,17 @@ function SettingsForm({ initial, userId }: { initial: Preferences; userId: numbe
         </div>
       </fieldset>
       <fieldset disabled={busy}>
-        <legend><SlidersHorizontal size={17} aria-hidden /> Moje zainteresowania</legend>
+        <legend><span><SlidersHorizontal size={18} aria-hidden /> Moje zainteresowania</span></legend>
         <p className={styles.hint}>
           Te ustawienia dotyczą e-maili oraz filtra „Moje zainteresowania” w bibliotece.
-          Wpisz nazwy oddzielone przecinkami lub skorzystaj z podpowiedzi.
-          Zostaw pole puste, jeśli interesują Cię wszystkie opcje.
+          Wpisz nazwy po przecinku lub wybierz podpowiedzi. Puste pole oznacza wszystkie opcje.
         </p>
         <div className={styles.settings}>
           <Suggestions name="regions" label="Regiony" initial={initial.regions} choices={initial.available_regions} onEdit={clearFeedback} />
           <Suggestions name="topics" label="Tematy" initial={initial.topics} choices={initial.available_topics} onEdit={clearFeedback} />
         </div>
         <h3>Formaty materiałów</h3>
-        <div className="press-checks">
+        <div className={`press-checks ${styles.formats}`}>
           {Object.entries(pressKinds).filter(([key]) => pressExtendedFeaturesEnabled || key !== 'program').map(([key, label]) => (
             <label key={key} className="press-checkbox">
               <input type="checkbox" name="formats" value={key} defaultChecked={initial.formats.includes(key)} />

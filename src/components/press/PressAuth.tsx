@@ -46,10 +46,10 @@ function AuthLayout({ children }: { children: ReactNode }) {
         <Image src="/images/inicjatywa-logo-granatowe.svg" alt="Inicjatywa Katolicka" width={120} height={72} priority className="brightness-0 invert" />
         <strong>IK Media Hub</strong>
       </Link>
-      <p className="press-auth-tagline">Materiały dla mediów.<br />W jednym miejscu.</p>
+      <p className="press-auth-tagline">Strefa prasowa<br />Inicjatywy Katolickiej</p>
       <ul className="press-auth-features">
         <li><FileText size={20} aria-hidden="true" />Komunikaty, zdjęcia i nagrania</li>
-        <li><Download size={20} aria-hidden="true" />Pliki z jasnymi warunkami licencji</li>
+        <li><Download size={20} aria-hidden="true" />Pakiety do publikacji i emisji</li>
         <li><ShieldCheck size={20} aria-hidden="true" />Dostęp weryfikowany przez redakcję</li>
       </ul>
     </aside>
@@ -103,7 +103,7 @@ export function PressLogin() {
   if (isLoading || isAuthenticated) return <AuthLayout><p role="status">Ładowanie…</p></AuthLayout>;
   return <AuthLayout>
     <h1>Zaloguj się</h1>
-    <p className="press-auth-lead">Witaj ponownie! Zaloguj się do strefy prasowej.</p>
+    <p className="press-auth-lead">Użyj swojego konta Inicjatywy Katolickiej.</p>
     {searchParams.get('registered') === 'true' && <p className="press-auth-alert success" role="status">Konto utworzone. Kliknij link aktywacyjny wysłany na Twój adres e-mail, a następnie zaloguj się.</p>}
     {error && <p className="press-auth-alert" role="alert">{error}</p>}
     <form className="press-auth-form" onSubmit={submit}>

@@ -20,6 +20,8 @@ test('Redakcja zapisuje tekst radiowy, kontakt i odrębne prawa razem z plikiem'
   await expect(detail).toContainText(item.event_info);
   await detail.getByRole('button', { name: 'Edytuj materiał' }).click();
   const editor = page.locator('form.press-section.press-form');
+  await expect(editor).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('editor.png'), animations: 'disabled' });
   await editor.getByText('Dla radia (opcjonalne)', { exact: true }).click();
   await editor.locator('[name=radio_short]').fill('Krótka zapowiedź na antenę');
   await editor.locator('[name=radio_long]').fill('Zapowiedź rozszerzona');

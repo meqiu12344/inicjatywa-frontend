@@ -5,6 +5,8 @@ import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
   Archive,
+  ArrowRight,
+  AudioLines,
   BarChart3,
   Bell,
   Bookmark,
@@ -13,6 +15,7 @@ import {
   KeyRound,
   LayoutDashboard,
   PieChart,
+  Radio,
   Settings2,
   ShieldCheck,
   Upload,
@@ -28,6 +31,8 @@ import { Dashboard, IntegrationsPanel } from './WorkspacePanels';
 import { PartnerPreferences } from './PartnerPreferences';
 import { PressReports } from './PressReports';
 import './press.css';
+import './press-forms.css';
+import './press-library.css';
 
 type AccessState = { is_staff: boolean; can_submit: boolean; access: PressAccess | null };
 
@@ -139,15 +144,24 @@ export default function PressHub({ admin = false }: { admin?: boolean }) {
     refetchOnMount: 'always',
   });
   const allowed = session.data?.is_staff || session.data?.access?.status === 'approved';
+  const guest = hydrated && (!isAuthenticated || !user);
   return (
-    <div className="press-hub">
+    <div className={guest ? 'press-hub press-guest' : 'press-hub'}>
       <header className="press-header">
-        <div>
-          <span className="press-eyebrow">INICJATYWA KATOLICKA / DLA MEDIÓW</span>
+        <div className="press-heading">
+          <span className="press-eyebrow"><Radio size={17} aria-hidden />{admin ? 'Panel redakcyjny' : 'Strefa prasowa'}</span>
           <h1>IK Media Hub</h1>
-          <p>{admin ? 'Panel redakcyjny' : 'Strefa prasowa'}</p>
+          {guest && <>
+            <p>Komunikaty, zdjęcia i nagrania z wydarzeń katolickich. Wybierz temat i pobierz materiały dla swojej redakcji.</p>
+            <div className="press-actions">
+              <Link className="press-primary" href={`/dla-mediow/logowanie?redirect=${redirect}`}>
+                Zaloguj się <ArrowRight size={17} aria-hidden />
+              </Link>
+              <Link href={`/dla-mediow/rejestracja?redirect=${redirect}`}>Utwórz konto</Link>
+            </div>
+          </>}
         </div>
-        {session.data?.is_staff && (
+        {!guest && session.data?.is_staff && (
           <Link href={admin ? '/dla-mediow' : '/admin/prasa'}>
             {admin ? 'Strefa prasowa' : 'Panel redakcyjny'}
             <ChevronRight size={18} />
@@ -157,16 +171,17 @@ export default function PressHub({ admin = false }: { admin?: boolean }) {
       {!hydrated ? (
         <p role="status">Ładowanie…</p>
       ) : !isAuthenticated || !user ? (
-        <section className="press-section">
+        <section className="press-welcome">
           <h2>Dostęp dla mediów</h2>
-          <div className="press-actions">
-            <Link className="press-primary" href={`/dla-mediow/logowanie?redirect=${redirect}`}>
-              Zaloguj się
-            </Link>
-            <Link href={`/dla-mediow/rejestracja?redirect=${redirect}`}>
-              Utwórz konto
-            </Link>
-          </div>
+          <p>Po zalogowaniu złóż wniosek o dostęp. Gdy redakcja IK go zatwierdzi, skorzystasz z pełnej biblioteki.</p>
+          <ul>
+            <li><span><FileText aria-hidden /></span><div><h3>Materiały prasowe</h3>
+              <p>Znajdź komunikaty i zdjęcia według tematu, regionu lub daty.</p></div></li>
+            <li><span><AudioLines aria-hidden /></span><div><h3>Pakiety radiowe</h3>
+              <p>Odsłuchaj nagrania i pobierz je z tekstem do emisji oraz warunkami wykorzystania.</p></div></li>
+            <li><span><Bell aria-hidden /></span><div><h3>Powiadomienia</h3>
+              <p>Wybierz interesujące Cię tematy i zdecyduj, jak często chcesz dostawać wiadomości.</p></div></li>
+          </ul>
         </section>
       ) : session.isPending ? (
         <p role="status">Sprawdzanie dostępu…</p>
