@@ -159,6 +159,21 @@ test('personal tools and usage reports are absent for staff, own submissions and
   }
 });
 
+test('draft attachment tools close on submission and flag broken recordings by filename', () => {
+  const attachments = [{ ...material.attachments[0], original_name: 'rozmowa.wav', audio_duration_ms: 0 }];
+  const own = workflow => renderDetail({ mine: true, partner: false, material: { ...material, workflow, attachments } });
+  for (const workflow of ['draft', 'rejected']) {
+    const html = own(workflow);
+    for (const label of ['rozmowa.wav', 'Nie można odczytać tego nagrania', 'Wymień plik', 'PODGLAD', 'Pobierz do sprawdzenia']) {
+      assert.ok(html.includes(label), label);
+    }
+  }
+  for (const workflow of ['review', 'approved', 'published', 'archived']) {
+    assert.doesNotMatch(own(workflow), /Wymień plik|PODGLAD|Pobierz do sprawdzenia/);
+  }
+  assert.doesNotMatch(renderDetail(), /Wymień plik|Pobierz do sprawdzenia/);
+});
+
 test('administrator archives published materials before permanent removal', () => {
   const html = renderDetail({ admin: true });
   for (const text of ['Przenieś do archiwum', 'Usuń brief.pdf', 'Edytuj materiał', 'Dodaj plik', 'NOTATKA', 'OBIEG', 'PRAWA-PLIKU']) {
@@ -232,6 +247,10 @@ function renderPartnerPanel(name, data) {
     },
     './PressFeedback': { Feedback: label('') },
     './PartnerTools.module.css': { default: {} },
+    './PressLabels': load('PressLabels.tsx', {
+      '@/lib/api/press': { splitPressValues: text => text.split(',').map(s => s.trim()).filter(Boolean) },
+      './PartnerTools.module.css': { default: {} },
+    }),
   })[name];
   return renderToStaticMarkup(React.createElement(component, { materialId: 3, userId: 7 }));
 }

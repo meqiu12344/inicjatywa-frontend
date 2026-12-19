@@ -17,9 +17,9 @@ type Props = { scope: Scope; userId: number };
 type Filters = { from: string; to: string; event: { id: number; title: string } | null };
 const initialFilters: Filters = { from: '', to: '', event: null };
 const labels = {
-  newsrooms: 'Aktywne redakcje', downloads: 'Pobrania', publications: 'Publikacje', broadcasts: 'Emisje',
+  newsrooms: 'Aktywne redakcje', downloads: 'Próby pobrania', received: 'Potwierdzone odbiory', publications: 'Publikacje', broadcasts: 'Emisje',
   views: 'Otwarcia', previews: 'Podglądy', plays: 'Odtworzenia', interests: 'Zainteresowania',
-  files: 'Pobrane pliki', packages: 'Paczki ZIP', radio_packages: 'W tym radiowe',
+  files: 'Pliki w próbach', packages: 'Paczki ZIP', radio_packages: 'W tym radiowe',
   events: 'Wydarzenia', materials: 'Materiały',
 };
 type Metric = keyof typeof labels;
@@ -170,6 +170,7 @@ function Summary({ data }: { data: Report }) {
     { key: 'broadcasts', Icon: Radio },
   ];
   const details: Metric[] = ['views', 'previews', 'plays', 'interests', 'files', 'packages', 'radio_packages', 'events'];
+  if (totals.received != null) details.unshift('received');
   if (!partner) details.push('materials');
   const empty = !Object.values(totals).some(Boolean);
   return (
@@ -210,7 +211,7 @@ function Summary({ data }: { data: Report }) {
       <div className={styles.caption}>
         <Info size={15} aria-hidden />
         <p className={styles.note}>
-          Liczymy każde pobranie ZIP raz, a jego pliki osobno. Publikacje i emisje zgłaszają partnerzy.
+          Próbę pobrania ZIP liczymy raz, a jego pliki osobno. Publikacje i emisje zgłaszają partnerzy.
         </p>
       </div>
     </section>
@@ -309,6 +310,10 @@ function Results({ data }: { data: Report }) {
   const overview: Metric[] = ['downloads', 'interests', 'publications', 'broadcasts'];
   if (data.scope !== 'partner') overview.splice(1, 0, 'newsrooms');
   const consumption: Metric[] = ['downloads', 'views', 'previews', 'plays'];
+  if (data.totals.received != null) {
+    overview.splice(1, 0, 'received');
+    consumption.splice(1, 0, 'received');
+  }
   return (
     <>
       <Summary data={data} />
@@ -338,7 +343,12 @@ function Results({ data }: { data: Report }) {
       <details className={styles.explanation}>
         <summary>Jak odczytywać wyniki?</summary>
         <p>
-          Paski porównują pobrania z najwyższym wynikiem w tym samym zestawieniu. Wydarzenia i materiały
+          Każdy rozpoczęty transfer to jedna próba, także dla całego ZIP. Odbiór oznacza, że przeglądarka
+          potwierdziła pełny rozmiar danych. Zapisanie pliku na dysku i jego wykorzystanie pozostają odrębnymi czynnościami.
+          Starsze pobrania i transfery przerwane lub bez potwierdzenia pozostają wyłącznie w liczbie prób.
+        </p>
+        <p>
+          Paski porównują próby pobrania z najwyższym wynikiem w tym samym zestawieniu. Wydarzenia i materiały
           liczymy, jeśli odnotowano dla nich aktywność. Pobrania, podglądy, otwarcia, odtworzenia i zgłoszenia
           publikacji lub emisji przypisujemy do wydarzenia z chwili danej czynności. Typ medium pochodzi z bieżącego profilu.
         </p>

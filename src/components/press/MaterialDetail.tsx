@@ -15,7 +15,7 @@ import {
   PressMaterial,
 } from '@/lib/api/press';
 import { radioSeconds } from '@/lib/pressRadio';
-import { AttachmentUpload } from './AttachmentUpload';
+import { AttachmentReplacement, AttachmentUpload } from './AttachmentUpload';
 import MediaPreview from './MediaPreview';
 import { Feedback } from './PressFeedback';
 import { UsageReport } from './UsageReport';
@@ -99,6 +99,9 @@ function AttachmentItem({
   remove,
   refresh,
 }: AttachmentItemProps) {
+  const seconds = attachment.audio_duration_ms ? Math.max(1, Math.round(attachment.audio_duration_ms / 1000)) : 0;
+  const supportsReplacement = attachment.audio_duration_ms !== undefined;
+  const draft = supportsReplacement && mine && !material.published && ['draft', 'rejected'].includes(material.workflow);
   const expiry = effectiveExpiry(attachment, material);
   const expired = !admin && !!expiry && new Date(expiry) <= new Date();
   const media = attachment.allowed_media?.length ? attachment.allowed_media : (material.allowed_media ?? []);
@@ -113,6 +116,7 @@ function AttachmentItem({
           {attachment.original_name}
           <small>
             {audioFormat && `${audioFormat} · `}
+            {seconds > 0 && `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} · `}
             {radioSize(attachment.size)}
             {inRadioKit && ' · W pakiecie radiowym'}
             {!inRadioKit && audioFormat && material.radio_kit?.ready && ' · Poza pakietem radiowym'}
@@ -160,6 +164,18 @@ function AttachmentItem({
           {!(inRadioKit && audioFormat) && <MediaPreview attachment={attachment} blocked={blocked || expired} onPlayback={onPlayback} />}
         </div>
       )}
+      {draft && (
+        <div className="press-actions">
+          <MediaPreview attachment={attachment} blocked={blocked || expired} draft />
+          <button type="button" disabled={busy || blocked || expired} onClick={download}>
+            <Download size={18} aria-hidden />Pobierz do sprawdzenia
+          </button>
+        </div>
+      )}
+      {editable && attachment.audio_duration_ms === 0 && (
+        <p className="press-error">Nie można odczytać tego nagrania. Wymień plik na prawidłowe nagranie MP3 lub WAV PCM.</p>
+      )}
+      {editable && supportsReplacement && <AttachmentReplacement attachment={attachment} materialId={material.id} disabled={busy} refresh={refresh} />}
       {editable && <AttachmentRights attachment={attachment} refresh={refresh} />}
     </section>
   );
@@ -187,6 +203,36 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const files = useRef<HTMLHeadingElement>(null);
+  const transfer = useRef<AbortController | null>(null);
+  const [progress, setProgress] = useState<{ loaded: number; total?: number } | null>(null);
+  useEffect(() => () => transfer.current?.abort(), [material.id]);
+  function download(resource: PressAttachment | 'radio-package' | 'package') {
+    if (transfer.current) return;
+    const controller = new AbortController();
+    transfer.current = controller;
+    setProgress({ loaded: 0 });
+    const report = (loaded: number, total?: number) => setProgress({ loaded, total });
+    void run(async () => {
+      try {
+        if (typeof resource === 'string') {
+          const prefix = resource === 'radio-package' ? 'ik-radio' : 'ik-media';
+          await downloadPressResource(`/press/materials/${material.id}/${resource}/`,
+            `${prefix}-${material.id}.zip`, controller.signal, report);
+        } else if (mine) {
+          await downloadPressResource(`/press/attachments/${resource.id}/draft/?download=1`,
+            resource.original_name, controller.signal, report);
+        } else {
+          await downloadPressFile(resource, controller.signal, report);
+        }
+        if (!controller.signal.aborted) refresh();
+      } catch (failure) {
+        if (!controller.signal.aborted) throw failure;
+      } finally {
+        transfer.current = null;
+        setProgress(null);
+      }
+    });
+  }
   const audio = material.attachments.filter(isAudio);
   const orderedFiles = [...audio, ...material.attachments.filter(file => !isAudio(file))];
   const expiredCount = admin ? 0 : orderedFiles.filter(attachment => {
@@ -252,6 +298,17 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
         </button>
       </div>
       <h2>{material.title}</h2>
+      {progress && (
+        <div className={styles.transfer}>
+          <div role="status">
+            {progress.loaded === 0 ? 'Przygotowywanie pliku…' :
+              `Pobieranie · ${(progress.loaded / 1048576).toLocaleString('pl-PL', { maximumFractionDigits: 1 })} MB` +
+              (progress.total ? ` · ${Math.floor(100 * progress.loaded / progress.total)}%` : '')}
+          </div>
+          <progress aria-label="Postęp pobierania" max={progress.total || 1} value={progress.total ? progress.loaded : undefined} />
+          <button type="button" onClick={() => transfer.current?.abort()}>Anuluj pobieranie</button>
+        </div>
+      )}
       {mine && <WorkflowPanel material={material} userId={userId} admin={admin} refresh={refresh} />}
       {embargo && (
         <p className="press-embargo">
@@ -268,12 +325,7 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
               type="button"
               disabled={busy || allExpired}
               className="press-primary"
-              onClick={() =>
-                void run(async () => {
-                  await downloadPressResource(`/press/materials/${material.id}/radio-package/`, `ik-radio-${material.id}.zip`);
-                  refresh();
-                })
-              }
+              onClick={() => download('radio-package')}
             >
               <Radio size={18} aria-hidden />
               Pobierz pakiet radiowy
@@ -282,12 +334,7 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
           <button
             disabled={busy || blocked || allExpired}
             className={readyKit ? undefined : 'press-primary'}
-            onClick={() =>
-              void run(async () => {
-                await downloadPressResource(`/press/materials/${material.id}/package/`, `ik-media-${material.id}.zip`);
-                refresh();
-              })
-            }
+            onClick={() => download('package')}
           >
             <Archive size={18} aria-hidden />
             Pobierz pakiet ZIP
@@ -461,12 +508,7 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
           blocked={blocked}
           inRadioKit={radioFiles.has(attachment.id)}
           onPlayback={recordPlay}
-          download={() =>
-            void run(async () => {
-              await downloadPressFile(attachment);
-              refresh();
-            })
-          }
+          download={() => download(attachment)}
           remove={() => void removeAttachment(attachment)}
           refresh={refresh}
         />

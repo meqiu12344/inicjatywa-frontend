@@ -1,11 +1,12 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, Save, SlidersHorizontal } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { pressError, pressExtendedFeaturesEnabled, pressKinds, splitPressValues } from '@/lib/api/press';
 import { Feedback } from './PressFeedback';
+import { PressLabels } from './PressLabels';
 import styles from './PartnerTools.module.css';
 
 interface Preferences {
@@ -16,39 +17,17 @@ interface Preferences {
   urgent_only: boolean;
   available_regions?: string[];
   available_topics?: string[];
+  alert_preview?: boolean;
 }
 
-function Suggestions({ name, label, initial, choices = [], onEdit }: {
-  name: 'regions' | 'topics'; label: string; initial: string[]; choices?: string[]; onEdit: () => void;
-}) {
-  const [text, setText] = useState(initial.join(', '));
-  const selected = splitPressValues(text);
-  const matches = choices.filter(value => !value.includes(',') && !selected.includes(value));
-  return (
-    <div>
-      <label>
-        {label}
-        <input
-          name={name}
-          value={text}
-          onChange={event => setText(event.target.value)}
-          placeholder={name === 'regions' ? 'Np. Mazowsze, Małopolska' : 'Np. Muzyka, Kultura'}
-        />
-      </label>
-      {matches.length > 0 && (
-        <div className={styles.suggestions} role="group" aria-label={`Podpowiedzi · ${label}`}>
-          {matches.slice(0, 6).map(value => (
-            <button type="button" key={value} onClick={() => {
-              setText([...selected, value].join(', '));
-              onEdit();
-            }}>
-              + {value}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+type Preview = { count: number; reset: boolean; sample: string[] };
+
+function fields(form: FormData, initial: Preferences) {
+  const regions = [...new Set(splitPressValues(form.get('regions')))];
+  const topics = [...new Set(splitPressValues(form.get('topics')))];
+  const formats = form.getAll('formats').map(String);
+  if (!pressExtendedFeaturesEnabled && initial.formats.includes('program')) formats.push('program');
+  return { regions, topics, formats, urgent_only: form.has('urgent_only'), email_frequency: form.get('email_frequency') };
 }
 
 function SettingsForm({ initial, userId }: { initial: Preferences; userId: number }) {
@@ -58,7 +37,37 @@ function SettingsForm({ initial, userId }: { initial: Preferences; userId: numbe
   const [message, setMessage] = useState('');
   const [frequency, setFrequency] = useState<string>(initial.email_frequency);
 
+  const ref = useRef<HTMLFormElement>(null);
+  const [revision, setRevision] = useState(0);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [previewError, setPreviewError] = useState(false);
+
+  useEffect(() => {
+    if (busy || frequency === 'off' || !initial.alert_preview) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      if (!ref.current) return;
+      try {
+        const { data } = await apiClient.post<Preview>('/press/preferences/preview/',
+          fields(new FormData(ref.current), initial), { signal: controller.signal });
+        if (!controller.signal.aborted) {
+          setPreview(data);
+          setPreviewError(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) setPreviewError(true);
+      }
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [busy, initial, frequency, revision]);
+
   function clearFeedback() {
+    setPreview(null);
+    setPreviewError(false);
+    setRevision(current => current + 1);
     setError('');
     setMessage('');
   }
@@ -67,10 +76,8 @@ function SettingsForm({ initial, userId }: { initial: Preferences; userId: numbe
     event.preventDefault();
     if (busy) return;
     const form = new FormData(event.currentTarget);
-    const regions = [...new Set(splitPressValues(form.get('regions')))];
-    const topics = [...new Set(splitPressValues(form.get('topics')))];
-    const formats = form.getAll('formats').map(String);
-    if (!pressExtendedFeaturesEnabled && initial.formats.includes('program')) formats.push('program');
+    const values = fields(form, initial);
+    const { regions, topics } = values;
     setMessage('');
     if (regions.length > 30 || topics.length > 30 || [...regions, ...topics].some(item => item.length > 100)) {
       setError('Wpisz maksymalnie 30 regionów i 30 tematów. Każda nazwa może mieć do 100 znaków.');
@@ -80,12 +87,12 @@ function SettingsForm({ initial, userId }: { initial: Preferences; userId: numbe
     setBusy(true);
     try {
       const { data } = await apiClient.put<Preferences>('/press/preferences/', {
-        regions, topics, formats,
-        email_frequency: frequency,
-        urgent_only: form.has('urgent_only'),
+        ...values,
+        include_existing: Boolean(preview?.reset && form.has('include_existing')),
       });
       client.setQueryData(['press', userId, 'preferences'], { ...initial, ...data });
       void client.invalidateQueries({ queryKey: ['press', userId, 'materials'] });
+      setPreview(null);
       setMessage('Ustawienia zapisane.');
     } catch (failure) {
       setError(pressError(failure));
@@ -95,7 +102,13 @@ function SettingsForm({ initial, userId }: { initial: Preferences; userId: numbe
   }
 
   return (
-    <form className={`press-form ${styles.preferences}`} onSubmit={save} onChange={clearFeedback}>
+    <form ref={ref} className={`press-form ${styles.preferences}`} onSubmit={save} onChange={event => {
+      if (event.target instanceof HTMLInputElement && event.target.name === 'include_existing') {
+        setMessage('');
+        return;
+      }
+      clearFeedback();
+    }}>
       <h2>Powiadomienia i zainteresowania</h2>
       <fieldset disabled={busy}>
         <legend><span><Bell size={18} aria-hidden /> Powiadomienia e-mail</span></legend>
@@ -125,8 +138,8 @@ function SettingsForm({ initial, userId }: { initial: Preferences; userId: numbe
           Wpisz nazwy po przecinku lub wybierz podpowiedzi. Puste pole oznacza wszystkie opcje.
         </p>
         <div className={styles.settings}>
-          <Suggestions name="regions" label="Regiony" initial={initial.regions} choices={initial.available_regions} onEdit={clearFeedback} />
-          <Suggestions name="topics" label="Tematy" initial={initial.topics} choices={initial.available_topics} onEdit={clearFeedback} />
+          <PressLabels name="regions" label="Regiony" initial={initial.regions.join(', ')} choices={initial.available_regions} onEdit={clearFeedback} />
+          <PressLabels name="topics" label="Tematy" initial={initial.topics.join(', ')} choices={initial.available_topics} onEdit={clearFeedback} />
         </div>
         <h3>Formaty materiałów</h3>
         <div className={`press-checks ${styles.formats}`}>
@@ -141,6 +154,32 @@ function SettingsForm({ initial, userId }: { initial: Preferences; userId: numbe
           <input name="urgent_only" type="checkbox" defaultChecked={initial.urgent_only} />
           Tylko pilne materiały w e-mailach i filtrze „Moje zainteresowania”
         </label>
+        {initial.alert_preview && frequency !== 'off' && (
+          <div className={styles.preview} aria-live="polite">
+            {previewError ? (
+              <p>Nie udało się odświeżyć podglądu. Przy zmianie zainteresowań otrzymasz tylko nowe materiały.</p>
+            ) : !preview ? <p>Sprawdzam pasujące materiały…</p> : (
+              <>
+                <strong>{preview.reset ? 'Dostępne teraz' : 'W kolejce do wysłania'} · {preview.count}</strong>
+                {preview.sample.length > 0 && (
+                  <ul>{preview.sample.map((title, index) => <li key={index}>{title}</li>)}</ul>
+                )}
+                {preview.reset && <p className={styles.hint}>
+                  Domyślnie otrzymasz tylko materiały udostępnione od chwili zapisu, również po zakończeniu blokady.
+                </p>}
+                {preview.reset && preview.count > 0 && (
+                  <label className="press-checkbox">
+                    <input type="checkbox" name="include_existing" />
+                    Uwzględnij także wcześniej dostępne materiały ({preview.count}) w wybranym harmonogramie
+                  </label>
+                )}
+                {preview.count > 0 && <p className={styles.hint}>
+                  Lista pomija materiały już wysłane lub wcześniej pominięte. Pilne mają pierwszeństwo.
+                </p>}
+              </>
+            )}
+          </div>
+        )}
       </fieldset>
       <div className="press-actions">
         <button className="press-primary" type="submit" disabled={busy}><Save size={17} aria-hidden /> Zapisz ustawienia</button>

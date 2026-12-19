@@ -22,6 +22,45 @@ function oneSecondWave() {
   return wave;
 }
 
+test.describe('Załączniki organizatora', () => {
+  test.use({ storageState: storageStateFor('organizer') });
+
+  test('Organizator odsłuchuje i wymienia plik szkicu z zachowaniem praw', async ({ api, seed, page }) => {
+    const { organizer } = seed.users;
+    const item = await api.post('/api/press/materials/', {
+      kind: 'package', title: 'Zapowiedź festiwalu', description: 'Program koncertu', author: 'IK',
+      contact_email: 'redakcja@example.com', license: 'Do emisji', credit: 'Serwis IK',
+    }, organizer);
+    const path = `/api/press/materials/${item.id}/`;
+    const uploaded = await api.request.post(path + 'attachments/', {
+      headers: { Authorization: `Bearer ${await api.token(organizer)}` },
+      multipart: {
+        rights: JSON.stringify({ credit: 'Korespondent radia' }),
+        file: { name: 'robocze.wav', mimeType: 'audio/wav', buffer: oneSecondWave() },
+      },
+    });
+    expect(uploaded.status()).toBe(201);
+    await page.goto(`/dla-mediow?pressTab=mine&material=${item.id}`);
+    const detail = page.locator('.press-detail');
+    const card = detail.locator('.press-file-card');
+    await card.getByRole('button', { name: 'Podgląd' }).click();
+    await expect(card.getByText('Czas nagrania 0:01')).toBeVisible();
+    await card.getByText('Wymień plik', { exact: true }).click();
+    await card.locator('input[type=file]').setInputFiles({
+      name: 'gotowe.wav', mimeType: 'audio/wav', buffer: oneSecondWave(),
+    });
+    page.once('dialog', dialog => dialog.accept());
+    await card.getByRole('button', { name: 'Zastąp plik' }).click();
+    await expect(card).toContainText('gotowe.wav');
+    await expect(card).toContainText('Korespondent radia');
+    await expect(card).not.toContainText('robocze.wav');
+    await detail.getByRole('button', { name: 'Przekaż do weryfikacji' }).click();
+    await expect(detail.getByText('Obieg redakcyjny · Do weryfikacji')).toBeVisible();
+    await expect(card.getByText('Wymień plik')).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Podgląd' })).toHaveCount(0);
+  });
+});
+
 test('Dziennikarz filtruje paczki, odsłuchuje nagranie i pobiera radiowy ZIP na telefonie', async ({ api, seed, page }) => {
   const { admin, user } = seed.users;
   const { access } = await api.post('/api/press/access/', {

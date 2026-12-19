@@ -1,11 +1,58 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
-import { Paperclip, Upload } from 'lucide-react';
+import { ChevronDown, Paperclip, Upload } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
-import { pressError } from '@/lib/api/press';
+import { pressError, PressAttachment } from '@/lib/api/press';
 import { Feedback } from './PressFeedback';
 import { RightsFields } from './WorkspacePanels';
+
+const accept = '.pdf,.jpg,.jpeg,.png,.webp,.mp3,.wav,.mp4,.zip,.docx,.txt';
+
+export function AttachmentReplacement({ attachment, materialId, disabled, refresh }: {
+  attachment: PressAttachment; materialId: number; disabled: boolean; refresh: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function replace(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const file = data.get('file');
+    if (!(file instanceof File) || !file.size || file.size > 25 * 1024 * 1024) {
+      setError('Wybierz niepusty plik o rozmiarze do 25 MB.');
+      return;
+    }
+    if (!window.confirm(`Zastąpić „${attachment.original_name}” plikiem „${file.name}”? Dotychczasowy plik zostanie usunięty.`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiClient.post(`/press/materials/${materialId}/attachments/${attachment.id}/replace/`, data, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      refresh();
+    } catch (failure) {
+      setError(pressError(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details className="press-editor-details">
+      <summary>Wymień plik<ChevronDown size={16} aria-hidden /></summary>
+      <form className="press-form" onSubmit={replace}>
+        <label className="press-file-choice">
+          Nowy plik do 25 MB
+          <input name="file" type="file" required accept={accept} disabled={disabled || busy} onChange={() => setError('')} />
+        </label>
+        <small>Zachowamy prawa poprzedniego pliku i odnotujemy wymianę w historii materiału.</small>
+        <button type="submit" disabled={disabled || busy}>
+          <Upload size={18} aria-hidden />{busy ? 'Wymienianie…' : 'Zastąp plik'}
+        </button>
+        <Feedback error={error} message="" />
+      </form>
+    </details>
+  );
+}
 
 function fileRights(form: FormData) {
   if (form.get('rights_mode') === 'inherit') return {};
@@ -85,7 +132,7 @@ export function AttachmentUpload({
         <legend><Paperclip size={17} aria-hidden />Dodaj załącznik</legend>
         <label className="press-file-choice">
           Plik do 25 MB
-          <input name="file" type="file" required accept=".pdf,.jpg,.jpeg,.png,.webp,.mp3,.wav,.mp4,.zip,.docx,.txt" />
+          <input name="file" type="file" required accept={accept} />
           <small>PDF, DOCX, TXT, ZIP, JPG, PNG, WebP, MP3, WAV lub MP4</small>
         </label>
         <label>

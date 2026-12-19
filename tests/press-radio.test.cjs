@@ -32,7 +32,7 @@ test('radio slots use 150 words per minute and round up to a full second', () =>
   }
 });
 
-function renderEditor(admin, material) {
+function renderEditor(admin, material, options = {}) {
   const { MaterialEditor } = load('components/press/MaterialEditor.tsx', {
     '@tanstack/react-query': { useQuery: () => ({}) },
     '@/stores/authStore': { useAuthStore: () => 1 },
@@ -42,8 +42,12 @@ function renderEditor(admin, material) {
     '@/lib/utils/polish': load('lib/utils/polish.ts'),
     './PressFeedback': { Feedback: () => null },
     './WorkspacePanels': { RightsFields: () => null },
+    './PressLabels': load('components/press/PressLabels.tsx', {
+      '@/lib/api/press': { splitPressValues: text => text.split(',').map(s => s.trim()).filter(Boolean) },
+      './PartnerTools.module.css': { default: {} },
+    }),
   });
-  return renderToStaticMarkup(React.createElement(MaterialEditor, { admin, material }));
+  return renderToStaticMarkup(React.createElement(MaterialEditor, { admin, material, ...options }));
 }
 
 test('saved scripts show distinct estimates, including guidance for a long script', () => {
@@ -61,4 +65,12 @@ test('radio fields stay optional and the organizer sees the order of steps', () 
     assert.match(html, new RegExp(`<textarea [^>]*name="${name}"[^>]*></textarea>`));
     assert.doesNotMatch(html, new RegExp(`<textarea (?=[^>]*name="${name}")[^>]*required`));
   }
+});
+
+test('editor offers scoped comma-separated labels without case duplicates', () => {
+  const html = renderEditor(true, { region: 'Śląsk, Mazowsze', topic: 'muzyka' },
+    { regions: ['Śląsk', 'Małopolska'], topics: ['MUZYKA', 'Kultura'] });
+  assert.match(html, /\+ Małopolska/);
+  assert.match(html, /\+ Kultura/);
+  assert.doesNotMatch(html, /\+ Śląsk|\+ MUZYKA/);
 });

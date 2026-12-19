@@ -35,6 +35,10 @@ function render(component, props, data) {
     '@/lib/pressRadio': radio,
     '@/lib/utils/polish': polish,
     './PressFeedback': feedback,
+    './PressLabels': load('components/press/PressLabels.tsx', {
+      '@/lib/api/press': { splitPressValues: text => text.split(',').map(s => s.trim()).filter(Boolean) },
+      './PartnerTools.module.css': { default: {} },
+    }),
     './WorkspacePanels': { RightsFields: () => null },
   })[component];
   return renderToStaticMarkup(React.createElement(panel, { userId: 7, ...props }));

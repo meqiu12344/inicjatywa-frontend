@@ -17,6 +17,7 @@ import {
   PressPage,
 } from '@/lib/api/press';
 import { Feedback } from './PressFeedback';
+import { PressLabels } from './PressLabels';
 import { RightsFields } from './WorkspacePanels';
 import { RADIO_WORDS_PER_MINUTE, radioReading } from '@/lib/pressRadio';
 import { RESULT_FORMS, pluralPl } from '@/lib/utils/polish';
@@ -217,13 +218,15 @@ function changedFields(original: PressMaterial, current: PressMaterial) {
 }
 
 export function MaterialEditor({
-  material,
+  material, regions, topics,
   admin,
   onDone,
   onClose,
   onReload,
 }: {
   material?: PressMaterial;
+  regions?: string[];
+  topics?: string[];
   admin: boolean;
   onDone: (id: number) => void;
   onClose: () => void;
@@ -317,19 +320,14 @@ export function MaterialEditor({
       </section>
       <section className="press-form-group">
         <h3><MapPin size={18} aria-hidden />Miejsce i tematyka</h3>
+        <p className="press-form-hint">Kilka regionów lub tematów oddziel przecinkami. Wystarczy zgodność z jednym wpisem w każdej wybranej kategorii.</p>
         <div className="press-fields">
-          <label>
-            Region
-            <input name="region" maxLength={100} defaultValue={material?.region} />
-          </label>
+          <PressLabels name="region" label="Region" initial={material?.region} choices={regions} maxLength={100} />
           <label>
             Miasto
             <input name="city" maxLength={100} defaultValue={material?.city} />
           </label>
-          <label>
-            Temat
-            <input name="topic" maxLength={100} defaultValue={material?.topic} />
-          </label>
+          <PressLabels name="topic" label="Temat" initial={material?.topic} choices={topics} maxLength={100} />
           <label>
             Tagi
             <input name="tags" placeholder="Oddziel tagi przecinkami" defaultValue={material?.tags?.join(', ')} />

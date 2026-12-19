@@ -17,7 +17,7 @@ async function checkPublication(page: Page) {
 
 async function checkTotals(page: Page) {
   for (const [metric, count] of Object.entries({
-    views: 1, publications: 1, downloads: 1, files: 2, packages: 1, events: 1, materials: 1,
+    views: 1, publications: 1, downloads: 1, received: 1, files: 2, packages: 1, events: 1, materials: 1,
   })) {
     await expect(page.locator(`[data-metric="${metric}"] > dd`)).toHaveText(String(count));
   }

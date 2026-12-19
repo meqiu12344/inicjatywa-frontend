@@ -17,7 +17,10 @@ export interface PressRights {
   rights_owner: string; author: string; source: string; license: string; credit: string;
   allowed_media: string[]; license_expires_at: string | null;
 }
-export interface PressAttachment extends PressRights { id: number; original_name: string; size: number; storage_backend?: 'local' | 'cloudinary' }
+export interface PressAttachment extends PressRights {
+  id: number; original_name: string; size: number; storage_backend?: 'local' | 'cloudinary';
+  audio_duration_ms?: number | null;
+}
 export interface PressMaterial extends PressRights {
   edit_version?: string;
   requires_archive?: boolean;
@@ -32,11 +35,11 @@ export interface PressMaterial extends PressRights {
 }
 export interface PressDownload {
   id: number; email: string; material: string; filename: string; action: 'download' | 'preview'; created_at: string;
-  was_staff: boolean | null; package_id: string | null; newsroom: string | null; file_format: string | null;
+  received_at?: string | null; was_staff: boolean | null; package_id: string | null; newsroom: string | null; file_format: string | null;
   rights_snapshot: (PressRights & { embargo_mode: string; embargo_until: string | null; package_type?: 'radio' }) | null;
 }
 export interface PressDecision { notification_sent: boolean }
-export interface PressPage<T> { count: number; next: string | null; previous: string | null; results: T[]; regions?: string[]; radio_filter?: boolean }
+export interface PressPage<T> { page?: number; count: number; next: string | null; previous: string | null; results: T[]; regions?: string[]; topics?: string[]; radio_filter?: boolean }
 export const pressKinds: Record<string, string> = { release: 'Komunikat', photo: 'Zdjęcia', audio: 'Audio', video: 'Wideo', package: 'Paczka prasowa', program: 'Materiał prasowy', interview: 'Wywiad', broll: 'B-roll' };
 // Funkcje spoza obecnego zakresu Hubu: Oto Nadchodzi, Media Alert, API i RSS.
 export const pressExtendedFeaturesEnabled = false;
@@ -49,6 +52,7 @@ export const pressLocalDate = (value?: string | null) => value ? new Date(new Da
 export const pressStatuses = { pending: 'Oczekuje na weryfikację', approved: 'Dostęp aktywny', rejected: 'Wniosek odrzucony', suspended: 'Dostęp zawieszony' };
 
 export function pressError(error: unknown): string {
+  if (error instanceof PressTransferError) return error.message;
   if (axios.isAxiosError(error)) {
     const data = error.response?.data;
     if (data && !(data instanceof Blob)) {
@@ -62,13 +66,38 @@ export function pressError(error: unknown): string {
   return 'Nie udało się wykonać operacji. Spróbuj ponownie.';
 }
 
-export async function downloadPressFile(attachment: PressAttachment) {
-  return downloadPressResource(`/press/attachments/${attachment.id}/download/`, attachment.original_name);
+export type PressProgress = (loaded: number, total?: number) => void;
+
+export async function downloadPressFile(attachment: PressAttachment, signal?: AbortSignal, progress?: PressProgress) {
+  return downloadPressResource(`/press/attachments/${attachment.id}/download/`, attachment.original_name, signal, progress);
 }
 
-export async function fetchPressBlob(path: string, signal?: AbortSignal): Promise<Blob> {
-  try { return (await apiClient.get<Blob>(path, { responseType: 'blob', signal, timeout: 90000 })).data; }
-  catch (error) {
+async function pressResponse(path: string, signal?: AbortSignal, progress?: PressProgress) {
+  const request = new AbortController();
+  const cancel = () => request.abort();
+  if (signal?.aborted) cancel();
+  signal?.addEventListener('abort', cancel, { once: true });
+  let timer: ReturnType<typeof setTimeout>;
+  let loaded = 0;
+  let stalled = false;
+  const watch = () => setTimeout(() => {
+    stalled = true;
+    cancel();
+  }, 90000);
+  timer = watch();
+  try {
+    return await apiClient.get<Blob>(path, {
+      responseType: 'blob', signal: request.signal, timeout: 0,
+      onDownloadProgress: event => {
+        if (event.loaded <= loaded || request.signal.aborted) return;
+        loaded = event.loaded;
+        clearTimeout(timer);
+        timer = watch();
+        progress?.(loaded, event.total);
+      },
+    });
+  } catch (error) {
+    if (stalled) throw new PressTransferError('Przez 90 sekund nie otrzymano nowych danych. Spróbuj pobrać plik ponownie.');
     if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
       const text = await error.response.data.text();
       if (text.trim().startsWith('{') || text.trim().startsWith('[')) {
@@ -76,12 +105,26 @@ export async function fetchPressBlob(path: string, signal?: AbortSignal): Promis
       }
     }
     throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
   }
 }
 
-export async function downloadPressResource(path: string, filename: string, signal?: AbortSignal) {
-  const blob = await fetchPressBlob(path, signal);
+class PressTransferError extends Error {}
+
+export async function fetchPressBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  return (await pressResponse(path, signal)).data;
+}
+
+export async function downloadPressResource(path: string, filename: string, signal?: AbortSignal, progress?: PressProgress) {
+  const { data: blob, headers } = await pressResponse(path, signal, progress);
   if (signal?.aborted) return;
+  const transfer = headers['x-press-transfer'];
+  const expected = headers['x-press-bytes'];
+  if (expected !== undefined && Number(expected) !== blob.size) {
+    throw new PressTransferError('Odebrano tylko część pliku. Spróbuj pobrać go ponownie.');
+  }
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -90,4 +133,9 @@ export async function downloadPressResource(path: string, filename: string, sign
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  // A reporting outage must never prompt a second download of an already received file.
+  if (typeof transfer === 'string' && /^[a-f0-9-]{36}$/i.test(transfer)) {
+    await apiClient.post(`/press/transfers/${transfer}/receipt/`, { bytes: blob.size }, { timeout: 6000 })
+      .catch(() => undefined);
+  }
 }

@@ -57,8 +57,8 @@ test('admin report separates ZIP operations, files, saves and self-reported usag
   });
   assert.deepEqual([...options.queryKey], ['press', 31, 'reports', 'admin', '/press/reports/?scope=admin']);
   assert.equal(options.gcTime, 0);
-  assert.match(html, /data-metric="downloads"><dt>Pobrania<\/dt><dd>1</);
-  assert.match(html, /data-metric="files"><dt>Pobrane pliki<\/dt><dd>3</);
+  assert.match(html, /data-metric="downloads"><dt>Próby pobrania<\/dt><dd>1</);
+  assert.match(html, /data-metric="files"><dt>Pliki w próbach<\/dt><dd>3</);
   assert.match(html, /data-metric="saves"><dt>Zapisy<\/dt><dd>2</);
   assert.match(html, /Redakcja z historii/);
   assert.match(html, /Redakcja Anny/);
@@ -102,7 +102,7 @@ test('partner view isolates user activity and does not display previous roles or
 test('empty scope has explicit zeroes without fabricated activity or chart rows', () => {
   const { html } = render('organizer', { totals: empty });
   assert.match(html, /Brak aktywności/);
-  assert.match(html, /data-metric="downloads"><dt>Pobrania<\/dt><dd>0</);
+  assert.match(html, /data-metric="downloads"><dt>Próby pobrania<\/dt><dd>0</);
   assert.doesNotMatch(html, /<table|NaN|Infinity|Nieokreślona redakcja/);
 });
 

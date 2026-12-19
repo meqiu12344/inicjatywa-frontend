@@ -39,7 +39,8 @@ test('Redakcja zapisuje tekst radiowy, kontakt i odrębne prawa razem z plikiem'
 
   const upload = detail.locator('form.press-upload');
   await upload.locator('input[type=file]').setInputFiles({
-    name: 'zapowiedz.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('ID3-test'),
+    name: 'zapowiedz.mp3', mimeType: 'audio/mpeg',
+    buffer: Buffer.concat(Array(10).fill(Buffer.concat([Buffer.from('fffb9000', 'hex'), Buffer.alloc(413)]))),
   });
   await upload.locator('select[name=rights_mode]').selectOption('custom');
   await upload.getByRole('button', { name: 'Dodaj plik' }).click();

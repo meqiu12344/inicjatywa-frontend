@@ -138,3 +138,22 @@
     gap: 6px 12px;
   }
 }
+
+.transfer {
+  position: fixed;
+  inset: auto 16px 24px auto;
+  z-index: 80;
+  width: min(340px, calc(100vw - 32px));
+  display: grid;
+  gap: 10px;
+  padding: 18px;
+  color: #17364b;
+  background: white;
+  border: 1px solid #c9dce6;
+  border-radius: 16px;
+  box-shadow: 0 8px 32px #102f4926;
+  font-size: 0.94rem;
+  font-weight: 600;
+}
+.transfer progress { width: 100%; accent-color: #146657; }
+.transfer button { justify-self: start; }

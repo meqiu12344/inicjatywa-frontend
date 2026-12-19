@@ -23,7 +23,7 @@ test('Dziennikarz ustawia alerty, zapisuje prywatną notatkę i zgłasza temat r
   }, reader);
   await api.post(`/api/press/admin/access/${access.id}/decision/`, { status: 'approved' }, admin);
   const shared = { ...fields, audience: 'selected', selected_partners: [access.user_id],
-    region: 'Małopolska', topic: 'Muzyka', published: true };
+    region: 'Małopolska, Podkarpacie', topic: 'Muzyka, Kultura', published: true };
   await api.post('/api/press/materials/', { ...shared, title: 'Zapowiedź warsztatów' }, admin);
   const item = await api.post('/api/press/materials/', {
     ...shared, title: 'Warsztaty śpiewu w Krakowie', urgent: true,
@@ -45,16 +45,31 @@ test('Dziennikarz ustawia alerty, zapisuje prywatną notatkę i zgłasza temat r
   await hub.locator('[name=formats][value=audio]').check();
   await hub.locator('[name=urgent_only]').check();
   await frequency.selectOption('weekly');
+  const include = hub.getByRole('checkbox', { name: /Uwzględnij także wcześniej dostępne/ });
+  await expect(include).toBeVisible();
+  await expect(include).not.toBeChecked();
+  await expect(hub.getByText('Dostępne teraz · 1')).toBeVisible();
+  await expect(hub.getByText(item.title)).toBeVisible();
+  await include.check();
+  await hub.locator('[name=topics]').fill('Kultura');
+  await expect(include).toBeVisible();
+  await expect(include).not.toBeChecked();
+  await include.check();
   await hub.getByRole('button', { name: 'Zapisz ustawienia' }).click();
   await expect(hub.getByText('Ustawienia zapisane.')).toBeVisible();
   await page.reload();
   await expect(frequency).toHaveValue('weekly');
   await expect(hub.locator('[name=regions]')).toHaveValue('Małopolska');
+  await expect(hub.getByText('W kolejce do wysłania · 1')).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 1180 });
   await page.screenshot({ path: test.info().outputPath('preferences.png'), animations: 'disabled' });
   await hub.getByRole('button', { name: 'Biblioteka' }).click();
   await expect(hub.locator('.press-item')).toHaveCount(2);
   await page.screenshot({ path: test.info().outputPath('library.png'), animations: 'disabled' });
+  await page.goto('/dla-mediow?personalized=1');
+  await expect(hub.getByRole('checkbox', { name: 'Moje zainteresowania' })).toBeChecked();
+  await hub.getByRole('checkbox', { name: 'Moje zainteresowania' }).uncheck();
+  await expect(hub.locator('.press-item')).toHaveCount(2);
   await hub.getByRole('checkbox', { name: 'Moje zainteresowania' }).check();
   await expect(hub.locator('.press-item')).toHaveCount(1);
   await hub.locator('.press-item').filter({ hasText: item.title }).click();

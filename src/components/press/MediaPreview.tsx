@@ -31,8 +31,8 @@ function AudioPlayer({ source, name, onError }: { source: string; name: string; 
   );
 }
 
-function PreviewContent({ attachment, mediaType, onPlayback }: {
-  attachment: PressAttachment; mediaType: string; onPlayback?: (id: number) => void;
+function PreviewContent({ attachment, mediaType, onPlayback, draft }: {
+  attachment: PressAttachment; mediaType: string; onPlayback?: (id: number) => void; draft: boolean;
 }) {
   const started = useRef(false);
   const [source, setSource] = useState('');
@@ -44,7 +44,7 @@ function PreviewContent({ attachment, mediaType, onPlayback }: {
     setSource(''); setError('');
     async function load() {
       try {
-        const blob = await fetchPressBlob(`/press/attachments/${attachment.id}/preview/`, controller.signal);
+        const blob = await fetchPressBlob(`/press/attachments/${attachment.id}/${draft ? 'draft' : 'preview'}/`, controller.signal);
         if (controller.signal.aborted) return;
         if (blob.type.split(';')[0] !== mediaType) {
           setError('Nieprawidłowy format podglądu. Pobierz plik, aby sprawdzić go lokalnie.');
@@ -58,7 +58,7 @@ function PreviewContent({ attachment, mediaType, onPlayback }: {
     }
     void load();
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [attachment.id, attempt, mediaType]);
+  }, [attachment.id, attempt, mediaType, draft]);
 
   return <div className="press-preview-content" onPlayingCapture={() => {
     // Pausing, seeking and resuming the same preview do not count as new starts.
@@ -74,8 +74,8 @@ function PreviewContent({ attachment, mediaType, onPlayback }: {
   </div>;
 }
 
-export default function MediaPreview({ attachment, blocked, radio = false, onPlayback }: {
-  attachment: PressAttachment; blocked: boolean; radio?: boolean; onPlayback?: (id: number) => void;
+export default function MediaPreview({ attachment, blocked, radio = false, onPlayback, draft = false }: {
+  attachment: PressAttachment; blocked: boolean; radio?: boolean; onPlayback?: (id: number) => void; draft?: boolean;
 }) {
   const [opened, setOpened] = useState(false);
   const mediaType = formats[attachment.original_name.split('.').pop()?.toLowerCase() ?? ''];
@@ -89,6 +89,6 @@ export default function MediaPreview({ attachment, blocked, radio = false, onPla
         <span>{expanded ? 'Zamknij odsłuch' : 'Odsłuchaj'} {attachment.original_name}</span>
       ) : expanded ? 'Zamknij podgląd' : 'Podgląd'}
     </button>
-    {expanded && <PreviewContent attachment={attachment} mediaType={mediaType} onPlayback={onPlayback} />}
+    {expanded && <PreviewContent attachment={attachment} mediaType={mediaType} onPlayback={onPlayback} draft={draft} />}
   </div>;
 }

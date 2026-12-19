@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Bell, Check, FileText, LayoutDashboard, PieChart, Users, X } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import {
@@ -20,6 +20,7 @@ import { clearMaterialSelection, Library } from './MaterialLibrary';
 import { Feedback, Pages } from './PressFeedback';
 import { Dashboard, InterestsPanel } from './WorkspacePanels';
 import { PressReports } from './PressReports';
+import { EditorialMail } from './EditorialMail';
 
 function RightsHistory({ entry }: { entry: PressDownload }) {
   const rights = entry.rights_snapshot;
@@ -77,7 +78,7 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
       await onDecision(
         data.notification_sent
           ? 'Decyzja zapisana, e-mail wysłany.'
-          : 'Decyzja zapisana. Nie udało się wysłać e-maila.',
+          : 'Decyzja zapisana. Wiadomość czeka na ponowną wysyłkę.',
       );
     } catch (failure) {
       setError(pressError(failure));
@@ -190,10 +191,12 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
 }
 
 export function Administration({ userId }: { userId: number }) {
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const [selectedTab, setTab] = useState(searchParams.has('material') ? 'materials' : 'dashboard');
   // Follow links from the interests panel even when navigation reuses this instance.
   const tab = searchParams.has('material') ? 'materials' :
+    searchParams.get('pressTab') === 'access' ? 'access' :
     searchParams.get('pressTab') === 'reports' ? 'reports' : selectedTab;
   const [message, setMessage] = useState('');
   const [page, setPage] = useState(1);
@@ -252,6 +255,7 @@ export function Administration({ userId }: { userId: number }) {
           <>
             <h2>Partnerzy</h2>
             <p className="press-muted">Sprawdź wnioski redakcji i zarządzaj dostępem do materiałów.</p>
+            <EditorialMail userId={userId} />
             <Feedback message={message} />
             <label className="press-filter">
               Status
@@ -284,6 +288,7 @@ export function Administration({ userId }: { userId: number }) {
                     access={access}
                     onDecision={async message => {
                       setMessage(message);
+                      void queryClient.invalidateQueries({ queryKey: ['press', userId, 'editorial-mail'] });
                       await requests.refetch();
                     }}
                   />
@@ -332,7 +337,11 @@ export function Administration({ userId }: { userId: number }) {
                           <td>{entry.filename}</td>
                           <td>{entry.action === 'preview' ? 'Podgląd' : entry.package_id
                             ? (entry.rights_snapshot?.package_type === 'radio' ? 'ZIP radiowy · ' : 'ZIP · ') + entry.package_id.slice(0, 8)
-                            : 'Pobranie'}</td>
+                            : 'Pobranie'}
+                            {entry.action === 'download' && (
+                              <small className="press-muted"><br />{entry.received_at ? 'Odbiór potwierdzony' : 'Brak potwierdzenia odbioru'}</small>
+                            )}
+                          </td>
                           <td><RightsHistory entry={entry} /></td>
                         </tr>
                       ))}

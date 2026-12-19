@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { PressPage } from '@/lib/api/press';
 import { RESULT_FORMS, pluralPl } from '@/lib/utils/polish';
@@ -30,6 +31,10 @@ export function Pages({
   page: number;
   setPage: (page: number) => void;
 }) {
+  const current = data?.page ?? page;
+  useEffect(() => {
+    if (current !== page) setPage(current);
+  }, [current, page, setPage]);
   if (!data || (!data.next && !data.previous)) return null;
   return (
     <nav className="press-pagination" aria-label="Strony wyników">
@@ -37,18 +42,18 @@ export function Pages({
         title="Poprzednia strona"
         aria-label="Poprzednia strona"
         disabled={!data.previous}
-        onClick={() => setPage(page - 1)}
+        onClick={() => setPage(current - 1)}
       >
         <ChevronLeft size={18} />
       </button>
       <span>
-        Strona {page} · {data.count} {pluralPl(data.count, RESULT_FORMS)}
+        Strona {current} · {data.count} {pluralPl(data.count, RESULT_FORMS)}
       </span>
       <button
         title="Następna strona"
         aria-label="Następna strona"
         disabled={!data.next}
-        onClick={() => setPage(page + 1)}
+        onClick={() => setPage(current + 1)}
       >
         <ChevronRight size={18} />
       </button>

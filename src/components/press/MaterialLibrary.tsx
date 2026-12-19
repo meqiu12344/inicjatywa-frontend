@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
@@ -29,7 +29,12 @@ export function clearMaterialSelection(keepTab = false) {
   window.history.replaceState(null, '', url);
 }
 
-function attachmentSummary(material: PressMaterial): string {
+type Card = Pick<PressMaterial, 'id' | 'kind' | 'title' | 'workflow' | 'description' | 'urgent' | 'author' | 'available_from'> & {
+  attachments: { original_name: string }[];
+  radio_kit?: { ready: boolean };
+};
+
+function attachmentSummary(material: Card): string {
   const counts = new Map<string, number>();
   for (const attachment of material.attachments) {
     const extension = attachment.original_name.split('.').pop()?.toLowerCase() || '';
@@ -53,7 +58,7 @@ const formatIcons: Record<string, typeof FileText> = {
 };
 
 function MaterialCard({ material, showStatus, selected, open }: {
-  material: PressMaterial; showStatus: boolean; selected: boolean; open: (button: HTMLButtonElement) => void;
+  material: Card; showStatus: boolean; selected: boolean; open: (button: HTMLButtonElement) => void;
 }) {
   const Icon = formatIcons[material.kind] ?? FileText;
   return (
@@ -113,7 +118,14 @@ export function Library({
   const [dateTo, setDateTo] = useState('');
   const [ordering, setOrdering] = useState('-available_from');
   const [workflow, setWorkflow] = useState('');
-  const [personalized, setPersonalized] = useState(false);
+  const [personalized, setPersonalized] = useState(() => partner && !saved && searchParams.get('personalized') === '1');
+  function personalize(enabled: boolean) {
+    setPersonalized(enabled);
+    const url = new URL(window.location.href);
+    if (enabled) url.searchParams.set('personalized', '1');
+    else url.searchParams.delete('personalized');
+    window.history.replaceState(window.history.state, '', url);
+  }
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [interested, setInterested] = useState(false);
   const [radioOnly, setRadioOnly] = useState(false);
@@ -122,6 +134,15 @@ export function Library({
   const extraFilters = [kind !== initialKind, region, workflow, dateFrom, dateTo].filter(Boolean).length;
   const filtered = Boolean(search || extraFilters || personalized || urgentOnly || interested || radioOnly);
   const [page, setPage] = useState(1);
+  const [phrase, setPhrase] = useState('');
+  useEffect(() => {
+    if (search === phrase) return;
+    const timer = window.setTimeout(() => {
+      setPhrase(search);
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search, phrase]);
   const value = searchParams.get('material');
   const selected = value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
   const returnTo = useRef<{ y: number; button?: HTMLButtonElement } | null>(null);
@@ -131,7 +152,8 @@ export function Library({
   const [editor, setEditor] = useState<PressMaterial | 'new' | null>(null);
   const queryClient = useQueryClient();
   const params = {
-    search,
+    search: phrase,
+    view: 'cards',
     kind,
     page,
     region,
@@ -148,7 +170,7 @@ export function Library({
   };
   const materials = useQuery({
     queryKey: ['press', userId, 'materials', params],
-    queryFn: async () => (await apiClient.get<PressPage<PressMaterial>>('/press/materials/', { params })).data,
+    queryFn: async ({ signal }) => (await apiClient.get<PressPage<Card>>('/press/materials/', { params, signal })).data,
     retry: false,
     staleTime: 0,
     gcTime: 0,
@@ -241,6 +263,7 @@ export function Library({
           key={editor === 'new' ? 'new' : `${editor.id}-${editor.edit_version}`}
           admin={admin}
           material={editor === 'new' ? undefined : editor}
+          regions={materials.data?.regions} topics={materials.data?.topics}
           onReload={current => {
             setEditor(current);
             refresh();
@@ -263,7 +286,6 @@ export function Library({
               value={search}
               onChange={event => {
                 setSearch(event.target.value);
-                setPage(1);
               }}
             />
           </label>
@@ -351,7 +373,7 @@ export function Library({
             <>
               <label className="press-checkbox">
                 <input type="checkbox" checked={personalized} onChange={event => {
-                  setPersonalized(event.target.checked);
+                  personalize(event.target.checked);
                   setPage(1);
                 }} />
                 Moje zainteresowania
@@ -403,12 +425,13 @@ export function Library({
             aria-label="Wyczyść filtry"
             onClick={() => {
               setSearch('');
+              setPhrase('');
               setKind(initialKind);
               setRegion('');
               setWorkflow('');
               setDateFrom('');
               setDateTo('');
-              setPersonalized(false);
+              if (personalized) personalize(false);
               setUrgentOnly(false);
               setInterested(false);
               setRadioOnly(false);
