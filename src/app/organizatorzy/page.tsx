@@ -31,7 +31,7 @@ async function getOrganizers(): Promise<OrganizersResponse> {
     const response = await fetch(`${getBackendUrl()}/api/organizers/?page=1&page_size=12&ordering=ranking`, {
       next: { revalidate },
     });
-    return response.ok ? (response.json() as Promise<OrganizersResponse>) : EMPTY_RESPONSE;
+    return response.ok ? (await response.json() as OrganizersResponse) : EMPTY_RESPONSE;
   } catch {
     return EMPTY_RESPONSE;
   }
