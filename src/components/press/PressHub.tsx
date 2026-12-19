@@ -10,6 +10,7 @@ import {
   BarChart3,
   Bell,
   Bookmark,
+  CalendarDays,
   ChevronRight,
   FileText,
   KeyRound,
@@ -30,6 +31,7 @@ import { Feedback } from './PressFeedback';
 import { Dashboard, IntegrationsPanel } from './WorkspacePanels';
 import { PartnerPreferences } from './PartnerPreferences';
 import { PressReports } from './PressReports';
+import { PressCalendar } from './PressCalendar';
 import './press.css';
 import './press-forms.css';
 import './press-library.css';
@@ -55,6 +57,7 @@ function PartnerWorkspace({
   const items = allowed
     ? [
         { key: 'materials', label: 'Biblioteka', icon: FileText },
+        { key: 'calendar', label: 'Kalendarz', icon: CalendarDays },
         ...(partner ? [
           { key: 'saved', label: 'Zapisane', icon: Bookmark },
           { key: 'preferences', label: 'Powiadomienia i zainteresowania', icon: Settings2 },
@@ -75,9 +78,12 @@ function PartnerWorkspace({
     (allowed ? 'materials' : canSubmit ? 'mine' : 'access');
 
   function selectTab(key: string) {
-    if (key === tab) return;
+    if (key === tab && !(tab === 'calendar' && searchParams.has('material'))) return;
     const url = new URL(window.location.href);
     url.searchParams.delete('material');
+    if (tab === 'calendar' && key !== tab) {
+      for (const field of ['month', 'day', 'kind']) url.searchParams.delete(field);
+    }
     if (key === 'materials') url.searchParams.delete('pressTab');
     else url.searchParams.set('pressTab', key);
     // Keep the previous material link intact when moving to preferences or saved items.
@@ -99,6 +105,7 @@ function PartnerWorkspace({
       </nav>
       <div className="press-workspace-content">
         {pressPartnerToolsEnabled && tab === 'dashboard' && allowed && <Dashboard userId={userId} />}
+        {allowed && tab === 'calendar' && <PressCalendar userId={userId} partner={partner} />}
         {partner && tab === 'preferences' && <PartnerPreferences userId={userId} />}
         {partner && tab === 'stats' && <PressReports userId={userId} scope="partner" />}
         {organizer && tab === 'reports' && <PressReports userId={userId} scope="organizer" />}

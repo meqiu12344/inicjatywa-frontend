@@ -143,6 +143,7 @@ export function Library({
     }, 300);
     return () => window.clearTimeout(timer);
   }, [search, phrase]);
+  const fromCalendar = searchParams.get('pressTab') === 'calendar';
   const value = searchParams.get('material');
   const selected = value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
   const returnTo = useRef<{ y: number; id: number; top?: number } | null>(null);
@@ -509,12 +510,12 @@ export function Library({
             {selected !== null && (
               <button
                 type="button"
-                className={detail.isError ? 'press-back' : 'press-back press-mobile-back'}
+                className={detail.isError || fromCalendar ? 'press-back' : 'press-back press-mobile-back'}
                 ref={back}
                 onClick={closeMaterial}
               >
                 <ArrowLeft size={18} aria-hidden="true" />
-                Wróć do listy
+                {fromCalendar ? 'Wróć do kalendarza' : 'Wróć do listy'}
               </button>
             )}
             {selected !== null && detail.isPending && <p role="status">Ładowanie materiału…</p>}

@@ -31,6 +31,7 @@ function renderHub({ session, admin = false, flags = {}, query = '' }) {
     './AccessApplication': { Application: label('WNIOSEK') },
     './MaterialLibrary': { Library: ({ mine, saved, partner }) => mine ? 'WŁASNE' : saved ? 'ZAPISANE' : partner ? 'LISTA PARTNERA' : 'LISTA' },
     './PartnerPreferences': { PartnerPreferences: label('PREFERENCJE') },
+    './PressCalendar': { PressCalendar: label('KALENDARZ IK') },
     './PressReports': { PressReports: ({ scope }) => 'RAPORT-' + scope },
     './PressAdministration': { Administration: label('PANEL-ADMINA') },
     './PressFeedback': { Feedback: label('') },
@@ -51,6 +52,17 @@ test('approved journalist starts in the library with a separate saved list and p
   for (const text of ['Biblioteka', 'LISTA PARTNERA', 'Zapisane', 'Powiadomienia i zainteresowania']) assert.ok(html.includes(text), text);
   for (const text of ['Pulpit', 'PREFERENCJE', 'Moje zgłoszenia', 'API i RSS', 'Media Alert', 'PANEL-ADMINA']) {
     assert.ok(!html.includes(text), text);
+  }
+});
+
+test('calendar is available only to approved press accounts and staff', () => {
+  const query = 'pressTab=calendar';
+  for (const session of [journalist, { ...journalist, is_staff: true }]) {
+    assert.match(renderHub({ session, query }), /KALENDARZ IK/);
+  }
+  for (const status of [null, 'pending', 'needs_info', 'suspended', 'rejected']) {
+    const session = { is_staff: false, can_submit: true, access: status && { status } };
+    assert.doesNotMatch(renderHub({ session, query }), /KALENDARZ IK|Kalendarz/);
   }
 });
 

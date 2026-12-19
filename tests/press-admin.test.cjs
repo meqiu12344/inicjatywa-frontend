@@ -37,7 +37,7 @@ async function reviewApplications(results, query = '') {
     '@/lib/api/client': { apiClient: { get: async (url, { params }) => ({ data: { url, ...params } }) } },
     '@/lib/api/press': press,
     './PressFeedback': feedback,
-    './MaterialLibrary': {}, './WorkspacePanels': {}, './PressReports': {}, './InterestsPanel': {},
+    './MaterialLibrary': {}, './WorkspacePanels': {}, './PressCalendar': {}, './PressReports': {}, './InterestsPanel': {},
     './EditorialMail': { EditorialMail: () => null },
     './AccessCorrections': load('components/press/AccessCorrections.tsx', {
       '@/lib/api/press': press, './AccessCorrections.module.css': { default: {} },
