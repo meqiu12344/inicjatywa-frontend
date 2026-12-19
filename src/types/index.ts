@@ -170,6 +170,7 @@ export interface Event extends RecurrenceInfo, EventClassification {
   available_from?: string;
   available_to?: string;
   ticket_url?: string;
+  affiliate_path?: string | null;
   location_type?: LocationType;
   online_event: boolean;
   online_link?: string;

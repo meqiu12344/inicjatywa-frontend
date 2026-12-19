@@ -45,6 +45,7 @@ import toast from 'react-hot-toast';
 import { OrganizerEventStatus } from '@/components/events/OrganizerEventStatus';
 import { useEventViewTracking } from '@/hooks/useEventViewTracking';
 import { trackEventInteraction } from '@/lib/event-tracking';
+import { affiliateTicketHref } from '@/lib/affiliate';
 import {
   isEventExpired,
   isEventOngoing,
@@ -342,6 +343,8 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
   // Wydarzenie dodane przez redakcję — nie jesteśmy jego organizatorem.
   const isPlatformEvent = Boolean(organizerProfile?.is_platform);
   const organizerSiteHref = event.organizer_website || organizerHref;
+  const affiliateUrl = event.event_type === 'paid' && event.ticket_url
+    ? affiliateTicketHref(event.id, event.affiliate_path) : null;
 
   const priceLabels: Record<EventType, string> = {
     free: 'Bezpłatne',
@@ -359,7 +362,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
       if (!href) return;
       const kind = Object.values(shareLinks).includes(href) ? 'share'
         : /^(mailto:|tel:)/i.test(href) ? 'contact_click'
-          : href === event.ticket_url ? 'cta_click'
+          : href === event.ticket_url || href === affiliateUrl ? 'cta_click'
             : /^https?:/i.test(href) ? 'website_click' : null;
       if (kind) void trackEventInteraction(event, kind);
     }}>
@@ -460,9 +463,9 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                 {/* External tickets */}
                 {event.ticket_url && event.event_type === 'paid' && !isClosed && !(isOngoing && !event.is_permanent) && (
                   <a
-                    href={event.ticket_url}
+                    href={affiliateUrl ?? event.ticket_url}
                     target="_blank"
-                    rel="noopener noreferrer"
+                    rel={affiliateUrl ? 'noopener noreferrer sponsored nofollow' : 'noopener noreferrer'}
                     className="btn btn-primary flex items-center gap-2"
                   >
                     <ExternalLink className="w-5 h-5" />
@@ -488,7 +491,9 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                     <span>
                       {event.event_type === 'platform'
                         ? ticketNotice
-                        : 'Rejestracja odbywa się przez zakup biletu.'}
+                        : affiliateUrl
+                          ? 'Testowy link afiliacyjny. Przycisk otworzy symulację zakupu bez płatności.'
+                          : 'Rejestracja odbywa się przez zakup biletu.'}
                     </span>
                   </div>
                 )}

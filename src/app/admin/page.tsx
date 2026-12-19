@@ -13,12 +13,14 @@ import {
   CheckCircle,
   XCircle,
   BarChart3,
+  Link2,
   Settings,
   Megaphone,
   Bot
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { adminApi } from '@/lib/api/admin';
+import { AFFILIATE_TEST_ENABLED } from '@/lib/affiliate';
 
 export default function AdminDashboard() {
   const router = useRouter();
@@ -120,6 +122,15 @@ export default function AdminDashboard() {
       statsLabel: '',
       color: 'bg-purple-500',
     },
+    ...(AFFILIATE_TEST_ENABLED ? [{
+      title: 'Afiliacja',
+      description: 'Sprawdź kliknięcia, sprzedaż i prowizje testowe według partnerów i wydarzeń',
+      href: '/admin/afiliacja',
+      icon: Link2,
+      stats: null,
+      statsLabel: '',
+      color: 'bg-teal-600',
+    }] : []),
     {
       title: 'Newsletter',
       description: 'Zarządzaj newsletterem i subskrybentami',
