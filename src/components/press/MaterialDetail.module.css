@@ -1,0 +1,56 @@
+.contact {
+  margin-block: 16px;
+  padding-block: 12px;
+  border-block: 1px solid var(--press-border);
+}
+
+.contact p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: baseline;
+  margin: 0;
+}
+
+.contact p + p {
+  margin-top: 6px;
+}
+
+.contact strong {
+  font-weight: 600;
+}
+
+.radio {
+  margin-block: 16px;
+  padding: 18px;
+  border-left: 3px solid var(--press-accent);
+  background: var(--press-soft);
+  border-radius: 0 8px 8px 0;
+}
+
+.radio > h3 {
+  margin-top: 0;
+}
+
+.radio h4 {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.radio p:last-child {
+  margin-bottom: 0;
+}
+
+.radio details {
+  padding-bottom: 0;
+}
+
+.files {
+  scroll-margin-top: 7rem;
+}
+
+@media (max-width: 700px) {
+  .contact strong {
+    width: 100%;
+  }
+}

@@ -329,6 +329,25 @@ export function MaterialEditor({
           </select>
         </label>
       </div>
+      <details className="press-editor-details" open={!!(material?.radio_short || material?.radio_long || material?.guest)}>
+        <summary>Dla radia (opcjonalne)</summary>
+        <p className="press-muted">
+          Wpisz gotowy tekst do odczytania na antenie. Uzupełnij dane kontaktowe powyżej i określ w licencji zasady
+          emisji. Nagranie MP3 możesz dodać po zapisaniu materiału.
+        </p>
+        <label>
+          Krótka informacja (proponowany czas 30–45 sekund)
+          <textarea name="radio_short" rows={4} maxLength={3000} defaultValue={material?.radio_short} />
+        </label>
+        <label>
+          Dłuższa informacja (proponowany czas 60–90 sekund)
+          <textarea name="radio_long" rows={6} maxLength={8000} defaultValue={material?.radio_long} />
+        </label>
+        <label>
+          Gość lub rozmówca
+          <input name="guest" maxLength={200} defaultValue={material?.guest} />
+        </label>
+      </details>
       {pressExtendedFeaturesEnabled && (
         <>
           <label className="press-checkbox">
@@ -336,22 +355,7 @@ export function MaterialEditor({
             Pilny materiał (opcjonalne)
           </label>
           <details className="press-editor-details">
-            <summary>Dla radia (opcjonalne)</summary>
-            <label>
-              Informacja 20–30 sekund (opcjonalne)
-              <textarea name="radio_short" rows={4} maxLength={3000} defaultValue={material?.radio_short} />
-            </label>
-            <label>
-              Informacja 60–90 sekund (opcjonalne)
-              <textarea name="radio_long" rows={6} maxLength={8000} defaultValue={material?.radio_long} />
-            </label>
-          </details>
-          <details className="press-editor-details">
             <summary>Program / wywiad / transkrypcja (opcjonalne)</summary>
-            <label>
-              Gość (opcjonalne)
-              <input name="guest" maxLength={200} defaultValue={material?.guest} />
-            </label>
             <label>
               Adres filmu YouTube (opcjonalne)
               <input name="youtube_url" type="url" defaultValue={material?.youtube_url} />

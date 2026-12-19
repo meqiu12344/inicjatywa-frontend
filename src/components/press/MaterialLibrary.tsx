@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, FileText, Plus, RotateCcw, Search } from 'lucide-react';
+import { isAxiosError } from 'axios';
+import { ArrowLeft, ChevronRight, FileText, Plus, RotateCcw, Search } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import {
   pressError,
@@ -17,6 +18,14 @@ import {
 import { MaterialDetail } from './MaterialDetail';
 import { MaterialEditor } from './MaterialEditor';
 import { Feedback, Pages } from './PressFeedback';
+
+export function clearMaterialSelection() {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('material') && !url.searchParams.has('pressTab')) return;
+  url.searchParams.delete('material');
+  url.searchParams.delete('pressTab');
+  window.history.replaceState(null, '', url);
+}
 
 function attachmentSummary(material: PressMaterial): string {
   const counts = new Map<string, number>();
@@ -61,10 +70,12 @@ export function Library({
   const [workflow, setWorkflow] = useState('');
   const [personalized, setPersonalized] = useState(false);
   const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<number | null>(() => {
-    const value = searchParams.get('material');
-    return value && /^\d+$/.test(value) ? Number(value) : null;
-  });
+  const value = searchParams.get('material');
+  const selected = value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
+  const returnTo = useRef<{ y: number; button?: HTMLButtonElement } | null>(null);
+  const browser = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
   const [editor, setEditor] = useState<PressMaterial | 'new' | null>(null);
   const queryClient = useQueryClient();
   const params = {
@@ -96,11 +107,56 @@ export function Library({
     staleTime: 0,
     gcTime: 0,
   });
+  const status = isAxiosError(detail.error) ? detail.error.response?.status : null;
+  const unavailable = status === 403 || status === 404;
+
+  function openMaterial(id: number, button?: HTMLButtonElement) {
+    if (selected === id) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('material', String(id));
+    if (mine) url.searchParams.set('pressTab', 'mine');
+    // Keep a single list entry behind the detail, even when switching cards on desktop.
+    if (selected === null) {
+      returnTo.current = { y: window.scrollY, button };
+      window.history.pushState({ pressFromList: true }, '', url);
+    } else {
+      window.history.replaceState({ pressFromList: !!window.history.state?.pressFromList }, '', url);
+    }
+  }
+
+  function closeMaterial() {
+    if (window.history.state?.pressFromList) window.history.back();
+    else {
+      clearMaterialSelection();
+      browser.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+    if (unavailable) void materials.refetch();
+  }
+
+  useLayoutEffect(() => {
+    if (editor) {
+      browser.current?.querySelector('.press-form')?.scrollIntoView({ block: 'start' });
+      return;
+    }
+    if (selected !== null) {
+      if (window.matchMedia('(max-width: 700px)').matches) {
+        back.current?.focus({ preventScroll: true });
+        panel.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      } else if (panel.current) {
+        const top = panel.current.getBoundingClientRect().top;
+        if (top < 80 || top > window.innerHeight * 0.6) panel.current.scrollIntoView({ block: 'start' });
+      }
+    } else if (returnTo.current) {
+      returnTo.current.button?.focus({ preventScroll: true });
+      window.scrollTo({ top: returnTo.current.y, behavior: 'instant' });
+    }
+  }, [selected, editor]);
+
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['press', userId] });
   };
   return (
-    <>
+    <div ref={browser} className={selected === null ? 'press-browser' : 'press-browser press-viewing'}>
       <div className="press-row press-toolbar">
         <h2>
           {mine
@@ -126,7 +182,7 @@ export function Library({
           admin={admin}
           material={editor === 'new' ? undefined : editor}
           onDone={id => {
-            setSelected(id);
+            openMaterial(id);
             refresh();
           }}
           onClose={() => setEditor(null)}
@@ -294,8 +350,8 @@ export function Library({
           </button>
         )}
       </div>
-      {materials.isPending && <p role="status">Ładowanie materiałów…</p>}
-      {materials.isError ? (
+      {materials.isPending && selected === null && <p role="status">Ładowanie materiałów…</p>}
+      {materials.isError && selected === null ? (
         <>
           <Feedback error={pressError(materials.error)} />
           <button onClick={() => void materials.refetch()}>Spróbuj ponownie</button>
@@ -308,7 +364,7 @@ export function Library({
                 className={`press-item ${selected === material.id ? 'selected' : ''}`}
                 key={material.id}
                 aria-pressed={selected === material.id}
-                onClick={() => setSelected(material.id)}
+                onClick={event => openMaterial(material.id, event.currentTarget)}
               >
                 <span className="press-tag">
                   {pressKinds[material.kind]}
@@ -335,7 +391,18 @@ export function Library({
             {materials.data?.count === 0 && <p className="press-empty">Brak materiałów spełniających kryteria.</p>}
             <Pages data={materials.data} page={page} setPage={setPage} />
           </section>
-          <div>
+          <div className="press-detail-panel" ref={panel}>
+            {selected !== null && (
+              <button
+                type="button"
+                className={detail.isError ? 'press-back' : 'press-back press-mobile-back'}
+                ref={back}
+                onClick={closeMaterial}
+              >
+                <ArrowLeft size={18} aria-hidden="true" />
+                Wróć do listy
+              </button>
+            )}
             {selected === null && !!materials.data?.count && (
               <div className="press-detail-empty">
                 <FileText size={32} aria-hidden="true" />
@@ -345,8 +412,14 @@ export function Library({
             {selected !== null && detail.isPending && <p role="status">Ładowanie materiału…</p>}
             {detail.isError && (
               <>
-                <Feedback error={pressError(detail.error)} />
-                <button onClick={() => void detail.refetch()}>Spróbuj ponownie</button>
+                <Feedback
+                  error={
+                    unavailable
+                      ? 'Materiał jest niedostępny. Mógł zostać wycofany lub nie masz już do niego dostępu.'
+                      : pressError(detail.error)
+                  }
+                />
+                {!unavailable && <button onClick={() => void detail.refetch()}>Spróbuj ponownie</button>}
               </>
             )}
             {selected !== null && detail.data && !detail.isError && (
@@ -357,13 +430,13 @@ export function Library({
                 mine={mine}
                 userId={userId}
                 refresh={refresh}
-                close={() => setSelected(null)}
+                close={closeMaterial}
                 edit={() => setEditor(detail.data!)}
               />
             )}
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

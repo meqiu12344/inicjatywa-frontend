@@ -13,9 +13,12 @@ export function QueryFailure({ error, retry }: { error: unknown; retry: () => vo
 }
 
 interface DashboardData {
-  materials: number; downloads: number; saved: number; partners?: number; pending_access?: number; pending_materials?: number; interested?: number;
+  materials: number; downloads: number; saved: number; partners?: number; pending_access?: number; pending_materials?: number;
+  packages: number; accounts: number; newsrooms: number; publications: number; broadcasts: number;
+  staff_downloads?: number; legacy_downloads?: number;
   storage?: { upload_backend: 'cloudinary' | 'local'; cloud_files: number; local_files: number; max_file_size: number };
-  formats: { attachment__material__kind: string; count: number }[];
+  file_formats: { file_format: string; count: number }[];
+  recent_usage?: { id: number; material_title: string; newsroom: string; kind: 'broadcast' | 'publication'; created_at: string }[];
   recent_downloads: { id: number; attachment__original_name: string; attachment__material__title: string; created_at: string }[];
 }
 
@@ -25,12 +28,83 @@ export function Dashboard({ userId, admin = false }: { userId: number; admin?: b
   if (query.isPending) return <p role="status">Ładowanie pulpitu…</p>;
   if (query.isError) return <QueryFailure error={query.error} retry={() => void query.refetch()} />;
   const data = query.data;
-  const metrics = admin ? [['Materiały', data.materials], ['Partnerzy', data.partners], ['Do weryfikacji', data.pending_materials], ['Nowe wnioski', data.pending_access], ['Pobrania', data.downloads], ['Zainteresowania', data.interested]] : [['Dostępne materiały', data.materials], ['Moje pobrania', data.downloads], ['Zapisane', data.saved]];
-  return <section><h2>{admin ? 'Pulpit redakcyjny' : 'Pulpit partnera'}</h2>{firstName && <p className="press-greeting"><strong>Cześć, {firstName}!</strong><span>Oto podsumowanie {admin ? 'strefy prasowej' : 'Twojej aktywności'} na dziś.</span></p>}<div className="press-metrics">{metrics.map(([label, value]) => <div key={label}><span>{label}</span><strong>{value ?? 0}</strong></div>)}</div>
-    {admin && data.storage && <section className="press-section"><h3>Magazyn plików</h3><dl className="press-rights"><div><dt>Nowe załączniki</dt><dd>{data.storage.upload_backend === 'cloudinary' ? 'Cloudinary · dostęp chroniony' : 'Prywatny katalog lokalny'}</dd></div><div><dt>Cloudinary / lokalne</dt><dd>{data.storage.cloud_files} / {data.storage.local_files}</dd></div><div><dt>Limit pojedynczego pliku</dt><dd>{Math.round(data.storage.max_file_size / 1024 / 1024)} MiB</dd></div></dl></section>}
-    <div className="press-dashboard-grid"><section><h3>Pobrania według formatu</h3>{data.formats.length === 0 && <p className="press-muted">Brak pobrań.</p>}{data.formats.map(row => <div className="press-bar" key={row.attachment__material__kind}><span>{pressKinds[row.attachment__material__kind]}<b>{row.count}</b></span><meter min={0} max={Math.max(data.downloads, 1)} value={row.count} /></div>)}</section>
-      <section><h3>{admin ? 'Ostatnie pobrania' : 'Moja ostatnia aktywność'}</h3>{data.recent_downloads.length === 0 && <p className="press-muted">Brak aktywności.</p>}{data.recent_downloads.map(item => <div className="press-activity" key={item.id}><strong>{item.attachment__material__title}</strong><span>{item.attachment__original_name}</span><time>{new Date(item.created_at).toLocaleString('pl-PL')}</time></div>)}</section></div>
-  </section>;
+  const metrics = admin
+    ? [['Pobrane pliki', data.downloads], ['Pobrane pakiety ZIP', data.packages], ['Konta pobierające', data.accounts],
+       ['Redakcje pobierające', data.newsrooms], ['Zgłoszone emisje', data.broadcasts], ['Zgłoszone publikacje', data.publications]]
+    : [['Dostępne materiały', data.materials], ['Moje pobrania', data.downloads], ['Zapisane', data.saved]];
+  return (
+    <section>
+      <h2>{admin ? 'Pulpit redakcyjny' : 'Pulpit partnera'}</h2>
+      {firstName && <p className="press-greeting"><strong>Cześć, {firstName}!</strong></p>}
+      {admin && (
+        <>
+          <dl className="press-rights">
+            <div><dt>Materiały do weryfikacji</dt><dd>{data.pending_materials}</dd></div>
+            <div><dt>Nowe wnioski</dt><dd>{data.pending_access}</dd></div>
+            <div><dt>Partnerzy</dt><dd>{data.partners}</dd></div>
+            <div><dt>Wszystkie materiały</dt><dd>{data.materials}</dd></div>
+          </dl>
+          <h3>Aktywność partnerów</h3>
+          <p className="press-muted">Każdy ZIP liczymy raz. Jego zawartość wliczamy do liczby pobranych plików. Emisje i publikacje zgłaszają sami partnerzy.</p>
+        </>
+      )}
+      <div className="press-metrics">
+        {metrics.map(([label, value]) => <div key={label}><span>{label}</span><strong>{value ?? 0}</strong></div>)}
+      </div>
+      {admin && (
+        <p className="press-muted">
+          Poza statystykami partnerów pozostaje {data.staff_downloads ?? 0} pobrań plików przez personel
+          oraz {data.legacy_downloads ?? 0} starszych pobrań bez zapisanej roli. Podglądy są w historii.
+        </p>
+      )}
+      <div className="press-dashboard-grid">
+        <section>
+          <h3>Pobrania według typu pliku</h3>
+          {data.file_formats.length === 0 && <p className="press-muted">Brak pobrań.</p>}
+          {data.file_formats.map(row => (
+            <div className="press-bar" key={row.file_format}>
+              <span>{row.file_format === 'other' ? 'Inny' : row.file_format.toUpperCase()}<b>{row.count}</b></span>
+              <meter min={0} max={Math.max(data.downloads, 1)} value={row.count} />
+            </div>
+          ))}
+        </section>
+        {admin && (
+          <section>
+            <h3>Ostatnie zgłoszenia redakcji</h3>
+            {!data.recent_usage?.length && <p className="press-muted">Brak zgłoszonych emisji i publikacji.</p>}
+            {data.recent_usage?.map(item => (
+              <div className="press-activity" key={item.id}>
+                <strong>{item.material_title}</strong>
+                <span>{item.kind === 'broadcast' ? 'Emisja' : 'Publikacja'} · {item.newsroom}</span>
+                <time>{new Date(item.created_at).toLocaleString('pl-PL')}</time>
+              </div>
+            ))}
+          </section>
+        )}
+        <section>
+          <h3>{admin ? 'Ostatnie pobrania partnerów' : 'Moja ostatnia aktywność'}</h3>
+          {data.recent_downloads.length === 0 && <p className="press-muted">Brak aktywności.</p>}
+          {data.recent_downloads.map(item => (
+            <div className="press-activity" key={item.id}>
+              <strong>{item.attachment__material__title}</strong>
+              <span>{item.attachment__original_name}</span>
+              <time>{new Date(item.created_at).toLocaleString('pl-PL')}</time>
+            </div>
+          ))}
+        </section>
+        {admin && data.storage && (
+          <section>
+            <h3>Magazyn plików</h3>
+            <dl className="press-rights">
+              <div><dt>Nowe załączniki</dt><dd>{data.storage.upload_backend === 'cloudinary' ? 'Cloudinary · dostęp chroniony' : 'Prywatny katalog lokalny'}</dd></div>
+              <div><dt>Cloudinary / lokalne</dt><dd>{data.storage.cloud_files} / {data.storage.local_files}</dd></div>
+              <div><dt>Limit pojedynczego pliku</dt><dd>{Math.round(data.storage.max_file_size / 1024 / 1024)} MiB</dd></div>
+            </dl>
+          </section>
+        )}
+      </div>
+    </section>
+  );
 }
 
 type Preferences = { regions: string[]; topics: string[]; formats: string[]; email_frequency: string; urgent_only: boolean };

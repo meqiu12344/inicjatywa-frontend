@@ -20,7 +20,7 @@ import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
 import { pressError, pressExtendedFeaturesEnabled, pressPartnerToolsEnabled, PressAccess } from '@/lib/api/press';
 import { Application } from './AccessApplication';
-import { Library } from './MaterialLibrary';
+import { clearMaterialSelection, Library } from './MaterialLibrary';
 import { Administration } from './PressAdministration';
 import { Feedback } from './PressFeedback';
 import { Dashboard, EmailAlertsToggle, IntegrationsPanel, PreferencesPanel } from './WorkspacePanels';
@@ -43,15 +43,11 @@ function PartnerWorkspace({
   application: React.ReactNode;
 }) {
   const searchParams = useSearchParams();
-  const [tab, setTab] = useState(
-    allowed
-      ? pressPartnerToolsEnabled && !searchParams.has('material')
-        ? 'dashboard'
-        : 'materials'
-      : canSubmit
-        ? 'mine'
-        : 'access',
-  );
+  const [tab, setTab] = useState(() => {
+    if (canSubmit && (!allowed || searchParams.get('pressTab') === 'mine')) return 'mine';
+    if (!allowed) return 'access';
+    return pressPartnerToolsEnabled && !searchParams.has('material') ? 'dashboard' : 'materials';
+  });
   const items = allowed
     ? [
         { key: 'dashboard', label: 'Pulpit', icon: LayoutDashboard },
@@ -76,7 +72,14 @@ function PartnerWorkspace({
     <div className="press-workspace">
       <nav className="press-sidebar" aria-label="Panel partnera">
         {items.map(({ key, label, icon: Icon }) => (
-          <button key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => setTab(key)}>
+          <button
+            key={key}
+            aria-current={tab === key ? 'page' : undefined}
+            onClick={() => {
+              if (tab !== key) clearMaterialSelection();
+              setTab(key);
+            }}
+          >
             <Icon size={18} />
             {label}
           </button>
@@ -103,6 +106,9 @@ function PartnerWorkspace({
             />
           )}
         {tab === 'mine' && canSubmit && <Library admin={false} userId={userId} mine />}
+        {tab === 'access' && searchParams.has('material') && (
+          <Feedback error="Do otwarcia materiału potrzebny jest aktywny dostęp dla mediów." />
+        )}
         {tab === 'access' && application}
       </div>
     </div>
@@ -110,6 +116,8 @@ function PartnerWorkspace({
 }
 
 export default function PressHub({ admin = false }: { admin?: boolean }) {
+  const query = useSearchParams().toString();
+  const redirect = encodeURIComponent((admin ? '/admin/prasa' : '/dla-mediow') + (query ? `?${query}` : ''));
   const hydrated = useHydration();
   const { user, isAuthenticated } = useAuthStore();
   const session = useQuery({
@@ -143,13 +151,10 @@ export default function PressHub({ admin = false }: { admin?: boolean }) {
         <section className="press-section">
           <h2>Dostęp dla mediów</h2>
           <div className="press-actions">
-            <Link
-              className="press-primary"
-              href={`/dla-mediow/logowanie?redirect=${admin ? '/admin/prasa' : '/dla-mediow'}`}
-            >
+            <Link className="press-primary" href={`/dla-mediow/logowanie?redirect=${redirect}`}>
               Zaloguj się
             </Link>
-            <Link href={`/dla-mediow/rejestracja?redirect=${admin ? '/admin/prasa' : '/dla-mediow'}`}>
+            <Link href={`/dla-mediow/rejestracja?redirect=${redirect}`}>
               Utwórz konto
             </Link>
           </div>

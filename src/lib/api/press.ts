@@ -14,18 +14,22 @@ export interface PressRights {
 export interface PressAttachment extends PressRights { id: number; original_name: string; size: number; storage_backend?: 'local' | 'cloudinary' }
 export interface PressMaterial extends PressRights {
   id: number; title: string; description: string; kind: string; event: number | null;
-  event_title: string | null; author: string; license: string; credit: string;
+  event_title: string | null; event_info?: string; author: string; license: string; credit: string;
   contact_email: string; published: boolean; available_from: string; attachments: PressAttachment[];
   workflow: string; audience: string; selected_partners?: number[]; embargo_until: string | null; embargo_mode: string;
   region: string; city: string; topic: string; tags: string[]; urgent: boolean;
   radio_short: string; radio_long: string; guest: string; youtube_url: string; transcript: string;
   contact_name: string; contact_phone: string;
 }
-export interface PressDownload { id: number; email: string; material: string; filename: string; action: 'download' | 'preview'; created_at: string }
+export interface PressDownload {
+  id: number; email: string; material: string; filename: string; action: 'download' | 'preview'; created_at: string;
+  was_staff: boolean | null; package_id: string | null; newsroom: string | null; file_format: string | null;
+  rights_snapshot: (PressRights & { embargo_mode: string; embargo_until: string | null }) | null;
+}
 export interface PressDecision { notification_sent: boolean }
 export interface PressPage<T> { count: number; next: string | null; previous: string | null; results: T[]; regions?: string[] }
 export const pressKinds: Record<string, string> = { release: 'Komunikat', photo: 'Zdjęcia', audio: 'Audio', video: 'Wideo', package: 'Paczka prasowa', program: 'Materiał prasowy', interview: 'Wywiad', broll: 'B-roll' };
-// Funkcje spoza obecnego zakresu Hubu: radio, Oto Nadchodzi, Media Alert, API i RSS.
+// Funkcje spoza obecnego zakresu Hubu: Oto Nadchodzi, Media Alert, API i RSS.
 export const pressExtendedFeaturesEnabled = false;
 // Pulpit, Zapisane z notatkami i Zainteresowania. Specyfikacja panelu dziennikarza ich nie obejmuje.
 export const pressPartnerToolsEnabled = false;

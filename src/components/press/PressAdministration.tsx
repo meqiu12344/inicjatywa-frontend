@@ -1,11 +1,13 @@
 'use client';
 
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { BarChart3, Bell, Check, FileText, LayoutDashboard, Users, X } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import {
   pressError,
+  pressMedia,
   pressExtendedFeaturesEnabled,
   pressStatuses,
   PressAccess,
@@ -13,9 +15,34 @@ import {
   PressDownload,
   PressPage,
 } from '@/lib/api/press';
-import { Library } from './MaterialLibrary';
+import { clearMaterialSelection, Library } from './MaterialLibrary';
 import { Feedback, Pages } from './PressFeedback';
 import { Dashboard, InterestsPanel } from './WorkspacePanels';
+
+function RightsHistory({ entry }: { entry: PressDownload }) {
+  const rights = entry.rights_snapshot;
+  if (!rights) return <span className="press-muted">Brak zapisu historycznego</span>;
+  return (
+    <details>
+      <summary>Warunki z dnia {entry.action === 'preview' ? 'podglądu' : 'pobrania'}</summary>
+      <dl>
+        <dt>Autor</dt><dd>{rights.author}</dd>
+        <dt>Podpis</dt><dd>{rights.credit}</dd>
+        <dt>Licencja</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{rights.license}</dd>
+        {rights.rights_owner && <><dt>Właściciel praw</dt><dd>{rights.rights_owner}</dd></>}
+        {rights.source && <><dt>Źródło</dt><dd>{rights.source}</dd></>}
+        {rights.allowed_media.length > 0 && (
+          <><dt>Dozwolone media</dt><dd>{rights.allowed_media.map(medium => pressMedia[medium] || medium).join(', ')}</dd></>
+        )}
+        {rights.license_expires_at && <><dt>Ważność licencji</dt><dd>{new Date(rights.license_expires_at).toLocaleString('pl-PL')}</dd></>}
+        {rights.embargo_until && (
+          <><dt>Embargo ({rights.embargo_mode === 'block' ? 'blokada' : 'informacja'})</dt>
+            <dd>{new Date(rights.embargo_until).toLocaleString('pl-PL')}</dd></>
+        )}
+      </dl>
+    </details>
+  );
+}
 
 function Review({ access, onDecision }: { access: PressAccess; onDecision: (message: string) => void }) {
   const [note, setNote] = useState('');
@@ -118,7 +145,8 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
 }
 
 export function Administration({ userId }: { userId: number }) {
-  const [tab, setTab] = useState('dashboard');
+  const searchParams = useSearchParams();
+  const [tab, setTab] = useState(searchParams.has('material') ? 'materials' : 'dashboard');
   const [message, setMessage] = useState('');
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState('pending');
@@ -152,6 +180,7 @@ export function Administration({ userId }: { userId: number }) {
             aria-current={tab === key ? 'page' : undefined}
             key={key}
             onClick={() => {
+              if (tab !== key) clearMaterialSelection();
               setTab(key);
               setPage(1);
             }}
@@ -228,16 +257,23 @@ export function Administration({ userId }: { userId: number }) {
                         <th>Materiał</th>
                         <th>Plik</th>
                         <th>Rodzaj</th>
+                        <th>Prawa</th>
                       </tr>
                     </thead>
                     <tbody>
                       {downloads.data?.results.map(entry => (
                         <tr key={entry.id}>
                           <td>{new Date(entry.created_at).toLocaleString('pl-PL')}</td>
-                          <td>{entry.email || 'Usunięte konto'}</td>
+                          <td>
+                            {entry.email || 'Usunięte konto'}
+                            <div className="press-muted">
+                              {entry.was_staff == null ? 'Starszy wpis' : entry.was_staff ? 'Personel' : entry.newsroom || 'Partner'}
+                            </div>
+                          </td>
                           <td>{entry.material}</td>
                           <td>{entry.filename}</td>
-                          <td>{entry.action === 'preview' ? 'Podgląd' : 'Pobranie'}</td>
+                          <td>{entry.action === 'preview' ? 'Podgląd' : entry.package_id ? 'ZIP · ' + entry.package_id.slice(0, 8) : 'Pobranie'}</td>
+                          <td><RightsHistory entry={entry} /></td>
                         </tr>
                       ))}
                     </tbody>

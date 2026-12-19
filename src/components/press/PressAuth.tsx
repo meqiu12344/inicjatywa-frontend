@@ -15,7 +15,7 @@ type FieldErrors = Record<string, string>;
 const recaptchaSiteKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY;
 
 function pressRedirect(value: string | null) {
-  return value && /^\/(dla-mediow|admin\/prasa)(\/|\?|$)/.test(value) ? value : '/dla-mediow';
+  return value && /^\/(?:dla-mediow|admin\/prasa)\/?(?:\?.*)?$/.test(value) ? value : '/dla-mediow';
 }
 
 function errorText(value: unknown): string {
@@ -92,7 +92,6 @@ export function PressLogin() {
     if (recaptchaSiteKey && !token) { setError('Potwierdź, że nie jesteś robotem.'); return; }
     setError('');
     login({ email: String(form.get('email')), password: String(form.get('password')) }, {
-      onSuccess: () => router.push(redirect),
       onError: (failure: unknown) => {
         captcha.current?.reset(); setToken(null);
         const status = (failure as { response?: { status?: number } })?.response?.status;

@@ -136,6 +136,18 @@
 .press-attachment-license p { margin: 6px 0; }
 .press-workspace .press-library { grid-template-columns: minmax(240px, 2fr) minmax(0, 3fr); gap: 28px; border-top: 1px solid var(--press-border); padding-top: 24px; }
 .press-library > div { border-left: 1px solid var(--press-border); padding-left: 28px; }
+.press-browser, .press-browser .press-form, .press-detail-panel { scroll-margin-top: max(96px, 13vh); }
+.press-hub .press-back { margin-bottom: 16px; }
+.press-hub .press-mobile-back { display: none; }
+@media (max-width: 700px) {
+  .press-viewing > :is(.press-toolbar, .press-filters, .press-date-filters, .press-results-toolbar),
+  .press-viewing .press-library > section,
+  .press-viewing .press-detail button[aria-label="Zamknij materiał"],
+  .press-browser:not(.press-viewing) .press-detail-panel { display: none; }
+  .press-hub .press-mobile-back { display: inline-flex; }
+  .press-workspace .press-viewing .press-library { border-top: 0; padding-top: 0; }
+  .press-viewing .press-detail h2 { font-size: 21px; }
+}
 .press-workspace-content { animation: press-enter .25s ease-out; }
 @keyframes press-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .press-workspace-content { animation: none; } .press-hub button, .press-hub input, .press-hub select, .press-hub textarea { transition: none; } }

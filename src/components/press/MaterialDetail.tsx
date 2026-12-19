@@ -1,8 +1,8 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Archive, Bell, Download, FileText, Trash2, Upload, X } from 'lucide-react';
+import { Archive, Bell, Copy, Download, FileAudio, FileText, Trash2, X } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import {
   downloadPressFile,
@@ -15,9 +15,47 @@ import {
   PressAttachment,
   PressMaterial,
 } from '@/lib/api/press';
+import { AttachmentUpload } from './AttachmentUpload';
 import MediaPreview from './MediaPreview';
 import { Feedback } from './PressFeedback';
+import { UsageReport } from './UsageReport';
 import { AttachmentRights, BookmarkPanel, WorkflowPanel } from './WorkspacePanels';
+import styles from './MaterialDetail.module.css';
+
+function RadioText({ label, text }: { label: string; text: string }) {
+  const [message, setMessage] = useState('');
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setMessage('Skopiowano tekst.');
+    } catch {
+      setMessage('Zaznacz tekst i skopiuj go ręcznie.');
+    }
+  }
+  return (
+    <div>
+      <div className="press-row">
+        <h4>{label}</h4>
+        <button type="button" onClick={copy} aria-label={`Kopiuj tekst (${label})`}>
+          <Copy size={16} aria-hidden />
+          Kopiuj tekst
+        </button>
+      </div>
+      {message && <p role="status">{message}</p>}
+      <p className="press-body">{text}</p>
+    </div>
+  );
+}
+
+function isMp3(attachment: PressAttachment) {
+  return /\.mp3$/i.test(attachment.original_name);
+}
+
+function effectiveExpiry(attachment: PressAttachment, material: PressMaterial) {
+  const file = attachment.license_expires_at;
+  const parent = material.license_expires_at;
+  return file && (!parent || new Date(file) < new Date(parent)) ? file : parent;
+}
 
 interface AttachmentItemProps {
   attachment: PressAttachment;
@@ -44,29 +82,22 @@ function AttachmentItem({
   remove,
   refresh,
 }: AttachmentItemProps) {
-  const expired = !admin && !!attachment.license_expires_at && new Date(attachment.license_expires_at) <= new Date();
+  const expiry = effectiveExpiry(attachment, material);
+  const expired = !admin && !!expiry && new Date(expiry) <= new Date();
   const media = attachment.allowed_media?.length ? attachment.allowed_media : (material.allowed_media ?? []);
+  const mp3 = isMp3(attachment);
   return (
     <section>
       <div className="press-file">
-        <FileText size={20} />
+        {mp3 ? <FileAudio size={20} aria-hidden /> : <FileText size={20} aria-hidden />}
         <span>
           {attachment.original_name}
           <small>
-            {Math.max(1, Math.round(attachment.size / 1024))} KB ·{' '}
-            {attachment.storage_backend === 'cloudinary' ? 'Cloudinary' : 'Plik lokalny'}
+            {mp3 && 'MP3 · '}
+            {Math.max(1, Math.round(attachment.size / 1024))} KB
+            {admin && (attachment.storage_backend === 'cloudinary' ? ' · Cloudinary' : ' · Plik lokalny')}
           </small>
         </span>
-        {!mine && (
-          <button
-            disabled={busy || blocked || expired}
-            title={`Pobierz ${attachment.original_name}`}
-            aria-label={`Pobierz ${attachment.original_name}`}
-            onClick={download}
-          >
-            <Download size={20} />
-          </button>
-        )}
         {admin && (
           <button
             disabled={busy}
@@ -78,21 +109,36 @@ function AttachmentItem({
           </button>
         )}
       </div>
-      {!mine && <MediaPreview attachment={attachment} blocked={blocked || expired} />}
       <div className="press-attachment-license">
-        <p>{attachment.license || material.license}</p>
+        <p className="press-body">{attachment.license || material.license}</p>
         <p>
-          Autor: {attachment.author || material.author} · Podpis: {attachment.credit || material.credit}
+          <strong>Podpis</strong> · {attachment.credit || material.credit}
         </p>
         <p>
-          Właściciel: {attachment.rights_owner || material.rights_owner || material.author} · Źródło:{' '}
-          {attachment.source || material.source || 'Nie podano'}
+          Autor · {attachment.author || material.author}
+          <br />
+          Właściciel praw · {attachment.rights_owner || material.rights_owner || 'Nie podano'}
+          <br />
+          Źródło · {attachment.source || material.source || 'Nie podano'}
         </p>
-        <p>Media: {media.map(value => pressMedia[value]).join(', ') || 'Zgodnie z licencją'}</p>
-        {attachment.license_expires_at && (
-          <p>Ważna do: {new Date(attachment.license_expires_at).toLocaleString('pl-PL')}</p>
+        <p>Dozwolone media · {media.map(value => pressMedia[value]).join(', ') || 'Zgodnie z licencją'}</p>
+        {expiry && (
+          <p>{expired ? 'Licencja wygasła' : 'Licencja ważna do'} {new Date(expiry).toLocaleString('pl-PL')}</p>
         )}
       </div>
+      {!mine && (
+        <div className="press-actions">
+          <button
+            disabled={busy || blocked || expired}
+            aria-label={`Pobierz ${attachment.original_name}`}
+            onClick={download}
+          >
+            <Download size={18} aria-hidden />
+            {mp3 ? 'Pobierz MP3' : 'Pobierz plik'}
+          </button>
+          <MediaPreview attachment={attachment} blocked={blocked || expired} />
+        </div>
+      )}
       {editable && <AttachmentRights attachment={attachment} refresh={refresh} />}
     </section>
   );
@@ -111,6 +157,16 @@ interface MaterialDetailProps {
 export function MaterialDetail({ material, admin, mine, userId, refresh, close, edit }: MaterialDetailProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const files = useRef<HTMLHeadingElement>(null);
+  const mp3s = material.attachments.filter(isMp3);
+  const orderedFiles = mp3s.length
+    ? [...mp3s, ...material.attachments.filter(file => !isMp3(file))]
+    : material.attachments;
+  const expiredCount = admin ? 0 : orderedFiles.filter(attachment => {
+    const expiry = effectiveExpiry(attachment, material);
+    return expiry && new Date(expiry) <= new Date();
+  }).length;
+  const allExpired = expiredCount > 0 && expiredCount === orderedFiles.length;
   const editable = admin || (mine && ['draft', 'rejected'].includes(material.workflow));
   const embargo = material.embargo_until && new Date(material.embargo_until) > new Date();
   const blocked = !admin && !!embargo && material.embargo_mode === 'block';
@@ -124,17 +180,6 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
     } finally {
       setBusy(false);
     }
-  }
-  async function upload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    await run(async () => {
-      await apiClient.post(`/press/materials/${material.id}/attachments/`, new FormData(form), {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      form.reset();
-      refresh();
-    });
   }
   async function removeAttachment(attachment: PressAttachment) {
     if (
@@ -171,6 +216,53 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
         </button>
       </div>
       <h2>{material.title}</h2>
+      {embargo && (
+        <p className="press-embargo">
+          Embargo do {new Date(material.embargo_until!).toLocaleString('pl-PL')}.{' '}
+          {material.embargo_mode === 'block'
+            ? 'Pobieranie zablokowane dla partnerów.'
+            : 'Materiał dostępny przed terminem. Zakaz wcześniejszej publikacji.'}
+        </p>
+      )}
+      {material.attachments.length > 0 && !mine && (
+        <div className="press-actions">
+          <button
+            disabled={busy || blocked || allExpired}
+            className="press-primary"
+            onClick={() =>
+              void run(async () => {
+                await downloadPressResource(`/press/materials/${material.id}/package/`, `ik-media-${material.id}.zip`);
+                refresh();
+              })
+            }
+          >
+            <Archive size={18} aria-hidden />
+            Pobierz pakiet ZIP
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              files.current?.focus({ preventScroll: true });
+              files.current?.scrollIntoView({ block: 'start' });
+            }}
+          >
+            {mp3s.length ? (
+              <>
+                <FileAudio size={18} aria-hidden />
+                Nagrania MP3 ({mp3s.length}) i prawa
+              </>
+            ) : 'Pliki i prawa'}
+          </button>
+        </div>
+      )}
+      {expiredCount > 0 && !mine && (
+        <p className="press-muted">
+          {allExpired
+            ? 'Wygasły licencje wszystkich plików. Pakiet jest niedostępny.'
+            : 'Pakiet ZIP pomija pliki, których licencje wygasły.'}
+        </p>
+      )}
+      <Feedback error={error} />
       {pressExtendedFeaturesEnabled && material.urgent && (
         <p className="press-alert">
           <Bell size={16} />
@@ -180,14 +272,41 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
       {(material.region || material.city || material.topic) && (
         <p className="press-muted">{[material.region, material.city, material.topic].filter(Boolean).join(' · ')}</p>
       )}
-      {material.event_title && <p>Wydarzenie: {material.event_title}</p>}
-      {embargo && (
-        <p className="press-embargo">
-          Embargo do {new Date(material.embargo_until!).toLocaleString('pl-PL')}.{' '}
-          {material.embargo_mode === 'block'
-            ? 'Pobieranie zablokowane dla partnerów.'
-            : 'Materiał dostępny przed terminem. Zakaz wcześniejszej publikacji.'}
+      {material.event_title && (
+        <p>
+          <strong>{material.event_title}</strong>
+          {material.event_info && (
+            <>
+              <br />
+              {material.event_info}
+            </>
+          )}
         </p>
+      )}
+      {(material.guest || material.contact_name || material.contact_phone || material.contact_email) && (
+        <div className={styles.contact}>
+          {material.guest && <p>Rozmówca · {material.guest}</p>}
+          <p>
+            <strong>Kontakt dla mediów</strong>
+            {material.contact_name && <span>{material.contact_name}</span>}
+            {material.contact_phone && (
+              <a href={`tel:${material.contact_phone.replace(/[^\d+]/g, '')}`}>{material.contact_phone}</a>
+            )}
+            {material.contact_email && <a href={`mailto:${material.contact_email}`}>{material.contact_email}</a>}
+          </p>
+        </div>
+      )}
+      {(material.radio_short || material.radio_long) && (
+        <section className={styles.radio}>
+          <h3>Dla radia</h3>
+          {material.radio_short && <RadioText label="Krótka informacja" text={material.radio_short} />}
+          {material.radio_long && (
+            <details open={!material.radio_short}>
+              <summary>Dłuższa informacja</summary>
+              <RadioText label="Wersja rozszerzona" text={material.radio_long} />
+            </details>
+          )}
+        </section>
       )}
       <p className="press-body">{material.description}</p>
       <dl className="press-rights">
@@ -204,17 +323,9 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
           <dd>{material.license}</dd>
         </div>
         <div>
-          <dt>Kontakt</dt>
-          <dd>
-            <a href={`mailto:${material.contact_email}`}>{material.contact_email}</a>
-          </dd>
-        </div>
-      </dl>
-      <dl className="press-rights">
-        <div>
           <dt>Właściciel praw / źródło</dt>
           <dd>
-            {material.rights_owner || material.author} · {material.source || 'Nie podano'}
+            {material.rights_owner || 'Nie podano'} · {material.source || 'Nie podano'}
           </dd>
         </div>
         <div>
@@ -231,35 +342,9 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
             <dd>{new Date(material.license_expires_at).toLocaleString('pl-PL')}</dd>
           </div>
         )}
-        {material.contact_name && (
-          <div>
-            <dt>Osoba kontaktowa</dt>
-            <dd>
-              {material.contact_name} {material.contact_phone}
-            </dd>
-          </div>
-        )}
       </dl>
       {pressExtendedFeaturesEnabled && (
         <>
-          {(material.radio_short || material.radio_long) && (
-            <section>
-              <h3>Dla radia</h3>
-              {material.radio_short && (
-                <>
-                  <h4>20–30 sekund</h4>
-                  <p className="press-body">{material.radio_short}</p>
-                </>
-              )}
-              {material.radio_long && (
-                <details>
-                  <summary>60–90 sekund</summary>
-                  <p className="press-body">{material.radio_long}</p>
-                </details>
-              )}
-            </section>
-          )}
-          {material.guest && <p>Gość: {material.guest}</p>}
           {material.youtube_url && (
             <a href={material.youtube_url} target="_blank" rel="noopener noreferrer">
               Otwórz materiał w YouTube
@@ -273,25 +358,12 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
           )}
         </>
       )}
-      <Feedback error={error} />
       {(admin || pressPartnerToolsEnabled) && !mine && <BookmarkPanel materialId={material.id} userId={userId} />}
-      {material.attachments.length > 0 && !mine && (
-        <button
-          disabled={busy || blocked}
-          onClick={() =>
-            void run(async () => {
-              await downloadPressResource(`/press/materials/${material.id}/package/`, `ik-media-${material.id}.zip`);
-              refresh();
-            })
-          }
-        >
-          <Archive size={18} />
-          Pobierz pakiet ZIP
-        </button>
-      )}
-      <h3>Pliki ({material.attachments.length})</h3>
+      <h3 ref={files} tabIndex={-1} className={styles.files}>
+        Pliki ({material.attachments.length})
+      </h3>
       {!material.attachments.length && <p className="press-muted">Brak załączników.</p>}
-      {material.attachments.map(attachment => (
+      {orderedFiles.map(attachment => (
         <AttachmentItem
           key={attachment.id}
           attachment={attachment}
@@ -311,6 +383,7 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
           refresh={refresh}
         />
       ))}
+      {!mine && !admin && <UsageReport material={material} />}
       {editable && (
         <>
           <button onClick={edit}>
@@ -323,21 +396,7 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
               Usuń materiał
             </button>
           )}
-          <form onSubmit={upload} className="press-upload">
-            <label>
-              Załącznik (do 25 MB)
-              <input
-                name="file"
-                type="file"
-                required
-                accept=".pdf,.jpg,.jpeg,.png,.webp,.mp3,.wav,.mp4,.zip,.docx,.txt"
-              />
-            </label>
-            <button disabled={busy}>
-              <Upload size={18} />
-              Dodaj plik
-            </button>
-          </form>
+          <AttachmentUpload materialId={material.id} disabled={busy} refresh={refresh} />
         </>
       )}
       {(admin || mine) && <WorkflowPanel material={material} userId={userId} admin={admin} refresh={refresh} />}
