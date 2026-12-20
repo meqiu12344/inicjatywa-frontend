@@ -66,7 +66,7 @@ test.describe('Konto organizatora', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     const details = main.locator('#event-summary-' + id);
     await expect(details.getByText('Kliknięcia w kontakt')).toBeVisible();
-    await expect(details.getByRole('link')).toHaveAttribute('href', '/moje-wydarzenia/' + id + '/statystyki');
+    await expect(details.getByRole('link')).toHaveAttribute('href', '/moje-wydarzenia/' + id + '/statystyki?days=7&from=centrum');
     await expect(period).toHaveValue('7');
 
     const [download] = await Promise.all([
@@ -80,6 +80,27 @@ test.describe('Konto organizatora', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(period).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    const stats = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/statistics/events/' + id + '/' && response.request().method() === 'GET';
+    });
+    await main.getByLabel('Sortuj wydarzenia').selectOption('registrations');
+    await details.getByRole('link').click();
+    const detail = await (await stats).json();
+    const row = updated.events.find((event: { id: number }) => event.id === id);
+    expect(detail.period_days).toBe(7);
+    expect(detail.period_start).toBe(updated.daily[0].date);
+    expect(detail.total_views).toBe(row.views);
+    expect(detail.total_registrations).toBe(row.registrations);
+    await expect(period).toHaveValue('7');
+    await expect(main.getByText('Anulowane osobno · ' + detail.cancelled_registrations)).toBeVisible();
+    await main.getByRole('link', { name: 'Wróć do Centrum Rozwoju Organizatora' }).click();
+    await expect(period).toHaveValue('7');
+    await expect(main.getByPlaceholder('Szukaj wydarzenia')).toHaveValue(title);
+    await expect(main.getByLabel('Sortuj wydarzenia')).toHaveValue('registrations');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle).toBeInViewport();
   });
 });
 

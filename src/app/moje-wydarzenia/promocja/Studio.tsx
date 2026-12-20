@@ -89,7 +89,7 @@ export function Studio({ event, owner }: { event: Event; owner: number }) {
     setFile(undefined);
     setProblem('');
     try {
-      paint(preview, { ...text, theme, layout, showPoster, url, artwork, fullyBooked: event.is_fully_booked });
+      paint(preview, { ...text, theme, layout, showPoster, url, artwork, fullyBooked: source.fullyBooked });
       preview.toBlob(blob => {
         if (!current) return;
         if (blob) setFile(blob);
@@ -99,7 +99,7 @@ export function Studio({ event, owner }: { event: Event; owner: number }) {
       setProblem(error instanceof Error ? error.message : 'Nie udało się przygotować grafiki.');
     }
     return () => { current = false; };
-  }, [artwork, layout, text, theme, url, showPoster, event.is_fully_booked]);
+  }, [artwork, layout, text, theme, url, showPoster, source.fullyBooked]);
 
   function download() {
     if (!file) return;
@@ -116,7 +116,7 @@ export function Studio({ event, owner }: { event: Event; owner: number }) {
       <OrganizerGuide section="studio" owner={owner} />
     </div>
     <p className="mt-2 mb-5 text-sm leading-6 text-slate-600">Sprawdź dane przed udostępnieniem. Zmiany dotyczą tylko materiałów i znikną po opuszczeniu tej strony.</p>
-    {event.is_fully_booked && <p role="status" className="mb-4 rounded-lg bg-amber-50 p-3 text-amber-950">Na grafice i w zaproszeniu dodaliśmy informację o braku wolnych miejsc.</p>}
+    {source.fullyBooked && <p role="status" className="mb-4 rounded-lg bg-amber-50 p-3 text-amber-950">Na grafice i w zaproszeniu dodaliśmy informację o braku wolnych miejsc.</p>}
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
       <section className={card + ' lg:sticky lg:top-28'}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-1">
@@ -174,7 +174,7 @@ export function Studio({ event, owner }: { event: Event; owner: number }) {
             ))}
           </div>
         </section>}
-        <Invitation source={source} />
+        <Invitation key={Number(source.fullyBooked)} source={source} />
         <section className={card}>
           <h2 className="mb-2 flex items-center gap-2 text-lg font-bold"><Link2 size={19} aria-hidden className="text-primary-700" /> Link do wydarzenia</h2>
           <input className={field + ' mb-3'} id="promo-link" aria-label="Publiczny adres wydarzenia" readOnly value={url} onFocus={e => e.currentTarget.select()} />

@@ -198,7 +198,7 @@ test('card link tracks normal, keyboard and middle-button activation and respect
 });
 
 test('statistics display lifetime and period counts with explicit card and session definitions', () => {
-  const analytics = { event_title: 'Test', period_days: 30, total_views: 2, all_time_views: 6,
+  const analytics = { event_title: 'Test', period_days: 30, cancelled_registrations: 3, total_views: 2, all_time_views: 6,
     unique_visitors: 2, unidentified_views: 1, total_registrations: 1, conversion_rate: 50, views_by_day: [],
     device_breakdown: { mobile: 1, desktop: 1, tablet: 0 }, top_referrers: [],
     interactions: { card_impression: 8, card_click: 3 },
@@ -206,12 +206,13 @@ test('statistics display lifetime and period counts with explicit card and sessi
   const chart = ({ children }) => React.createElement('div', null, children);
   const { default: Page } = load('app/moje-wydarzenia/[id]/statystyki/page.tsx', {}, {
     '@tanstack/react-query': { useQuery: () => ({ data: analytics }) },
-    'next/navigation': { useParams: () => ({ id: '7' }) },
+    'next/navigation': { useParams: () => ({ id: '7' }), useRouter: () => ({}), useSearchParams: () => new URLSearchParams('days=30&from=centrum') },
+    '../../statystyki/report': load('app/moje-wydarzenia/statystyki/report.ts'),
     'next/link': { default: ({ children, ...props }) => React.createElement('a', props, children) },
     '@/hooks/useAuth': { useAuth: () => ({ isAuthenticated: true }) }, '@/lib/api/client': {},
     recharts: new Proxy({}, { get: () => chart }),
   });
   const html = renderToStaticMarkup(React.createElement(Page));
-  for (const label of ['Łącznie: 6', 'Wejścia w szczegóły (', '30', 'Widoczne karty wydarzenia',
+  for (const label of ['Łącznie: 6', 'Anulowane osobno · 3', 'Wejścia w szczegóły (', '30', 'Widoczne karty wydarzenia',
     'Kliknięcia kart / plakatów', 'Unikalne sesje / konta', 'raz na 30 minut', 'Tryb incognito', 'wejść historycznych bez identyfikatora sesji']) assert.ok(html.includes(label), label);
 });

@@ -124,8 +124,8 @@ export default function ImageCropper({ src, aspect = 1, onCancel, onComplete }: 
         </div>
 
         <div className="mt-4 flex justify-end gap-3">
-          <button onClick={onCancel} className="px-4 py-2 rounded bg-slate-700 text-slate-200">Anuluj</button>
-          <button onClick={handleConfirm} className="px-4 py-2 rounded bg-amber-500 text-slate-900 font-medium">Zatwierdź</button>
+          <button type="button" onClick={onCancel} className="px-4 py-2 rounded bg-slate-700 text-slate-200">Anuluj</button>
+          <button type="button" onClick={handleConfirm} className="px-4 py-2 rounded bg-amber-500 text-slate-900 font-medium">Zatwierdź</button>
         </div>
       </div>
     </div>

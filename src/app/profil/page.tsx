@@ -62,6 +62,7 @@ interface OrganizerRequest {
   status: 'pending' | 'approved' | 'rejected';
   slug?: string;
   is_public?: boolean;
+  other_profiles?: { slug: string; organization_name: string; is_public: boolean }[];
 }
 
 type TabType = 'profile' | 'history' | 'purchases' | 'settings';
@@ -129,7 +130,8 @@ export default function ProfilePage() {
 
   // Pobierz dane organizatora
   const { data: organizerData, dataUpdatedAt: organizerUpdatedAt } = useQuery({
-    queryKey: ['organizer-profile'],
+    queryKey: ['organizer-profile', user?.id],
+    gcTime: 0,
     queryFn: async () => {
       const response = await apiClient.get('/auth/organizer-profile/');
       return response.data as OrganizerRequest;
@@ -536,13 +538,15 @@ export default function ProfilePage() {
                       Zobacz profil
                     </Link>
                   )}
-                  <Link
-                    href={`/organizatorzy/${organizerData.slug}/edytuj`}
-                    className="inline-flex items-center gap-2 px-3 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/30 rounded-lg text-sm font-medium transition-colors"
-                  >
-                    <Edit className="w-4 h-4" />
-                    Edytuj profil
-                  </Link>
+                  {organizerData.slug && (
+                    <Link
+                      href={`/organizatorzy/${organizerData.slug}/edytuj`}
+                      className="inline-flex items-center gap-2 px-3 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/30 rounded-lg text-sm font-medium transition-colors"
+                    >
+                      <Edit className="w-4 h-4" />
+                      {organizerData.is_public === false ? 'Edytuj ukryty profil' : 'Edytuj profil'}
+                    </Link>
+                  )}
                   <Link
                     href="/moje-wydarzenia"
                     className="inline-flex items-center gap-2 px-3 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/30 rounded-lg text-sm font-medium transition-colors"
@@ -569,6 +573,17 @@ export default function ProfilePage() {
                   </Link>
                 </div>
               </div>
+
+              {organizerData.other_profiles?.map(other => (
+                <Link
+                  key={other.slug}
+                  href={`/organizatorzy/${encodeURIComponent(other.slug)}/edytuj`}
+                  className="mt-3 flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-sm text-white hover:bg-white/20"
+                >
+                  <Edit className="h-4 w-4 shrink-0" />
+                  {other.is_public ? 'Edytuj profil' : 'Edytuj ukryty profil'} „{other.organization_name}”
+                </Link>
+              ))}
 
               {organizerData.status === 'approved' && !organizerData.slug && (
                 <div className="mt-4 p-3 bg-white/15 rounded-lg text-sm text-white">

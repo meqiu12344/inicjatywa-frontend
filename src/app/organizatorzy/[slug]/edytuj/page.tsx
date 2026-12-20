@@ -17,9 +17,7 @@ import toast from 'react-hot-toast';
 
 interface OrganizerProfile {
   id: number;
-  user_id?: number;
   name: string;
-  slug: string;
   description: string;
   logo: string | null;
   website: string | null;
@@ -29,9 +27,8 @@ interface OrganizerProfile {
   instagram: string | null;
   youtube: string | null;
   twitter: string | null;
-  city: string;
-  is_public?: boolean;
-  can_edit?: boolean;
+  city: string | null;
+  is_public: boolean;
 }
 
 const dashboard = '/moje-wydarzenia/statystyki';
@@ -48,154 +45,30 @@ export default function EditOrganizerPage() {
 
 function OrganizerEditor() {
   const params = useParams();
-  const router = useRouter();
-  const queryClient = useQueryClient();
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, isLoading: loadingSession } = useAuth();
   const slug = params.slug as string;
   const requested = useSearchParams().get('uzupelnij');
   const target = qualityFields.find(field => field === requested);
-  const returnTo = target ? dashboard : `/organizatorzy/${slug}`;
 
-  function fieldProps(field: QualityField, base = '') {
-    return {
-      id: 'organizer-' + field,
-      'data-quality-field': field,
-      className: base + (field === target ? ' scroll-mt-32 rounded-xl ring-2 ring-primary-500 ring-offset-4' : ''),
-      'data-quality-active': field === target ? 'true' : undefined,
-    };
-  }
-
-  const [formData, setFormData] = useState<Partial<OrganizerProfile>>({});
-  const [logoPreview, setLogoPreview] = useState<string | null>(null);
-  const [logoCropSrc, setLogoCropSrc] = useState<string | null>(null);
-  const [logoCropName, setLogoCropName] = useState<string>('organizer-logo.jpg');
-
-  // Fetch organizer data
-  const { data: organizer, isLoading, error, dataUpdatedAt: organizerUpdatedAt } = useQuery<OrganizerProfile>({
+  const { data: organizer, isLoading, dataUpdatedAt: organizerUpdatedAt } = useQuery<OrganizerProfile>({
     queryKey: ['organizer-edit', slug, user?.id],
     queryFn: async () => {
-      const response = await apiClient.get(`/organizers/${slug}/`);
+      const response = await apiClient.get(`/organizers/${encodeURIComponent(slug)}/editor/`);
       return response.data;
     },
-    enabled: !!slug && isAuthenticated,
+    enabled: !!slug && !!user?.id && isAuthenticated,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
   });
 
-  // Initialize form data when organizer loads
-  useEffect(() => {
-    if (organizer) {
-      setFormData({
-        name: organizer.name,
-        description: organizer.description,
-        website: organizer.website || '',
-        email: organizer.email || '',
-        phone: organizer.phone || '',
-        facebook: organizer.facebook || '',
-        instagram: organizer.instagram || '',
-        youtube: organizer.youtube || '',
-        twitter: organizer.twitter || '',
-        city: organizer.city,
-      });
-      if (organizer.logo) {
-        setLogoPreview(bustCache(organizer.logo, organizerUpdatedAt));
-      }
-    }
-  }, [organizer, organizerUpdatedAt]);
-
-  useEffect(() => {
-    if (!target || !organizer?.id || organizer.can_edit === false) return;
-    const frame = requestAnimationFrame(() => {
-      const field = document.getElementById('organizer-' + target);
-      field?.scrollIntoView({ block: 'center' });
-      field?.querySelector<HTMLElement>('input, textarea')?.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [target, organizer?.id, organizer?.can_edit]);
-
-  // Update mutation
-  const updateMutation = useMutation({
-    mutationFn: async (data: FormData) => {
-      const response = await apiClient.patch(`/organizers/${slug}/`, data, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      return response.data;
-    },
-    onSuccess: () => {
-      toast.success('Profil organizatora został zaktualizowany');
-      queryClient.invalidateQueries({ queryKey: ['organizer', slug] });
-      queryClient.invalidateQueries({ queryKey: ['organizer-edit', slug] });
-      queryClient.invalidateQueries({ queryKey: ['organizer-dashboard'] });
-      router.push(returnTo);
-    },
-    onError: (error: unknown) => {
-      toast.error(getErrorMessage(error, 'Błąd podczas aktualizacji profilu'));
-    },
-  });
-
-  // Mutacja natychmiastowego zapisu logo (dodawanie/zmiana)
-  const uploadLogoMutation = useMutation({
-    mutationFn: async (file: File) => {
-      const data = new FormData();
-      data.append('logo', file, file.name);
-      const response = await apiClient.patch(`/organizers/${slug}/`, data, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      return response.data;
-    },
-    onSuccess: (data) => {
-      toast.success('Logo zostało zaktualizowane');
-      // Podmień podgląd na świeży adres z serwera (z cache-bustingiem)
-      if (data?.logo) {
-        setLogoPreview(bustCache(data.logo, Date.now()));
-      }
-      queryClient.invalidateQueries({ queryKey: ['organizer', slug] });
-      queryClient.invalidateQueries({ queryKey: ['organizer-edit', slug] });
-      queryClient.invalidateQueries({ queryKey: ['organizer-dashboard'] });
-    },
-    onError: (error: any) => {
-      toast.error(getErrorMessage(error, 'Nie udało się zaktualizować logo'));
-    },
-  });
-
-  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setLogoCropName(file.name || 'organizer-logo.jpg');
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setLogoCropSrc(reader.result as string);
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  const handleLogoCropCancel = () => {
-    setLogoCropSrc(null);
-    setLogoCropName('organizer-logo.jpg');
-  };
-
-  const handleLogoCropComplete = (blob: Blob, dataUrl?: string) => {
-    const croppedFile = new File([blob], logoCropName || 'organizer-logo.jpg', {
-      type: blob.type || 'image/jpeg',
-    });
-
-    // Zapisz logo od razu po przycięciu
-    setLogoPreview(dataUrl || URL.createObjectURL(blob));
-    setLogoCropSrc(null);
-    uploadLogoMutation.mutate(croppedFile);
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    const data = new FormData();
-    Object.entries(formData).forEach(([key, value]) => {
-      if (value !== null && value !== undefined) {
-        data.append(key, String(value));
-      }
-    });
-
-    updateMutation.mutate(data);
-  };
+  if (loadingSession || isLoading) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <Loader2 className="w-12 h-12 animate-spin text-indigo-600" />
+      </div>
+    );
+  }
 
   if (!isAuthenticated) {
     return (
@@ -211,15 +84,7 @@ function OrganizerEditor() {
     );
   }
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <Loader2 className="w-12 h-12 animate-spin text-indigo-600" />
-      </div>
-    );
-  }
-
-  if (error || !organizer) {
+  if (!organizer) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="text-center">
@@ -232,21 +97,97 @@ function OrganizerEditor() {
     );
   }
 
-  if (organizer.can_edit === false) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center max-w-md px-6">
-          <h1 className="text-2xl font-bold text-gray-900 mb-3">Brak uprawnień</h1>
-          <p className="text-gray-600 mb-5">
-            Nie możesz edytować profilu innego organizatora.
-          </p>
-          <Link href={`/organizatorzy/${slug}`} className="text-indigo-600 hover:underline">
-            Wróć do profilu organizatora
-          </Link>
-        </div>
-      </div>
-    );
+  return (
+    <OrganizerForm key={user?.id + '-' + organizer.id} organizer={organizer}
+      version={organizerUpdatedAt} slug={slug} target={target} />
+  );
+}
+
+function OrganizerForm({ organizer, version, slug, target }: {
+  organizer: OrganizerProfile;
+  version: number;
+  slug: string;
+  target?: QualityField;
+}) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const publicUrl = `/organizatorzy/${encodeURIComponent(slug)}`;
+  const returnTo = target ? dashboard : organizer.is_public ? publicUrl : '/profil';
+
+  function fieldProps(field: QualityField, base = '') {
+    return {
+      id: 'organizer-' + field,
+      'data-quality-field': field,
+      className: base + (field === target ? ' scroll-mt-32 rounded-xl ring-2 ring-primary-500 ring-offset-4' : ''),
+      'data-quality-active': field === target ? 'true' : undefined,
+    };
   }
+
+  // The draft stays mounted across background refetches. Submit only changed fields.
+  const [draft, setDraft] = useState<Partial<OrganizerProfile>>({});
+  const formData = { ...organizer, ...draft };
+  const [logo, setLogo] = useState<File | null>(null);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [logoCropSrc, setLogoCropSrc] = useState<string | null>(null);
+  const preview = logoPreview || bustCache(organizer.logo, version);
+
+  useEffect(() => {
+    if (!target) return;
+    const frame = requestAnimationFrame(() => {
+      const field = document.getElementById('organizer-' + target);
+      field?.scrollIntoView({ block: 'center' });
+      field?.querySelector<HTMLElement>('input, textarea')?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [target]);
+
+  const updateMutation = useMutation({
+    mutationFn: async (data: FormData) => {
+      const response = await apiClient.patch<Pick<OrganizerProfile, 'is_public'>>(`/organizers/${encodeURIComponent(slug)}/`, data, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      return response.data;
+    },
+    onSuccess: (saved: Pick<OrganizerProfile, 'is_public'>) => {
+      toast.success('Profil organizatora został zaktualizowany');
+      queryClient.invalidateQueries({ queryKey: ['organizer', slug] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-edit', slug] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-profile'] });
+      queryClient.invalidateQueries({ queryKey: ['organizers'] });
+      router.push(target ? dashboard : saved.is_public ? publicUrl : '/profil');
+    },
+    onError: (error: unknown) => {
+      toast.error(getErrorMessage(error, 'Błąd podczas aktualizacji profilu'));
+    },
+  });
+
+  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setLogoCropSrc(reader.result as string);
+    reader.onerror = () => toast.error('Nie udało się odczytać obrazu.');
+    reader.readAsDataURL(file);
+  };
+
+  const handleLogoCropComplete = (blob: Blob, dataUrl?: string) => {
+    setLogo(new File([blob], 'organizer-logo.jpg', { type: blob.type || 'image/jpeg' }));
+    setLogoPreview(dataUrl ?? null);
+    setLogoCropSrc(null);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (updateMutation.isPending || logoCropSrc) return;
+    const data = new FormData();
+    Object.entries(draft).forEach(([key, value]) => {
+      if (value !== null && value !== undefined) data.append(key, String(value));
+    });
+    if (logo) data.append('logo', logo);
+    updateMutation.mutate(data);
+  };
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -272,9 +213,9 @@ function OrganizerEditor() {
             <h2 className="text-lg font-semibold text-gray-900 mb-4">Logo organizacji</h2>
             <div className="flex flex-wrap items-center gap-6">
               <div className="relative w-24 h-24 rounded-full bg-gray-100 flex items-center justify-center overflow-hidden">
-                {logoPreview ? (
+                {preview ? (
                   <Image
-                    src={logoPreview}
+                    src={preview}
                     alt="Logo"
                     width={96}
                     height={96}
@@ -283,31 +224,36 @@ function OrganizerEditor() {
                 ) : (
                   <Building2 className="w-12 h-12 text-gray-400" />
                 )}
-                {uploadLogoMutation.isPending && (
+                {updateMutation.isPending && (
                   <div className="absolute inset-0 flex items-center justify-center bg-black/50">
                     <Loader2 className="w-7 h-7 text-white animate-spin" />
                   </div>
                 )}
               </div>
-              <label className={uploadLogoMutation.isPending ? 'cursor-not-allowed' : 'cursor-pointer'}>
+              <label className={updateMutation.isPending ? 'cursor-not-allowed' : 'cursor-pointer'}>
                 <input
                   type="file"
                   accept="image/*"
                   onChange={handleLogoChange}
-                  disabled={uploadLogoMutation.isPending}
+                  disabled={updateMutation.isPending}
                   className="peer sr-only"
                 />
-                <span className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg peer-focus-visible:ring-2 peer-focus-visible:ring-primary-600 ${uploadLogoMutation.isPending ? 'bg-gray-100 text-gray-400' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
+                <span className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg peer-focus-visible:ring-2 peer-focus-visible:ring-primary-600 ${updateMutation.isPending ? 'bg-gray-100 text-gray-400' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
                   <Upload className="w-4 h-4" />
-                  {uploadLogoMutation.isPending ? 'Zapisywanie...' : 'Zmień logo'}
+                  {updateMutation.isPending ? 'Zapisywanie...' : 'Zmień logo'}
                 </span>
               </label>
             </div>
+            {logo && (
+              <p role="status" className="mt-3 text-sm text-gray-700">
+                Nowe logo jest w podglądzie. Wybierz „Zapisz zmiany”, aby je zapisać.
+              </p>
+            )}
             {logoCropSrc && (
               <ImageCropper
                 src={logoCropSrc}
                 aspect={1}
-                onCancel={handleLogoCropCancel}
+                onCancel={() => setLogoCropSrc(null)}
                 onComplete={handleLogoCropComplete}
               />
             )}
@@ -325,7 +271,7 @@ function OrganizerEditor() {
                 type="text"
                 id="org-name"
                 value={formData.name || ''}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                 required
               />
@@ -338,31 +284,36 @@ function OrganizerEditor() {
               <textarea
                 id="org-description"
                 value={formData.description || ''}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                onChange={(e) => setDraft({ ...draft, description: e.target.value })}
                 rows={5}
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label htmlFor="org-city" className="block text-sm font-medium text-gray-700 mb-2">
                 Miasto
               </label>
               <input
                 type="text"
+                id="org-city"
+                maxLength={100}
+                aria-describedby="org-city-info"
                 value={formData.city || ''}
-                onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                onChange={(e) => setDraft({ ...draft, city: e.target.value })}
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               />
+              <p id="org-city-info" className="mt-2 text-sm text-gray-600">
+                Jeśli zostawisz to pole puste, na profilu pokażemy miasto ostatnio dodanego publicznego wydarzenia.
+              </p>
             </div>
 
             <div className="flex items-center gap-3">
-              {/* The public GET omits visibility. PATCH it only after an explicit user change. */}
               <input
                 type="checkbox"
                 id="is_public"
-                checked={formData.is_public ?? organizer.is_public ?? true}
-                onChange={(e) => setFormData({ ...formData, is_public: e.target.checked })}
+                checked={formData.is_public}
+                onChange={(e) => setDraft({ ...draft, is_public: e.target.checked })}
                 className="w-5 h-5 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
               />
               <label htmlFor="is_public" className="text-sm text-gray-700">
@@ -384,7 +335,7 @@ function OrganizerEditor() {
                 type="text" inputMode="url"
                 id="org-website"
                 value={formData.website || ''}
-                onChange={(e) => setFormData({ ...formData, website: e.target.value })}
+                onChange={(e) => setDraft({ ...draft, website: e.target.value })}
                 placeholder="https://example.com"
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               />
@@ -402,7 +353,7 @@ function OrganizerEditor() {
                   type="email"
                   id="org-email"
                   value={formData.email || ''}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  onChange={(e) => setDraft({ ...draft, email: e.target.value })}
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                 />
               </div>
@@ -416,7 +367,7 @@ function OrganizerEditor() {
                   type="tel"
                   id="org-phone"
                   value={formData.phone || ''}
-                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                  onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                 />
               </div>
@@ -435,7 +386,7 @@ function OrganizerEditor() {
               <input
                 type="text" inputMode="url"
                 value={formData.facebook || ''}
-                onChange={(e) => setFormData({ ...formData, facebook: e.target.value })}
+                onChange={(e) => setDraft({ ...draft, facebook: e.target.value })}
                 placeholder="https://facebook.com/..."
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               />
@@ -449,7 +400,7 @@ function OrganizerEditor() {
               <input
                 type="text" inputMode="url"
                 value={formData.instagram || ''}
-                onChange={(e) => setFormData({ ...formData, instagram: e.target.value })}
+                onChange={(e) => setDraft({ ...draft, instagram: e.target.value })}
                 placeholder="https://instagram.com/..."
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               />
@@ -463,7 +414,7 @@ function OrganizerEditor() {
               <input
                 type="text" inputMode="url"
                 value={formData.youtube || ''}
-                onChange={(e) => setFormData({ ...formData, youtube: e.target.value })}
+                onChange={(e) => setDraft({ ...draft, youtube: e.target.value })}
                 placeholder="https://youtube.com/..."
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               />
@@ -477,7 +428,7 @@ function OrganizerEditor() {
               <input
                 type="text" inputMode="url"
                 value={formData.twitter || ''}
-                onChange={(e) => setFormData({ ...formData, twitter: e.target.value })}
+                onChange={(e) => setDraft({ ...draft, twitter: e.target.value })}
                 placeholder="https://twitter.com/..."
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               />

@@ -614,6 +614,12 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
                       </span>
                     )}
                   </h1>
+                  {organizer.city && (
+                    <p className="mt-2 flex items-center gap-1.5 text-sm text-blue-100">
+                      <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="break-words">{organizer.city}</span>
+                    </p>
+                  )}
                 </div>
 
                 {isOrganizer ? (

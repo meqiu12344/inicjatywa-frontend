@@ -65,13 +65,23 @@ test('Online and hybrid formats, nationwide and unknown places avoid misleading 
 });
 
 test('Sold out or closed events never encourage registration or repeat misleading meta text', () => {
-  for (const changes of [{ is_fully_booked: true }, { status: 'closed' }]) {
+  for (const changes of [{ is_fully_booked: true }, { registration_full: true, is_fully_booked: false }, { status: 'closed' }]) {
     const copy = prepare({ ...changes, meta_description: 'Zapraszamy do zapisów!' });
     for (const text of [copy.announcement, copy.invitation]) {
       assert.doesNotMatch(text, /zapraszamy|zapisy|wstęp wolny/i);
       assert.match(text, /Brak wolnych miejsc|Wydarzenie zamknięte/);
     }
   }
+});
+
+test('Use confirmed capacity, not the viewer permission or raw registration count', () => {
+  const full = prepare({ registration_full: true, is_fully_booked: false, meta_description: 'Zapisz się już teraz!' });
+  assert.equal(full.fullyBooked, true);
+  assert.doesNotMatch(full.invitation, /Zapisz się/);
+  const reopened = prepare({ registration_full: false, can_register: false, participant_limit: 20, registrations_count: 21 });
+  assert.equal(reopened.fullyBooked, false);
+  assert.match(reopened.invitation, /Zapraszamy/);
+  assert.doesNotMatch(reopened.announcement, /Brak wolnych miejsc/);
 });
 
 test('Copies exclude account details, HTML, external links, contact data and editorial credits', () => {

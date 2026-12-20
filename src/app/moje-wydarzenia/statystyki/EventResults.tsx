@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Download, Search } from 'lucide-react';
 import { Checklist } from './Quality';
 import { count, downloadReport, metrics, rate, status, type Report } from './report';
@@ -12,14 +12,29 @@ const pageSize = 6;
 const nav = 'inline-flex min-h-10 items-center gap-1 rounded-xl border border-slate-200 px-2 text-sm font-semibold text-primary-700 hover:bg-primary-50 disabled:opacity-40';
 const grid = 'lg:grid lg:grid-cols-[minmax(0,1.9fr)_minmax(0,2fr)_8rem] lg:items-center lg:gap-4';
 
-type Props = { data: Report; incomplete: boolean; changeFilter: (value: boolean) => void };
+export type TableState = {
+  checked?: number; expanded?: number; sort: SortKey; term: string; index: number;
+};
+type Props = {
+  data: Report; incomplete: boolean; changeFilter: (value: boolean) => void;
+  initial?: TableState; remember: (table: TableState) => void;
+};
 
-export default function EventResults({ data, incomplete, changeFilter }: Props) {
-  const [checked, setChecked] = useState<number>();
-  const [expanded, setExpanded] = useState<number>();
-  const [sort, setSort] = useState<SortKey>(incomplete ? 'quality' : 'views');
-  const [term, setTerm] = useState('');
-  const [index, setIndex] = useState(0);
+export default function EventResults({ data, incomplete, changeFilter, initial, remember }: Props) {
+  const [checked, setChecked] = useState(initial?.checked);
+  const [expanded, setExpanded] = useState(initial?.expanded);
+  const [sort, setSort] = useState<SortKey>(initial?.sort ?? (incomplete ? 'quality' : 'views'));
+  const [term, setTerm] = useState(initial?.term ?? '');
+  const [index, setIndex] = useState<number>();
+  useEffect(() => {
+    if (!initial) return;
+    const id = initial.expanded ?? initial.checked;
+    const frame = requestAnimationFrame(() => {
+      const row = document.getElementById('event-result-' + id);
+      (row ?? document.getElementById('wyniki-wydarzen'))?.scrollIntoView({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initial]);
   const filtered = useMemo(() => {
     const query = term.trim().toLocaleLowerCase('pl');
     return data.events.filter(row => (!incomplete || (row.quality && row.quality.score < 100))
@@ -30,7 +45,11 @@ export default function EventResults({ data, incomplete, changeFilter }: Props) 
       });
   }, [term, data.events, sort, incomplete]);
   const pages = Math.ceil(filtered.length / pageSize);
-  const page = Math.max(0, Math.min(index, pages - 1));
+  // A quality edit or a new view can move the selected row to a different page.
+  const selected = initial?.expanded ?? initial?.checked;
+  const position = index == null && selected != null ? filtered.findIndex(row => row.id === selected) : -1;
+  const restoredPage = position >= 0 ? Math.floor(position / pageSize) : initial?.index ?? 0;
+  const page = Math.max(0, Math.min(index ?? restoredPage, pages - 1));
   const rows = filtered.slice(page * pageSize, (page + 1) * pageSize);
 
   return (
@@ -81,7 +100,14 @@ export default function EventResults({ data, incomplete, changeFilter }: Props) 
           </div>
           <ul className="divide-y divide-slate-100">
             {rows.map(row => (
-              <li key={row.id} className={'px-4 py-4 sm:px-6 ' + grid}>
+              <li key={row.id} id={'event-result-' + row.id} className={'px-4 py-4 sm:px-6 ' + grid}
+                onClickCapture={event => {
+                  const link = (event.target as Element).closest('a');
+                  if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+                    const detail = link.pathname.endsWith('/statystyki');
+                    remember({ sort, term, index: page, expanded: detail ? row.id : undefined, checked: detail ? undefined : row.id });
+                  }
+                }}>
                 <div className="min-w-0">
                   <h3 className="text-sm font-bold leading-relaxed text-slate-900 [overflow-wrap:anywhere]">{row.title}</h3>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -125,12 +151,12 @@ export default function EventResults({ data, incomplete, changeFilter }: Props) 
                       <dd className="font-bold text-slate-900">{rate(row.registrations, row.views)}</dd>
                     </div>
                   </dl>
-                  <Link prefetch={false} href={'/moje-wydarzenia/' + row.id + '/statystyki'}
+                  <Link prefetch={false} href={'/moje-wydarzenia/' + row.id + '/statystyki?days=' + data.timeframe_days + '&from=centrum'}
                     aria-label={'Statystyki wydarzenia „' + row.title + '”'}
                     className="mt-3 inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-primary-700 hover:underline">
                     Osobny raport wydarzenia <ArrowRight size={16} aria-hidden />
                   </Link>
-                  <p className="text-xs text-slate-600">Osobny raport ma własny zakres dat i uwzględnia też anulowane rejestracje.</p>
+                  <p className="text-xs text-slate-600">Raport otworzy się dla tego samego okresu.</p>
                 </div>
               </li>
             ))}

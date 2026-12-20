@@ -62,8 +62,8 @@ function placeName(event: Event): string {
   return venue;
 }
 
-function admission(event: Event): string {
-  if (event.is_fully_booked) return 'Brak wolnych miejsc.';
+function admission(event: Event, fullyBooked: boolean): string {
+  if (fullyBooked) return 'Brak wolnych miejsc.';
   if (event.status === 'closed') return 'Wydarzenie zamknięte.';
   switch (event.event_type) {
     case 'free': return 'Wstęp wolny.';
@@ -80,8 +80,9 @@ export function materialContent(event: Event, url: string) {
   const place = placeName(event);
   const profile = event.organizer_profile;
   const organizer = publicText(profile?.is_platform ? '' : profile?.name) || publicText(event.organizer);
-  const unavailable = event.is_fully_booked || event.status === 'closed';
-  const details = admission(event);
+  const fullyBooked = Boolean(event.is_fully_booked || event.registration_full);
+  const unavailable = fullyBooked || event.status === 'closed';
+  const details = admission(event, fullyBooked);
   const name = title.includes('„') ? title : '„' + title + '”';
   const headline = unavailable ? title : title === 'Wydarzenie' ? 'Zapraszamy na wydarzenie' : 'Zapraszamy na wydarzenie ' + name;
   const credit = organizer && 'Organizator – ' + organizer;
@@ -96,5 +97,5 @@ export function materialContent(event: Event, url: string) {
     /[.?!]$/.test(headline) ? headline : headline + '.',
     [date, place].filter(Boolean).join(' · '), credit, details, 'Więcej informacji na stronie ' + url,
   ].filter(Boolean).join('\n');
-  return { title, date, place, organizer, invitation, announcement };
+  return { title, date, place, organizer, invitation, announcement, fullyBooked };
 }

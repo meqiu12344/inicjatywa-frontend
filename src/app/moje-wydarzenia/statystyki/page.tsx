@@ -1,16 +1,16 @@
 'use client';
 
 import { OrganizerGuide } from '@/components/organizer/OrganizerGuide';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useOrganizerReport } from './useOrganizerReport';
 import { isAxiosError } from 'axios';
 import Link from 'next/link';
 import { ArrowLeft, CalendarDays, ChartNoAxesCombined, GraduationCap, ImagePlus, Plus, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { dates, type Metric } from './report';
+import { dates, reportDays, reportPeriods, type Metric } from './report';
 import { Highlights, Trend } from './Trend';
 import { ProfileOverview, Engagement } from './Overview';
-import EventResults from './EventResults';
+import EventResults, { type TableState } from './EventResults';
 import { QualitySummary } from './Quality';
 import { Suggestions } from './Suggestions';
 import { Achievements } from './GrowthPanel';
@@ -35,10 +35,25 @@ function Access({ guest }: { guest: boolean }) {
   );
 }
 
+// One return from an editor or report in this tab. Never put private search text in the URL or browser storage.
+type ReturnView = { owner: number; days: number; incomplete: boolean; table?: TableState; expires: number };
+let returnView: ReturnView | undefined;
+
 function Dashboard({ owner }: { owner: number }) {
-  const [days, setDays] = useState(30);
+  const [initial] = useState(() => {
+    if (typeof window === 'undefined') return;
+    const search = new URLSearchParams(window.location.search);
+    const saved = returnView?.owner === owner && returnView.expires > Date.now()
+      && !search.has('przewodnik') && !window.location.hash ? returnView : undefined;
+    return { ...saved, days: reportDays(search.get('days')) ?? saved?.days ?? 30 };
+  });
+  useEffect(() => { returnView = undefined; }, []);
+  const [days, setDays] = useState(initial?.days ?? 30);
   const [badgesOpen, setBadgesOpen] = useState(false);
-  const [incomplete, setIncomplete] = useState(false);
+  const [incomplete, setIncomplete] = useState(initial?.incomplete ?? false);
+  function remember(table?: TableState) {
+    returnView = { owner, days, incomplete, table, expires: Date.now() + 30 * 60_000 };
+  }
   const [resultsView, setResultsView] = useState(0);
   function showEvents(needsWork: boolean) {
     // The shortcut opens the entire list even after a previous search.
@@ -51,7 +66,11 @@ function Dashboard({ owner }: { owner: number }) {
   if (status === 401 || status === 403) return <Access guest={status === 401} />;
   const data = query.data;
   return (
-    <div className="mx-auto max-w-7xl space-y-5 px-3 py-5 sm:px-6 lg:py-8">
+    <div className="mx-auto max-w-7xl space-y-5 px-3 py-5 sm:px-6 lg:py-8"
+      onClickCapture={event => {
+        const link = (event.target as Element).closest('a');
+        if (link?.pathname.endsWith('/edytuj') && !event.ctrlKey && !event.metaKey && !event.shiftKey) remember();
+      }}>
       <header>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <Link href="/moje-wydarzenia" className="inline-flex min-h-8 items-center gap-2 text-sm font-semibold text-primary-700 hover:underline">
@@ -65,8 +84,16 @@ function Dashboard({ owner }: { owner: number }) {
             <label className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 bg-white px-2">
               <CalendarDays size={17} className="ml-1 shrink-0 text-primary-700" aria-hidden />
               <select data-guide="period" aria-label="Okres analizy" className="min-h-10 rounded-lg bg-white px-2 text-sm font-semibold text-slate-800"
-                value={days} onChange={event => setDays(Number(event.target.value))}>
-                {[7, 14, 30, 90].map(value => <option value={value} key={value}>Ostatnie {value} dni</option>)}
+                value={days} onChange={event => {
+                  setDays(Number(event.target.value));
+                  setResultsView(previous => previous + 1);
+                  const url = new URL(window.location.href);
+                  if (url.searchParams.has('days')) {
+                    url.searchParams.set('days', event.target.value);
+                    window.history.replaceState(null, '', url.href);
+                  }
+                }}>
+                {reportPeriods.map(value => <option value={value} key={value}>Ostatnie {value} dni</option>)}
               </select>
             </label>
             <button type="button" onClick={() => void query.refetch()} disabled={query.isFetching} aria-label="Odśwież wyniki" title="Odśwież wyniki"
@@ -105,7 +132,8 @@ function Dashboard({ owner }: { owner: number }) {
             <Trend data={data} metric={metric} select={setMetric} />
             <ProfileOverview data={data} />
           </div>
-          <EventResults key={days + '-' + resultsView} data={data} incomplete={incomplete} changeFilter={setIncomplete} />
+          <EventResults key={resultsView} data={data} incomplete={incomplete} changeFilter={setIncomplete}
+            initial={resultsView === 0 ? initial?.table : undefined} remember={remember} />
           <Engagement data={data} />
         </>
       )}

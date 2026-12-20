@@ -186,6 +186,8 @@ export interface Event extends RecurrenceInfo, EventClassification {
   registrations_count?: number;
   is_registered?: boolean;
   can_register?: boolean;
+  /** Manual closure or a full quota of confirmed ordinary registrations. */
+  registration_full?: boolean;
   is_fully_booked: boolean;
   needs_poster?: boolean;
   organizer_profile?: {

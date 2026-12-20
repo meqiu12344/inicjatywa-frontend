@@ -79,6 +79,30 @@ test.describe('Materiały organizatora', () => {
     await downloadGraphic(page, /^Kod QR/i, 1024, 1024);
   });
 
+  test('Pełna sala pozwala pobrać komunikat bez zachęt do zapisów', async ({ page, seed }) => {
+    const id = seed.events.retreat.id;
+    await page.route(url => url.pathname === '/api/events/' + id + '/', async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch();
+      const data = await response.json();
+      await route.fulfill({ response, json: {
+        ...data, event_type: 'free', participant_limit: 20, registrations_count: 20,
+        is_limited: false, is_fully_booked: false, registration_full: true,
+        meta_description: 'Zapisz się już teraz!',
+      } });
+    });
+    await page.goto(forEvent(id));
+    const main = page.getByRole('main');
+    await expect(main.getByText(/dodaliśmy informację o braku wolnych miejsc/)).toBeVisible();
+    const text = main.getByLabel('Tekst zaproszenia');
+    await expect(text).toHaveValue(/Brak wolnych miejsc/);
+    await expect(text).not.toHaveValue(/Zapraszamy|Zapisz się|Wstęp wolny/);
+    await main.getByRole('button', { name: 'Ogłoszenie parafialne' }).click();
+    await expect(text).toHaveValue(/Brak wolnych miejsc/);
+    await expect(text).not.toHaveValue(/Zapraszamy|Zapisz się|Wstęp wolny/);
+    await downloadGraphic(page, /^Post/i, 1080, 1350);
+  });
+
   test('Korekty materiałów nie przechodzą do kolejnego wydarzenia ani nie zmieniają oryginału', async ({ page, seed }) => {
     const main = page.getByRole('main');
     await page.goto(studio);

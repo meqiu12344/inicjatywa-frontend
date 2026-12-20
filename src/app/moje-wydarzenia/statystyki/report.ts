@@ -1,3 +1,9 @@
+export const reportPeriods = [7, 14, 30, 90];
+
+export function reportDays(value: string | null) {
+  return reportPeriods.find(days => String(days) === value);
+}
+
 export const metrics = {
   views: 'Wyświetlenia wydarzeń',
   ticket_clicks: 'Kliknięcia w bilety',

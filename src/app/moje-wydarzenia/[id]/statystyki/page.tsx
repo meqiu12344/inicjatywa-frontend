@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { rate, reportDays, reportPeriods } from '../../statystyki/report';
 import Link from 'next/link';
 import { 
   ArrowLeft, Eye, Users, TrendingUp, Smartphone, 
@@ -20,12 +21,14 @@ interface EventAnalytics {
   event_id: number;
   event_title: string;
   period_days: number;
+  period_start?: string;
+  as_of?: string;
+  cancelled_registrations?: number;
   total_views: number;
   all_time_views: number;
   unique_visitors: number;
   unidentified_views: number;
   total_registrations: number;
-  conversion_rate: number;
   views_by_day: Array<{ date: string; count: number }>;
   device_breakdown: { mobile: number; desktop: number; tablet: number };
   top_referrers: Array<{ referrer: string; count: number }>;
@@ -35,18 +38,26 @@ interface EventAnalytics {
 const COLORS = ['#6366f1', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6'];
 
 export default function EventStatisticsPage() {
-  const params = useParams();
-  const eventId = params.id as string;
-  const { isAuthenticated } = useAuth();
-  const [timeframe, setTimeframe] = useState(30);
+  return <Suspense fallback={<p role="status">Wczytuję statystyki…</p>}><EventStatistics /></Suspense>;
+}
+
+function EventStatistics() {
+  const { id: eventId } = useParams<{ id: string }>();
+  const { isAuthenticated, user } = useAuth();
+  const router = useRouter();
+  const search = useSearchParams();
+  const timeframe = reportDays(search.get('days')) ?? 30;
+  const fromDashboard = search.get('from') === 'centrum';
+  const dashboard = '/moje-wydarzenia/statystyki?days=' + timeframe;
 
   const { data: analytics, isLoading, error } = useQuery<EventAnalytics>({
-    queryKey: ['event-analytics', eventId, timeframe],
+    queryKey: ['event-analytics', user?.id, eventId, timeframe],
     queryFn: async () => {
       const response = await apiClient.get(`/statistics/events/${eventId}/?days=${timeframe}`);
       return response.data;
     },
-    enabled: isAuthenticated && !!eventId,
+    enabled: isAuthenticated && !!user?.id && !!eventId,
+    gcTime: 0,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
@@ -79,8 +90,8 @@ export default function EventStatisticsPage() {
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="text-center">
           <h1 className="text-2xl font-bold text-gray-900 mb-4">Błąd ładowania statystyk</h1>
-          <Link href="/moje-wydarzenia" className="text-indigo-600 hover:underline">
-            Wróć do wydarzeń
+          <Link href={fromDashboard ? dashboard : '/moje-wydarzenia'} className="text-indigo-600 hover:underline">
+            {fromDashboard ? 'Wróć do Centrum Rozwoju Organizatora' : 'Wróć do wydarzeń'}
           </Link>
         </div>
       </div>
@@ -99,11 +110,11 @@ export default function EventStatisticsPage() {
         {/* Header */}
         <div className="mb-8">
           <Link
-            href={`/moje-wydarzenia/${eventId}/edytuj`}
+            href={fromDashboard ? dashboard : `/moje-wydarzenia/${eventId}/edytuj`}
             className="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-4"
           >
             <ArrowLeft className="w-5 h-5" />
-            Powrót do wydarzenia
+            {fromDashboard ? 'Wróć do Centrum Rozwoju Organizatora' : 'Powrót do wydarzenia'}
           </Link>
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
@@ -116,14 +127,12 @@ export default function EventStatisticsPage() {
             <div className="flex items-center gap-2">
               <span className="text-sm text-gray-500">Okres:</span>
               <select
+                aria-label="Okres analizy"
                 value={timeframe}
-                onChange={(e) => setTimeframe(Number(e.target.value))}
+                onChange={(e) => router.replace('?days=' + e.target.value + (fromDashboard ? '&from=centrum' : ''), { scroll: false })}
                 className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
               >
-                <option value={7}>7 dni</option>
-                <option value={14}>14 dni</option>
-                <option value={30}>30 dni</option>
-                <option value={90}>90 dni</option>
+                {reportPeriods.map(days => <option value={days} key={days}>{days} dni</option>)}
               </select>
             </div>
           </div>
@@ -162,6 +171,9 @@ export default function EventStatisticsPage() {
               <div>
                 <p className="text-sm text-gray-500">Rejestracje</p>
                 <p className="text-3xl font-bold text-gray-900">{analytics.total_registrations}</p>
+                {analytics.cancelled_registrations != null && (
+                  <p className="mt-1 text-sm text-gray-600">Anulowane osobno · {analytics.cancelled_registrations}</p>
+                )}
               </div>
               <div className="p-3 bg-amber-100 rounded-full">
                 <Calendar className="w-6 h-6 text-amber-600" />
@@ -173,7 +185,7 @@ export default function EventStatisticsPage() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-500">Konwersja</p>
-                <p className="text-3xl font-bold text-gray-900">{analytics.conversion_rate}%</p>
+                <p className="text-3xl font-bold text-gray-900">{rate(analytics.total_registrations, analytics.total_views)}</p>
               </div>
               <div className="p-3 bg-purple-100 rounded-full">
                 <TrendingUp className="w-6 h-6 text-purple-600" />
@@ -183,7 +195,11 @@ export default function EventStatisticsPage() {
         </div>
 
         <div className="bg-white rounded-xl shadow-lg p-6 mb-8 text-sm text-gray-600 space-y-2">
-          <p>Wszystkie dane i wykresy poniżej dotyczą ostatnich {analytics.period_days} dni. Licznik na liście wydarzeń obejmuje cały okres.</p>
+          {analytics.period_start && analytics.as_of ? (
+            <p>{analytics.period_start} – {analytics.as_of.slice(0, 10)} · do {analytics.as_of.slice(11, 16)} czasu polskiego.
+              {' '}Rejestracje i konwersja pomijają anulowane zapisy. Liczy się dzień zgłoszenia.</p>
+          ) : <p>Ostatnie {analytics.period_days} dni.</p>}
+          <p>Licznik na liście wydarzeń obejmuje cały okres.</p>
           <p>Wejście oznacza otwarcie widocznej strony wydarzenia w przeglądarce. Powtórne wejścia tej samej sesji lub konta liczymy raz na 30 minut. Własne wizyty Organizatora i wizyty administracji są pomijane.</p>
           <p>Widoczna karta oznacza co najmniej połowę karty na ekranie przez sekundę lub kliknięcie karty, także jej plakatu. Widoczność i kliknięcia liczymy osobno, raz na 30 minut dla sesji lub konta.</p>
           <p>Tryb incognito bez logowania to oddzielna sesja. Sesje i konta nie oznaczają liczby różnych osób. Konwersja to liczba rejestracji podzielona przez wejścia w szczegóły.</p>
@@ -199,11 +215,11 @@ export default function EventStatisticsPage() {
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis 
                     dataKey="date" 
-                    tickFormatter={(value) => new Date(value).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' })}
+                    tickFormatter={(value) => new Date(value).toLocaleDateString('pl-PL', { timeZone: 'UTC', day: 'numeric', month: 'short' })}
                   />
                   <YAxis />
                   <Tooltip 
-                    labelFormatter={(value) => new Date(value).toLocaleDateString('pl-PL')}
+                    labelFormatter={(value) => new Date(value).toLocaleDateString('pl-PL', { timeZone: 'UTC' })}
                     formatter={(value: number | undefined) => [value ?? 0, 'Wejścia w szczegóły']}
                   />
                   <Line type="monotone" dataKey="count" stroke="#6366f1" strokeWidth={2} dot={{ fill: '#6366f1' }} />
