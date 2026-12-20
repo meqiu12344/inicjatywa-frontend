@@ -35,7 +35,7 @@ test('Comparison labels preserve both years and hidden events are not marked pub
 
 test('Organizer CSV contains the selected dates, safely quoted titles and no private fields', async () => {
   const { downloadReport, anchor, metrics } = load();
-  const event = { id: 11, status: 'public', visible: true, title: '  =SUM(2;3) "A"\r\nB', email: 'private@example.test' };
+  const event = { id: 11, quality: { score: 75 }, status: 'public', visible: true, title: '  =SUM(2;3) "A"\r\nB', email: 'private@example.test' };
   for (const key of Object.keys(metrics)) event[key] = 4;
   downloadReport([event], [{ date: '2026-03-01' }, { date: '2026-03-07' }]);
   assert.ok(anchor.clicked);
@@ -43,5 +43,6 @@ test('Organizer CSV contains the selected dates, safely quoted titles and no pri
   const output = await anchor.blob.text();
   assert.equal(output.split('\n').length, 2);
   assert.ok(output.includes(`"2026-03-01";"2026-03-07";"11";"'  =SUM(2;3) ""A""  B"`));
+  assert.ok(output.includes('"Jakość (0–100)"') && output.includes('"Publiczne";"75"'));
   assert.ok(!output.includes('private') && !output.includes('obserwacje profilu'));
 });

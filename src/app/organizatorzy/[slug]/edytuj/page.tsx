@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import ImageCropper from '@/components/ImageCropper';
@@ -30,16 +30,40 @@ interface OrganizerProfile {
   youtube: string | null;
   twitter: string | null;
   city: string;
-  is_public: boolean;
+  is_public?: boolean;
   can_edit?: boolean;
 }
 
+const dashboard = '/moje-wydarzenia/statystyki';
+const qualityFields = ['name', 'description', 'logo', 'contact', 'website'] as const;
+type QualityField = typeof qualityFields[number];
+
 export default function EditOrganizerPage() {
+  return (
+    <Suspense fallback={<p role="status" className="p-8 text-center">Wczytuję profil…</p>}>
+      <OrganizerEditor />
+    </Suspense>
+  );
+}
+
+function OrganizerEditor() {
   const params = useParams();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user, isAuthenticated } = useAuth();
   const slug = params.slug as string;
+  const requested = useSearchParams().get('uzupelnij');
+  const target = qualityFields.find(field => field === requested);
+  const returnTo = target ? dashboard : `/organizatorzy/${slug}`;
+
+  function fieldProps(field: QualityField, base = '') {
+    return {
+      id: 'organizer-' + field,
+      'data-quality-field': field,
+      className: base + (field === target ? ' scroll-mt-32 rounded-xl ring-2 ring-primary-500 ring-offset-4' : ''),
+      'data-quality-active': field === target ? 'true' : undefined,
+    };
+  }
 
   const [formData, setFormData] = useState<Partial<OrganizerProfile>>({});
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
@@ -48,7 +72,7 @@ export default function EditOrganizerPage() {
 
   // Fetch organizer data
   const { data: organizer, isLoading, error, dataUpdatedAt: organizerUpdatedAt } = useQuery<OrganizerProfile>({
-    queryKey: ['organizer-edit', slug],
+    queryKey: ['organizer-edit', slug, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/organizers/${slug}/`);
       return response.data;
@@ -70,13 +94,22 @@ export default function EditOrganizerPage() {
         youtube: organizer.youtube || '',
         twitter: organizer.twitter || '',
         city: organizer.city,
-        is_public: organizer.is_public,
       });
       if (organizer.logo) {
         setLogoPreview(bustCache(organizer.logo, organizerUpdatedAt));
       }
     }
   }, [organizer, organizerUpdatedAt]);
+
+  useEffect(() => {
+    if (!target || !organizer?.id || organizer.can_edit === false) return;
+    const frame = requestAnimationFrame(() => {
+      const field = document.getElementById('organizer-' + target);
+      field?.scrollIntoView({ block: 'center' });
+      field?.querySelector<HTMLElement>('input, textarea')?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [target, organizer?.id, organizer?.can_edit]);
 
   // Update mutation
   const updateMutation = useMutation({
@@ -90,7 +123,8 @@ export default function EditOrganizerPage() {
       toast.success('Profil organizatora został zaktualizowany');
       queryClient.invalidateQueries({ queryKey: ['organizer', slug] });
       queryClient.invalidateQueries({ queryKey: ['organizer-edit', slug] });
-      router.push(`/organizatorzy/${slug}`);
+      queryClient.invalidateQueries({ queryKey: ['organizer-dashboard'] });
+      router.push(returnTo);
     },
     onError: (error: unknown) => {
       toast.error(getErrorMessage(error, 'Błąd podczas aktualizacji profilu'));
@@ -115,6 +149,7 @@ export default function EditOrganizerPage() {
       }
       queryClient.invalidateQueries({ queryKey: ['organizer', slug] });
       queryClient.invalidateQueries({ queryKey: ['organizer-edit', slug] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-dashboard'] });
     },
     onError: (error: any) => {
       toast.error(getErrorMessage(error, 'Nie udało się zaktualizować logo'));
@@ -219,11 +254,11 @@ export default function EditOrganizerPage() {
         {/* Header */}
         <div className="mb-8">
           <Link
-            href={`/organizatorzy/${slug}`}
+            href={returnTo}
             className="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-4"
           >
             <ArrowLeft className="w-5 h-5" />
-            Powrót do profilu
+            {target ? 'Wróć do Centrum Rozwoju Organizatora' : 'Powrót do profilu'}
           </Link>
           <h1 className="text-3xl font-bold text-gray-900 flex items-center gap-3">
             <Building2 className="w-8 h-8 text-indigo-600" />
@@ -233,9 +268,9 @@ export default function EditOrganizerPage() {
 
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Logo */}
-          <div className="bg-white rounded-xl shadow-lg p-6">
+          <div {...fieldProps('logo', 'bg-white rounded-xl shadow-lg p-6')}>
             <h2 className="text-lg font-semibold text-gray-900 mb-4">Logo organizacji</h2>
-            <div className="flex items-center gap-6">
+            <div className="flex flex-wrap items-center gap-6">
               <div className="relative w-24 h-24 rounded-full bg-gray-100 flex items-center justify-center overflow-hidden">
                 {logoPreview ? (
                   <Image
@@ -260,9 +295,9 @@ export default function EditOrganizerPage() {
                   accept="image/*"
                   onChange={handleLogoChange}
                   disabled={uploadLogoMutation.isPending}
-                  className="hidden"
+                  className="peer sr-only"
                 />
-                <span className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg ${uploadLogoMutation.isPending ? 'bg-gray-100 text-gray-400' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
+                <span className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg peer-focus-visible:ring-2 peer-focus-visible:ring-primary-600 ${uploadLogoMutation.isPending ? 'bg-gray-100 text-gray-400' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
                   <Upload className="w-4 h-4" />
                   {uploadLogoMutation.isPending ? 'Zapisywanie...' : 'Zmień logo'}
                 </span>
@@ -282,12 +317,13 @@ export default function EditOrganizerPage() {
           <div className="bg-white rounded-xl shadow-lg p-6 space-y-4">
             <h2 className="text-lg font-semibold text-gray-900 mb-4">Podstawowe informacje</h2>
             
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+            <div {...fieldProps('name')}>
+              <label htmlFor="org-name" className="block text-sm font-medium text-gray-700 mb-2">
                 Nazwa organizacji *
               </label>
               <input
                 type="text"
+                id="org-name"
                 value={formData.name || ''}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
@@ -295,11 +331,12 @@ export default function EditOrganizerPage() {
               />
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+            <div {...fieldProps('description')}>
+              <label htmlFor="org-description" className="block text-sm font-medium text-gray-700 mb-2">
                 Opis
               </label>
               <textarea
+                id="org-description"
                 value={formData.description || ''}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                 rows={5}
@@ -320,10 +357,11 @@ export default function EditOrganizerPage() {
             </div>
 
             <div className="flex items-center gap-3">
+              {/* The public GET omits visibility. PATCH it only after an explicit user change. */}
               <input
                 type="checkbox"
                 id="is_public"
-                checked={formData.is_public || false}
+                checked={formData.is_public ?? organizer.is_public ?? true}
                 onChange={(e) => setFormData({ ...formData, is_public: e.target.checked })}
                 className="w-5 h-5 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
               />
@@ -337,44 +375,51 @@ export default function EditOrganizerPage() {
           <div className="bg-white rounded-xl shadow-lg p-6 space-y-4">
             <h2 className="text-lg font-semibold text-gray-900 mb-4">Dane kontaktowe</h2>
             
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+            <div {...fieldProps('website')}>
+              <label htmlFor="org-website" className="block text-sm font-medium text-gray-700 mb-2">
                 <Globe className="w-4 h-4 inline mr-2" />
                 Strona internetowa
               </label>
               <input
                 type="text" inputMode="url"
+                id="org-website"
                 value={formData.website || ''}
                 onChange={(e) => setFormData({ ...formData, website: e.target.value })}
                 placeholder="https://example.com"
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               />
+              {target === 'website' && <p className="mt-2 text-sm text-primary-800">Możesz też podać link do profilu w mediach społecznościowych poniżej.</p>}
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                <Mail className="w-4 h-4 inline mr-2" />
-                Email kontaktowy
-              </label>
-              <input
-                type="email"
-                value={formData.email || ''}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-              />
-            </div>
+            <div {...fieldProps('contact', 'space-y-4')}>
+              {target === 'contact' && <p className="text-sm text-primary-800">Podaj publiczny adres e-mail lub telefon organizacji.</p>}
+              <div>
+                <label htmlFor="org-email" className="block text-sm font-medium text-gray-700 mb-2">
+                  <Mail className="w-4 h-4 inline mr-2" />
+                  Email kontaktowy
+                </label>
+                <input
+                  type="email"
+                  id="org-email"
+                  value={formData.email || ''}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                />
+              </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                <Phone className="w-4 h-4 inline mr-2" />
-                Telefon
-              </label>
-              <input
-                type="tel"
-                value={formData.phone || ''}
-                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-              />
+              <div>
+                <label htmlFor="org-phone" className="block text-sm font-medium text-gray-700 mb-2">
+                  <Phone className="w-4 h-4 inline mr-2" />
+                  Telefon
+                </label>
+                <input
+                  type="tel"
+                  id="org-phone"
+                  value={formData.phone || ''}
+                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                />
+              </div>
             </div>
           </div>
 
@@ -440,9 +485,9 @@ export default function EditOrganizerPage() {
           </div>
 
           {/* Submit */}
-          <div className="flex justify-end gap-4">
+          <div className="flex flex-wrap justify-end gap-4">
             <Link
-              href={`/organizatorzy/${slug}`}
+              href={returnTo}
               className="px-6 py-3 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
             >
               Anuluj

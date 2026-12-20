@@ -11,6 +11,7 @@ import { dates, type Metric, type Report } from './report';
 import { Highlights, Trend } from './Trend';
 import { ProfileOverview, Engagement } from './Overview';
 import EventResults from './EventResults';
+import { QualitySummary } from './Quality';
 
 const primary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800';
 const login = '/logowanie?redirect=%2Fmoje-wydarzenia%2Fstatystyki';
@@ -28,6 +29,13 @@ function Access({ guest }: { guest: boolean }) {
 
 function Dashboard({ owner }: { owner: number }) {
   const [days, setDays] = useState(30);
+  const [incomplete, setIncomplete] = useState(false);
+  const [resultsView, setResultsView] = useState(0);
+  function showEvents(needsWork: boolean) {
+    // The shortcut opens the entire list even after a previous search.
+    setIncomplete(needsWork);
+    setResultsView(previous => previous + 1);
+  }
   const [metric, setMetric] = useState<Metric>('views');
   const query = useQuery({
     queryKey: ['organizer-dashboard', owner, days],
@@ -79,12 +87,13 @@ function Dashboard({ owner }: { owner: number }) {
         </div>
       ) : data && (
         <>
+          <QualitySummary data={data} showEvents={showEvents} />
           <Highlights data={data} metric={metric} select={setMetric} />
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(320px,1fr)]">
             <Trend data={data} metric={metric} select={setMetric} />
             <ProfileOverview data={data} />
           </div>
-          <EventResults key={days} data={data} />
+          <EventResults key={days + '-' + resultsView} data={data} incomplete={incomplete} changeFilter={setIncomplete} />
           <Engagement data={data} />
         </>
       )}

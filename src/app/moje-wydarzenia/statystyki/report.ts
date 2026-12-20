@@ -15,8 +15,20 @@ export type Metric = keyof typeof metrics;
 type Activity = Record<Metric, number>;
 export type Period = Activity & { visitors: number };
 export type Day = Activity & { date: string };
+export type QualityCheck = {
+  key: string;
+  points: number;
+  met: boolean;
+  minimum?: number;
+  length?: number;
+  external?: boolean;
+  pending?: boolean;
+  permanent?: boolean;
+  nationwide?: boolean;
+};
+export type Quality = { score: number; checks: QualityCheck[] };
 export type EventRow = Omit<Activity, 'follows'> & {
-  id: number; slug: string; title: string; visible: boolean; status: string;
+  id: number; slug: string; title: string; visible: boolean; status: string; quality?: Quality;
 };
 export type Report = {
   owner_id: number;
@@ -26,7 +38,7 @@ export type Report = {
   previous: Period;
   daily: Day[];
   previous_daily: Day[];
-  profiles: { id: number; name: string; slug: string | null; followers: number; rank: number | null }[];
+  profiles: { id: number; name: string; slug: string | null; followers: number; rank: number | null; quality?: Quality }[];
   device_breakdown: { desktop: number; mobile: number; tablet: number; other: number };
   event_count: number;
   public_count: number;
@@ -74,8 +86,8 @@ export function downloadReport(rows: EventRow[], days: Day[]) {
   const to = days[days.length - 1].date;
   const columns = (Object.keys(metrics) as Metric[]).filter(key => key !== 'follows');
   const content = [
-    ['Od', 'Do', 'ID', 'Wydarzenie', 'Status', ...columns.map(key => metrics[key])],
-    ...rows.map(row => [from, to, row.id, row.title, status(row), ...columns.map(key => row[key])]),
+    ['Od', 'Do', 'ID', 'Wydarzenie', 'Status', 'Jakość (0–100)', ...columns.map(key => metrics[key])],
+    ...rows.map(row => [from, to, row.id, row.title, status(row), row.quality?.score ?? '', ...columns.map(key => row[key])]),
   ].map(row => row.map(csvCell).join(';')).join('\r\n');
   const url = URL.createObjectURL(new Blob(['\uFEFF', content], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');

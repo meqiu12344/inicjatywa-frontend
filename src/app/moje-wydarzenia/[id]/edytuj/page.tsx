@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { KeyboardEvent, ClipboardEvent } from 'react';
 import { use } from 'react';
 import { useForm } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Calendar, Save, Ticket, BarChart3, ArrowLeft, AlertTriangle, MapPin, MapPinned, Globe, ExternalLink } from 'lucide-react';
 import { format } from 'date-fns';
@@ -71,6 +71,10 @@ interface EditEventFormData {
   meta_description: string;
 }
 
+const dashboard = '/moje-wydarzenia/statystyki';
+const qualityFields = ['title', 'graphic', 'description', 'meta', 'dates', 'location', 'online', 'price', 'tickets'] as const;
+type QualityField = typeof qualityFields[number];
+
 interface Props {
   params: Promise<{ id: string }>;
 }
@@ -78,6 +82,8 @@ interface Props {
 export default function EditEventPage({ params }: Props) {
   const resolvedParams = use(params);
   const router = useRouter();
+  const requested = useSearchParams().get('uzupelnij');
+  const target = qualityFields.find(field => field === requested);
   const queryClient = useQueryClient();
   const { isAuthenticated, user } = useAuthStore();
   const hydrated = useHydration();
@@ -173,6 +179,24 @@ export default function EditEventPage({ params }: Props) {
   const isTicketsDisabled = watchEventType !== 'platform';
   const hasSoldTickets = (ticketTypes || []).some((t: any) => (t.quantity_sold ?? 0) > 0);
 
+  // Some sections mount only after the API response resets the form (e.g. paid tickets).
+  const focusSection = useCallback((section: HTMLDivElement | null) => {
+    if (!section) return;
+    requestAnimationFrame(() => {
+      if (!section.isConnected) return;
+      section.focus({ preventScroll: true });
+      section.scrollIntoView({ block: 'start' });
+    });
+  }, []);
+
+  function qualitySection(field: QualityField, className = '') {
+    if (field !== target) return { className };
+    return {
+      ref: focusSection, id: 'quality-' + field, tabIndex: -1,
+      className: className + ' scroll-mt-40 rounded-lg ring-2 ring-primary-500 ring-offset-4 outline-none',
+    };
+  }
+
   // ---- Date / time copy-paste support -------------------------------------
   // Native <input type="date|time"> do not accept pasted text in Chrome/Edge,
   // so we parse the clipboard ourselves (via the paste event where available,
@@ -241,9 +265,10 @@ export default function EditEventPage({ params }: Props) {
   // Sesja jest w localStorage — przed hydratacją store'a isAuthenticated jest zawsze false.
   useEffect(() => {
     if (hydrated && !isAuthenticated) {
-      router.push(`/logowanie?redirect=/moje-wydarzenia/${eventId}/edytuj`);
+      const edit = `/moje-wydarzenia/${eventId}/edytuj`;
+      router.push('/logowanie?redirect=' + (target ? encodeURIComponent(edit + '?uzupelnij=' + target) : edit));
     }
-  }, [hydrated, isAuthenticated, router, eventId]);
+  }, [hydrated, isAuthenticated, router, eventId, target]);
 
   useEffect(() => {
     if (!event) return;
@@ -521,6 +546,10 @@ export default function EditEventPage({ params }: Props) {
 
   const updateMutation = useMutation({
     mutationFn: async (data: EditEventFormData) => {
+      // Omitting the country would recreate an unchanged foreign venue in Poland.
+      const venue = event?.location;
+      const sameForeignVenue = locationType === 'foreign' && venue && /^[A-Z]{2}$/.test(venue.country)
+        && venue.city === data.location_city && (venue.address || '') === data.location_address;
       const payload = {
         title: data.title,
         description: description,
@@ -541,6 +570,7 @@ export default function EditEventPage({ params }: Props) {
         online_event: needsOnlineLink(data.location_type),
         online_link: needsOnlineLink(data.location_type) ? (data.online_link || undefined) : undefined,
         location: needsVenue(data.location_type) ? {
+          country: sameForeignVenue ? venue.country : undefined,
           address: data.location_address || undefined,
           city: data.location_city,
           postal_code: data.location_postal_code || undefined,
@@ -565,11 +595,12 @@ export default function EditEventPage({ params }: Props) {
       queryClient.invalidateQueries({ queryKey: ['events', 'detail', event?.slug] });
       queryClient.invalidateQueries({ queryKey: ['events'] });
       queryClient.invalidateQueries({ queryKey: ['my-events'] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-dashboard'] });
       
       toast.success('Wydarzenie zostało zapisane!');
       // Małe opóźnienie, żeby toast był widoczny przed przekierowaniem
       setTimeout(() => {
-        router.push(`/wydarzenia/${event?.slug}`);
+        router.push(target ? dashboard : `/wydarzenia/${event?.slug}`);
       }, 500);
     },
     onError: (error: any) => {
@@ -588,17 +619,17 @@ export default function EditEventPage({ params }: Props) {
 
   if (!hydrated || !isAuthenticated) return null;
 
-  const backHref = event?.slug
+  const backHref = target ? dashboard : event?.slug
     ? `/wydarzenia/${event.slug}`
     : '/moje-wydarzenia';
 
   return (
     <div className="min-h-screen bg-gray-50 py-8">
       <div className="container mx-auto px-4 max-w-5xl">
-        <div className="flex items-center gap-3 mb-6">
+        <div className="flex flex-wrap items-center gap-3 mb-6">
           <Link href={backHref} className="btn-secondary">
             <ArrowLeft className="w-4 h-4" />
-            Wróć
+            {target ? 'Wróć do oceny' : 'Wróć'}
           </Link>
           <h1 className="text-2xl font-bold text-gray-900">Edytuj wydarzenie</h1>
         </div>
@@ -640,13 +671,13 @@ export default function EditEventPage({ params }: Props) {
 
               {activeTab === 'basic' && (
                 <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-6">
-                  <div>
+                  <div {...qualitySection('title')}>
                     <label className="block text-sm font-medium text-gray-700 mb-2">Tytuł</label>
                     <input {...register('title')} className="input w-full" />
                   </div>
 
                   {/* Grafika wydarzenia: gotowa Karta IK albo własny plakat */}
-                  <div>
+                  <div {...qualitySection('graphic')}>
                     <label className="block text-sm font-medium text-gray-700 mb-2">Grafika wydarzenia</label>
                     {event?.needs_poster ? (
                       <p className="text-sm text-gray-600">
@@ -676,7 +707,7 @@ export default function EditEventPage({ params }: Props) {
                     )}
                   </div>
 
-                  <div>
+                  <div {...qualitySection('description')}>
                     <label className="block text-sm font-medium text-gray-700 mb-2">Opis</label>
                     <CKEditorWrapper
                       value={description}
@@ -685,7 +716,7 @@ export default function EditEventPage({ params }: Props) {
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
+                    <div {...(watchEventType !== 'paid' ? qualitySection('price') : {})}>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Rodzaj wydarzenia</label>
                       <select
                         {...register('event_type')}
@@ -743,13 +774,13 @@ export default function EditEventPage({ params }: Props) {
                         </div>
                       )}
                     </div>
-                    <div>
+                    <div {...qualitySection('meta')}>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Meta opis (SEO)</label>
                       <input {...register('meta_description')} className="input w-full" />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div {...qualitySection('dates', 'grid grid-cols-1 md:grid-cols-2 gap-4')}>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Data rozpoczęcia (godzina opcjonalnie)</label>
                       <div className="grid grid-cols-2 gap-2">
@@ -806,7 +837,7 @@ export default function EditEventPage({ params }: Props) {
                   </div>
 
                   {watchOnlineEvent && (
-                    <div>
+                    <div {...qualitySection('online')}>
                       <label className="block text-sm font-medium text-gray-700 mb-2">{watchLocationType === 'broadcast' ? 'Link do transmisji' : 'Link online'}</label>
                       <input {...register('online_link')} className="input w-full" />
                     </div>
@@ -820,7 +851,7 @@ export default function EditEventPage({ params }: Props) {
                   )}
 
                   {watchNeedsVenue && (
-                    <div className="space-y-4">
+                    <div {...qualitySection('location', 'space-y-4')}>
                       <div className="flex gap-3">
                         <button
                           type="button"
@@ -1094,7 +1125,7 @@ export default function EditEventPage({ params }: Props) {
                   {watchEventType === 'paid' && (
                     <div className="bg-gray-50 rounded-xl p-4 space-y-4">
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
+                        <div {...qualitySection('price')}>
                           <label className="block text-sm font-medium text-gray-700 mb-2">Cena biletu (PLN)</label>
                           <input
                             type="number"
@@ -1104,7 +1135,7 @@ export default function EditEventPage({ params }: Props) {
                             className="input w-full"
                           />
                         </div>
-                        <div>
+                        <div {...qualitySection('tickets')}>
                           <label className="block text-sm font-medium text-gray-700 mb-2">Link do biletów zewnętrznych</label>
                           <div className="flex items-center gap-2">
                             <input
