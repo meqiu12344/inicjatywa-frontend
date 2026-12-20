@@ -547,9 +547,19 @@ export default function ProfilePage() {
                     href="/moje-wydarzenia"
                     className="inline-flex items-center gap-2 px-3 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/30 rounded-lg text-sm font-medium transition-colors"
                   >
-                    <ChartLine className="w-4 h-4" />
+                    <Calendar className="w-4 h-4" aria-hidden />
                     Moje wydarzenia
                   </Link>
+                  {organizerData.status === 'approved' && (
+                    <Link
+                      href="/moje-wydarzenia/statystyki"
+                      prefetch={false}
+                      className="inline-flex items-center gap-2 px-3 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/30 rounded-lg text-sm font-medium transition-colors"
+                    >
+                      <ChartLine className="w-4 h-4 shrink-0" aria-hidden />
+                      Centrum Rozwoju Organizatora
+                    </Link>
+                  )}
                   <Link
                     href="/bilety/organizator/wyplaty"
                     className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 text-white border border-emerald-500/30 rounded-lg text-sm font-medium transition-colors"

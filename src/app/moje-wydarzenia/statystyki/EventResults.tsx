@@ -1,0 +1,120 @@
+import Link from 'next/link';
+import { useMemo, useState } from 'react';
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Download, Search } from 'lucide-react';
+import { count, downloadReport, metrics, rate, status, type Report } from './report';
+
+const columns = [
+  ['views', 'Wyświetlenia'], ['ticket_clicks', 'Bilety'], ['registrations', 'Rejestracje'], ['saves', 'Obserwacje'],
+] as const;
+type SortKey = typeof columns[number][0];
+const pageSize = 6;
+const nav = 'inline-flex min-h-10 items-center gap-1 rounded-xl border border-slate-200 px-2 text-sm font-semibold text-primary-700 hover:bg-primary-50 disabled:opacity-40';
+const grid = 'lg:grid lg:grid-cols-[minmax(0,1.9fr)_minmax(0,2fr)_8rem] lg:items-center lg:gap-4';
+
+export default function EventResults({ data }: { data: Report }) {
+  const [expanded, setExpanded] = useState<number>();
+  const [sort, setSort] = useState<SortKey>('views');
+  const [term, setTerm] = useState('');
+  const [index, setIndex] = useState(0);
+  const filtered = useMemo(() => {
+    const query = term.trim().toLocaleLowerCase('pl');
+    return data.events.filter(row => row.title.toLocaleLowerCase('pl').includes(query))
+      .sort((a, b) => b[sort] - a[sort]);
+  }, [term, data.events, sort]);
+  const pages = Math.ceil(filtered.length / pageSize);
+  const page = Math.max(0, Math.min(index, pages - 1));
+  const rows = filtered.slice(page * pageSize, (page + 1) * pageSize);
+
+  return (
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-6">
+        <div>
+          <h2 className="text-xl font-bold tracking-tight text-slate-900">Wyniki wydarzeń</h2>
+          <p className="mt-1 text-sm text-slate-600">Bilety oznaczają kliknięcia w link do zakupu. Plik obejmuje wszystkie wyniki wyszukiwania.</p>
+        </div>
+        <button type="button" disabled={!rows.length} onClick={() => downloadReport(filtered, data.daily)}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-primary-200 px-4 text-sm font-semibold text-primary-700 hover:bg-primary-50 disabled:opacity-50">
+          <Download size={17} aria-hidden /> Pobierz CSV
+        </button>
+      </div>
+      {!data.events.length ? (
+        <div className="px-5 pb-6 text-sm text-slate-600">
+          Nie masz jeszcze wydarzeń. <Link className="font-semibold text-primary-700 hover:underline" href="/wydarzenia/dodaj">Dodaj pierwsze wydarzenie</Link>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-4 sm:px-6">
+            <label className="relative min-w-0 grow sm:max-w-md">
+              <Search size={17} className="pointer-events-none absolute top-3.5 left-3 text-slate-500" aria-hidden />
+              <input type="search" aria-label="Szukaj wydarzenia" placeholder="Szukaj wydarzenia" value={term}
+                onChange={e => { setTerm(e.target.value); setIndex(0); }}
+                className="min-h-11 w-full rounded-xl border border-slate-200 py-2 pr-3 pl-10 text-base outline-primary-600 sm:text-sm" />
+            </label>
+            <label className="flex max-w-full items-center gap-2 text-sm text-slate-600">
+              Sortuj
+              <select aria-label="Sortuj malejąco" value={sort} onChange={e => { setSort(e.target.value as SortKey); setIndex(0); }}
+                className="min-h-11 min-w-0 rounded-xl border border-slate-200 bg-white px-2 text-sm text-slate-900">
+                {columns.map(([key]) => <option key={key} value={key}>{metrics[key]}</option>)}
+              </select>
+            </label>
+          </div>
+          <div aria-hidden className={'hidden bg-slate-50 px-6 py-3 text-xs font-semibold text-slate-600 ' + grid}>
+            <span>Wydarzenie</span>
+            <div className="grid grid-cols-4 text-center">{columns.map(([key, label]) => <span key={key}>{label}</span>)}</div>
+          </div>
+          <ul className="divide-y divide-slate-100">
+            {rows.map(row => (
+              <li key={row.id} className={'px-4 py-4 sm:px-6 ' + grid}>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold leading-relaxed text-slate-900 [overflow-wrap:anywhere]">{row.title}</h3>
+                  <span className="mt-1 block text-xs text-slate-500">{status(row)} · #{row.id}</span>
+                </div>
+                <dl className="my-3 grid grid-cols-2 gap-y-3 sm:grid-cols-4 sm:text-center lg:my-0">
+                  {columns.map(([key, label]) => (
+                    <div key={key}>
+                      <dt className="text-xs text-slate-500 lg:sr-only">{label}</dt>
+                      <dd className={'font-semibold tabular-nums ' + (key === sort ? 'text-primary-700' : 'text-slate-800')}>{count(row[key])}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <button type="button" aria-expanded={expanded === row.id}
+                  aria-controls={'event-summary-' + row.id} aria-label={'Szczegóły wyników „' + row.title + '”'}
+                  onClick={() => setExpanded(expanded === row.id ? undefined : row.id)}
+                  className="inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-primary-700 hover:underline lg:justify-self-end">
+                  {expanded === row.id ? 'Zwiń' : 'Szczegóły'} <ChevronDown size={16} aria-hidden className={expanded === row.id ? 'rotate-180' : ''} />
+                </button>
+                <div id={'event-summary-' + row.id} hidden={expanded !== row.id} className="mt-2 rounded-xl bg-slate-50 p-4 lg:col-span-3 lg:mt-0">
+                  <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                    {(['card_impressions', 'card_clicks', 'shares', 'contact_clicks', 'website_clicks'] as const).map(key => (
+                      <div key={key} className="flex items-start justify-between gap-2 sm:block">
+                        <dt className="text-slate-600">{metrics[key]}</dt><dd className="font-bold text-slate-900">{count(row[key])}</dd>
+                      </div>
+                    ))}
+                    <div className="flex items-start justify-between gap-2 sm:block">
+                      <dt className="text-slate-600">Rejestracje / wyświetlenia</dt>
+                      <dd className="font-bold text-slate-900">{rate(row.registrations, row.views)}</dd>
+                    </div>
+                  </dl>
+                  <Link prefetch={false} href={'/moje-wydarzenia/' + row.id + '/statystyki'}
+                    aria-label={'Statystyki wydarzenia „' + row.title + '”'}
+                    className="mt-3 inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-primary-700 hover:underline">
+                    Osobny raport wydarzenia <ArrowRight size={16} aria-hidden />
+                  </Link>
+                  <p className="text-xs text-slate-600">Osobny raport ma własny zakres dat i uwzględnia też anulowane rejestracje.</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {!rows.length && <p className="p-5 text-sm text-slate-600" role="status">Nie znaleziono wydarzeń. <button type="button" className="font-semibold text-primary-700" onClick={() => setTerm('')}>Wyczyść wyszukiwanie</button></p>}
+          {pages > 1 && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-3 sm:px-6">
+            <span role="status" className="text-sm text-slate-600">Strona {page + 1} z {pages} · Wyniki {count(filtered.length)}</span>
+            <div className="flex gap-2">
+              <button type="button" className={nav} disabled={!page} onClick={() => setIndex(page - 1)}><ChevronLeft size={16} aria-hidden /> Wstecz</button>
+              <button type="button" className={nav} disabled={page >= pages - 1} onClick={() => setIndex(page + 1)}>Dalej <ChevronRight size={16} aria-hidden /></button>
+            </div>
+          </div>}
+        </>
+      )}
+    </section>
+  );
+}

@@ -173,7 +173,19 @@ export default function MyEventsPage() {
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
           <div>
             <h1 className="text-3xl font-bold text-white">Moje wydarzenia</h1>
-            <p className="text-gray-400 mt-1">Zarządzaj swoimi wydarzeniami</p>
+            {isOrganizer() ? (
+              <Link
+                href="/moje-wydarzenia/statystyki"
+                prefetch={false}
+                className="mt-1 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-sky-300 hover:text-sky-100 hover:underline"
+              >
+                <BarChart3 className="h-5 w-5 shrink-0" aria-hidden />
+                Centrum Rozwoju Organizatora
+                <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
+              </Link>
+            ) : (
+              <p className="text-gray-400 mt-1">Zarządzaj swoimi wydarzeniami</p>
+            )}
           </div>
           <div className="flex flex-wrap gap-3 sm:justify-end">
             <Link

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
-import { Menu, X, User, Heart, Plus, LogIn, Facebook, Instagram, Youtube } from 'lucide-react';
+import { Menu, X, User, ChartLine, Heart, Plus, LogIn, Facebook, Instagram, Youtube } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useInitiativeState } from '@/lib/api/initiative';
 import { useAdminNotifications } from '@/hooks/useAdminNotifications';
@@ -43,6 +43,26 @@ function InitiativeLink({ unread, onClick }: { unread: number; onClick?: () => v
           {unread > 99 ? '99+' : unread}
         </span>
       )}
+    </Link>
+  );
+}
+
+function OrganizerCenterLink({ onClick }: { onClick?: () => void }) {
+  const pathname = usePathname();
+  const href = '/moje-wydarzenia/statystyki';
+  return (
+    <Link
+      href={href}
+      prefetch={false}
+      aria-current={pathname === href ? 'page' : undefined}
+      onClick={onClick}
+      className={clsx(
+        'flex items-center gap-2 px-4 font-medium text-primary-700 hover:bg-primary-50 aria-[current=page]:bg-primary-50',
+        onClick ? 'py-3 text-base rounded-lg' : 'py-2 text-sm',
+      )}
+    >
+      <ChartLine className="h-4 w-4 shrink-0" aria-hidden />
+      Centrum Rozwoju Organizatora
     </Link>
   );
 }
@@ -175,7 +195,7 @@ export function Navbar() {
                   </button>
 
                   {/* Dropdown */}
-                  <div className="absolute right-0 top-full mt-1 w-56 bg-white rounded-lg shadow-lg border border-slate-200 py-1 opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-200">
+                  <div className="absolute right-0 top-full w-72 max-w-[calc(100vw-5rem)] max-h-[calc(100dvh-8rem)] overflow-y-auto bg-white rounded-lg shadow-lg border border-slate-200 py-1 opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-200">
                     <InitiativeLink unread={unread} />
                     <Link
                       href="/profil"
@@ -189,6 +209,7 @@ export function Navbar() {
                     >
                       Moje wydarzenia
                     </Link>
+                    {isOrganizer && <OrganizerCenterLink />}
                     <Link
                       href="/moje-bilety"
                       className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
@@ -335,6 +356,7 @@ export function Navbar() {
               >
                 Moje wydarzenia
               </Link>
+              {isOrganizer && <OrganizerCenterLink onClick={() => setMobileMenuOpen(false)} />}
               <Link
                 href="/moje-bilety"
                 onClick={() => setMobileMenuOpen(false)}
