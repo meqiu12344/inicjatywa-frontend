@@ -9,7 +9,7 @@ import {
   Plus, Search, Star, AlertCircle, Clock,
   ChevronLeft, ChevronRight, CalendarX, Megaphone,
   FileText, EyeOff, Lock, CheckCircle,
-  ChevronDown, BarChart3, ImagePlus, Settings, ScanLine, Newspaper, Award
+  ChevronDown, BarChart3, ImagePlus, Settings, ScanLine, Newspaper, Award, GraduationCap
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -187,6 +187,10 @@ export default function MyEventsPage() {
                 <Link href="/moje-wydarzenia/statystyki#odznaki" prefetch={false}
                   className="inline-flex min-h-11 items-center gap-1.5 text-amber-300 hover:text-amber-100 hover:underline">
                   <Award size={19} aria-hidden /> Moje odznaki
+                </Link>
+                <Link href="/moje-wydarzenia/akademia" prefetch={false}
+                  className="inline-flex min-h-11 items-center gap-1.5 text-sky-300 hover:text-sky-100 hover:underline">
+                  <GraduationCap size={19} aria-hidden /> Akademia organizatora
                 </Link>
               </div>
             ) : (

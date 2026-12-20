@@ -9,7 +9,7 @@ Plan uzgodniony z właścicielem portalu. Numeracja określa zakres kolejnych wd
 | III | Inteligentne rekomendacje | Pulpit |
 | IV | Centrum promocji i generowanie materiałów | `/moje-wydarzenia/promocja` |
 | V | Odznaki, osiągnięcia i rozwój organizatora | `/moje-wydarzenia/statystyki#odznaki` |
-| VI | Akademia organizatora | W planie |
+| VI | Akademia organizatora | `/moje-wydarzenia/akademia` |
 | VII | Asystent AI organizatora | W planie |
 
 ## Etap V
@@ -35,3 +35,19 @@ Dla konta administracyjnego bez zatwierdzonego profilu cele związane z profilem
 
 Reguły i progi są w `src/app/moje-wydarzenia/statystyki/achievements.ts`. Testy obejmują
 `tests/organizer-achievements.test.cjs` i `e2e/tests/centrum-achievements.spec.ts`.
+
+## Etap VI
+
+Akademię można otworzyć na pulpicie, z listy wydarzeń lub z wybranego celu w sekcji odznak.
+Każdą lekcję można też otworzyć przez `/moje-wydarzenia/akademia?lekcja=<id>`.
+Obsługiwane identyfikatory to `profil`, `zaproszenie`, `termin`, `plakat`, `zapisy`,
+`promocja`, `spolecznosc` i `statystyki`. Inne wartości prowadzą do planu nauki.
+
+- Akademia korzysta z uprawnień i prywatnego raportu pulpitu z ostatnich 30 dni. Sprawdza identyfikator właściciela.
+- Pierwszeństwo ma ostatnio otwarta, niedokończona lekcja. Następnie wybieramy temat ze wskazówek organizatora, a na końcu pierwszą pozostałą lekcję.
+- Każda lekcja zawiera trzy wskazówki, przykład przed zmianą i po niej, zadanie oraz pytanie z wyjaśnieniem. Zadanie otwiera narzędzie w nowej karcie. Organizator sam decyduje o zapisie zmian w formularzu.
+- Po poprawnej odpowiedzi organizator może ukończyć lekcję. Ukończenie można cofnąć i ponownie rozwiązać quiz. Nie zmienia to odznak, rankingu ani uprawnień.
+- W przeglądarce zapisujemy identyfikator ostatniej lekcji i osobne znaczniki ukończenia pod prefiksem `ik:academy:v1:<id konta>:`. Nie zapisujemy raportu ani odpowiedzi. Każde konto ma osobny postęp na danym urządzeniu. Wyczyszczenie danych strony usuwa ten zapis. Przy zablokowanym zapisie przeglądarka przechowuje postęp w pamięci na czas korzystania z Akademii.
+
+Treść, dobór tematów i obsługa postępu są w `src/app/moje-wydarzenia/akademia/`.
+Testy obejmują `tests/organizer-academy.test.cjs` i `e2e/tests/centrum-academy.spec.ts`.

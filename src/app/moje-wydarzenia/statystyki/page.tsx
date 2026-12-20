@@ -1,13 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useOrganizerReport } from './useOrganizerReport';
 import { isAxiosError } from 'axios';
 import Link from 'next/link';
-import { ArrowLeft, CalendarDays, ChartNoAxesCombined, ImagePlus, Plus, RefreshCw } from 'lucide-react';
+import { ArrowLeft, CalendarDays, ChartNoAxesCombined, GraduationCap, ImagePlus, Plus, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { apiClient } from '@/lib/api/client';
-import { dates, type Metric, type Report } from './report';
+import { dates, type Metric } from './report';
 import { Highlights, Trend } from './Trend';
 import { ProfileOverview, Engagement } from './Overview';
 import EventResults from './EventResults';
@@ -42,17 +41,7 @@ function Dashboard({ owner }: { owner: number }) {
     setResultsView(previous => previous + 1);
   }
   const [metric, setMetric] = useState<Metric>('views');
-  const query = useQuery({
-    queryKey: ['organizer-dashboard', owner, days],
-    queryFn: async ({ signal }) => {
-      const { data } = await apiClient.get<Report>('/statistics/organizer/dashboard/', { params: { timeframe: days }, signal });
-      if (data.owner_id !== owner || data.timeframe_days !== days) throw new Error('Zmieniono konto lub okres raportu.');
-      return data;
-    },
-    staleTime: 60_000,
-    gcTime: 0,
-    retry: false,
-  });
+  const query = useOrganizerReport(owner, days);
   const status = isAxiosError(query.error) ? query.error.response?.status : undefined;
   if (status === 401 || status === 403) return <Access guest={status === 401} />;
   const data = query.data;
@@ -76,6 +65,10 @@ function Dashboard({ owner }: { owner: number }) {
               className="flex size-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-primary-700 hover:bg-primary-50">
               <RefreshCw size={17} aria-hidden className={query.isFetching ? 'motion-safe:animate-spin' : ''} />
             </button>
+            <Link href="/moje-wydarzenia/akademia" prefetch={false}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-primary-200 bg-white px-3 text-sm font-semibold text-primary-800 hover:bg-primary-50">
+              <GraduationCap size={19} aria-hidden /> Akademia organizatora
+            </Link>
             <Link href="/moje-wydarzenia/promocja" prefetch={false}
               className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-primary-200 bg-white px-3 text-sm font-semibold text-primary-800 hover:bg-primary-50">
               <ImagePlus size={18} aria-hidden /> Centrum promocji

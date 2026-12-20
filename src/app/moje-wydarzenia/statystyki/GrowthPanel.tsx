@@ -5,6 +5,7 @@ import {
   LockKeyhole, Sparkles, Star, Target, UsersRound,
 } from 'lucide-react';
 import { achievements, levels, type Badge } from './achievements';
+import { badgeLesson, lessonHref } from '../akademia/guide';
 import { count, type Report } from './report';
 
 const symbols = {
@@ -137,10 +138,16 @@ export function Achievements({ data, open, setOpen }: {
             </h3>
             <p className="mt-1 text-sm leading-6 text-slate-700 [overflow-wrap:anywhere]">{next.action.hint}</p>
           </div>
-          <Link href={next.action.href} prefetch={false}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800">
-            {next.action.label}<ArrowUpRight size={16} aria-hidden />
-          </Link>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <Link href={next.action.href} prefetch={false}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800">
+              {next.action.label}<ArrowUpRight size={16} aria-hidden />
+            </Link>
+            <Link href={lessonHref(badgeLesson[next.id])} prefetch={false}
+              className="inline-flex min-h-11 items-center text-sm font-bold text-primary-800 hover:underline">
+              Zobacz lekcję w Akademii
+            </Link>
+          </div>
         </div>}
         {groups.map(group => <div key={group.title}>
           <h3 className="mb-2 flex flex-wrap items-baseline gap-2 text-base font-bold text-slate-900">
