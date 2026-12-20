@@ -12,6 +12,7 @@ import { Highlights, Trend } from './Trend';
 import { ProfileOverview, Engagement } from './Overview';
 import EventResults from './EventResults';
 import { QualitySummary } from './Quality';
+import { Suggestions } from './Suggestions';
 
 const primary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800';
 const login = '/logowanie?redirect=%2Fmoje-wydarzenia%2Fstatystyki';
@@ -88,6 +89,7 @@ function Dashboard({ owner }: { owner: number }) {
       ) : data && (
         <>
           <QualitySummary data={data} showEvents={showEvents} />
+          <Suggestions key={days} data={data} />
           <Highlights data={data} metric={metric} select={setMetric} />
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(320px,1fr)]">
             <Trend data={data} metric={metric} select={setMetric} />

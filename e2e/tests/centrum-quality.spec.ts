@@ -39,7 +39,7 @@ test('Ocena profilu prowadzi do brakującego pola i umożliwia powrót bez zapis
   const main = page.getByRole('main');
   await main.locator('[data-profile-quality]').first().click();
   const href = '/organizatorzy/' + profile.slug + '/edytuj?uzupelnij=' + key;
-  await main.locator('a[href="' + href + '"]').first().click();
+  await main.locator('#profile-quality-' + profile.id).locator('a[href="' + href + '"]').click();
   await expect(page).toHaveURL(href);
   const target = main.locator('[data-quality-field="' + key + '"][data-quality-active="true"]');
   await expect(target).toBeVisible();
@@ -79,7 +79,7 @@ test('Ocena jest niezależna od okresu i prowadzi do właściwej sekcji wydarzen
   const key = missing?.key ?? 'meta';
   const href = '/moje-wydarzenia/' + id + '/edytuj?uzupelnij=' + key;
   if (missing) {
-    const improve = main.locator('a[href="' + href + '"]').first();
+    const improve = main.locator('#event-quality-' + id).locator('a[href="' + href + '"]');
     await expect(improve).toBeVisible();
     await fitsScreen(page);
     await improve.click();

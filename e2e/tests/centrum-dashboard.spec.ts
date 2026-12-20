@@ -59,7 +59,7 @@ test.describe('Konto organizatora', () => {
     expect(updated.daily).toHaveLength(7);
     await expect(period).toHaveValue('7');
     await main.getByPlaceholder('Szukaj wydarzenia').fill(title);
-    await expect(main.getByText(title, { exact: true }).first()).toBeVisible();
+    await expect(main.locator('#wyniki-wydarzen').getByRole('heading', { name: title, exact: true })).toBeVisible();
 
     const toggle = main.getByRole('button', { name: 'Szczegóły wyników „' + title + '”', exact: true });
     await toggle.click();

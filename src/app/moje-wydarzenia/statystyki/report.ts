@@ -30,7 +30,20 @@ export type Quality = { score: number; checks: QualityCheck[] };
 export type EventRow = Omit<Activity, 'follows'> & {
   id: number; slug: string; title: string; visible: boolean; status: string; quality?: Quality;
 };
+export type Recommendation =
+  | { kind: 'create'; id: null; reason: 'first_event'; field: null }
+  | { kind: 'profile'; id: number; reason: 'missing'; field: string }
+  | { kind: 'event'; id: number; reason: 'missing' | 'low_card_rate' | 'no_ticket_clicks'; field: string };
+export type Recommendations = {
+  items: Recommendation[];
+  active_count: number;
+  traffic_ready: boolean;
+  min_impressions: number;
+  min_views: number;
+  low_ctr_percent: number;
+};
 export type Report = {
+  recommendations?: Recommendations;
   owner_id: number;
   timeframe_days: number;
   as_of: string;
