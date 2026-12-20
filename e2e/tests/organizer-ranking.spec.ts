@@ -281,3 +281,26 @@ test('Pokaż wszystkich po pustych wynikach zachowuje frazę i nie przyznaje mie
   await expect(page.getByRole('heading', { name: 'Brak wyników' })).toBeVisible();
   await expect(showAll).toHaveCount(0);
 });
+
+test.describe('Godziny na profilu organizatora poza Polską', () => {
+  test.use({ timezoneId: 'America/New_York' });
+
+  test('profil zachowuje polską godzinę i pozycję z rankingu po wczytaniu', async ({ page, seed, api }) => {
+    const slug = seed.organizer.slug;
+    const result = await api.get<{ results: { slug: string; start_date: string }[] }>(
+      '/api/events/?organizer=' + encodeURIComponent(slug) + '&page_size=6&upcoming=true',
+    );
+    const event = result.results.find(item => item.slug === seed.events.retreat.slug);
+    expect(event).toBeDefined();
+    const raw = event!.start_date;
+    const expected = /(Z|[+-]\d{2}:\d{2})$/i.test(raw)
+      ? new Intl.DateTimeFormat('pl-PL', { timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit' }).format(new Date(raw))
+      : raw.slice(11, 16);
+    const response = await page.goto('/organizatorzy/' + slug);
+    const html = (await response!.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+    expect(html).toContain(expected);
+    await expect(page.locator('a[href="/wydarzenia/' + seed.events.retreat.slug + '"]').first()).toContainText(expected);
+    await expect(page.locator('[data-ranking-position] [data-ranking-points]')).toBeVisible();
+    await expectHealthyPage(page);
+  });
+});

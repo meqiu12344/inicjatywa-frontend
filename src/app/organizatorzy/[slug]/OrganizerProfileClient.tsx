@@ -22,6 +22,7 @@ import { useAuth } from '@/hooks/useAuth';
 import toast from 'react-hot-toast';
 import { bustCache } from '@/lib/utils/media';
 import { getDisplayStart, getPlaceLabel, getRemoteLabel } from '@/lib/eventUtils';
+import { compactEventDate, eventStamp } from '@/lib/eventCalendar';
 import { EventPoster } from '@/components/events/EventPoster';
 import { EventListItem } from '@/types';
 
@@ -224,7 +225,7 @@ function ReviewItem({
               {review.user.first_name} {review.user.last_name.charAt(0)}.
             </h5>
             <span className="text-sm text-gray-500">
-              {format(parseISO(review.created_at), 'd.MM.yyyy', { locale: pl })}
+              {compactEventDate(review.created_at)}
             </span>
           </div>
         </div>
@@ -259,7 +260,7 @@ function ReviewItem({
             Odpowiedź organizatora
             {review.response_at && (
               <span className="font-normal text-blue-600/80">
-                ({format(parseISO(review.response_at), 'd.MM.yyyy', { locale: pl })})
+                ({compactEventDate(review.response_at)})
               </span>
             )}
           </div>
@@ -805,7 +806,7 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
                 <div>
                   <p className="text-sm text-gray-500">Na platformie od</p>
                   <p className="font-medium text-gray-900">
-                    {format(parseISO(organizer.created_at), 'LLLL yyyy', { locale: pl })}
+                    {format(parseISO(eventStamp(organizer.created_at).day), 'LLLL yyyy', { locale: pl })}
                   </p>
                 </div>
               </div>
@@ -866,7 +867,7 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
                         {/* Data i plakietka pod plakatem, żeby nie zasłaniały jego treści */}
                         <div className="flex items-center gap-2 mb-2">
                           <span className="text-sm font-bold text-blue-900">
-                            {format(parseISO(getDisplayStart(event)), 'd MMM', { locale: pl })}
+                            {format(parseISO(eventStamp(getDisplayStart(event)).day), 'd MMM', { locale: pl })}
                           </span>
                           {event.is_promoted && (
                             <span className="bg-amber-500 text-white text-xs px-2 py-1 rounded-full">
@@ -881,7 +882,7 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
                           {(event.recurrence_label || !event.start_time_unknown) && (
                             <span className="flex items-center gap-1">
                               <Clock className="w-4 h-4" />
-                              {event.recurrence_label || format(parseISO(getDisplayStart(event)), 'HH:mm')}
+                              {event.recurrence_label || eventStamp(getDisplayStart(event)).time}
                             </span>
                           )}
                           {getPlaceLabel(event) ? (
