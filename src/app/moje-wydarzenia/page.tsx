@@ -9,7 +9,7 @@ import {
   Plus, Search, Star, AlertCircle, Clock,
   ChevronLeft, ChevronRight, CalendarX, Megaphone,
   FileText, EyeOff, Lock, CheckCircle,
-  ChevronDown, BarChart3, ImagePlus, Settings, ScanLine, Newspaper
+  ChevronDown, BarChart3, ImagePlus, Settings, ScanLine, Newspaper, Award
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -174,15 +174,21 @@ export default function MyEventsPage() {
           <div>
             <h1 className="text-3xl font-bold text-white">Moje wydarzenia</h1>
             {isOrganizer() ? (
-              <Link
-                href="/moje-wydarzenia/statystyki"
-                prefetch={false}
-                className="mt-1 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-sky-300 hover:text-sky-100 hover:underline"
-              >
-                <BarChart3 className="h-5 w-5 shrink-0" aria-hidden />
-                Centrum Rozwoju Organizatora
-                <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
-              </Link>
+              <div className="mt-1 flex flex-wrap gap-x-4 text-sm font-semibold">
+                <Link
+                  href="/moje-wydarzenia/statystyki"
+                  prefetch={false}
+                  className="inline-flex min-h-11 items-center gap-2 text-sky-300 hover:text-sky-100 hover:underline"
+                >
+                  <BarChart3 className="h-5 w-5 shrink-0" aria-hidden />
+                  Centrum Rozwoju Organizatora
+                  <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
+                </Link>
+                <Link href="/moje-wydarzenia/statystyki#odznaki" prefetch={false}
+                  className="inline-flex min-h-11 items-center gap-1.5 text-amber-300 hover:text-amber-100 hover:underline">
+                  <Award size={19} aria-hidden /> Moje odznaki
+                </Link>
+              </div>
             ) : (
               <p className="text-gray-400 mt-1">Zarządzaj swoimi wydarzeniami</p>
             )}

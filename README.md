@@ -2,6 +2,8 @@
 
 Nowoczesna aplikacja frontendowa zbudowana w Next.js 15 z App Router i Tailwind CSS.
 
+[Centrum Rozwoju Organizatora – plan etapów I–VII i zasady odznak](docs/CENTRUM_ROZWOJU_ORGANIZATORA.md)
+
 ## 🛠️ Stack technologiczny
 
 - **Next.js 15** - Framework React z App Router

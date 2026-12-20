@@ -13,23 +13,27 @@ import { ProfileOverview, Engagement } from './Overview';
 import EventResults from './EventResults';
 import { QualitySummary } from './Quality';
 import { Suggestions } from './Suggestions';
+import { Achievements } from './GrowthPanel';
 
 const primary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800';
 const login = '/logowanie?redirect=%2Fmoje-wydarzenia%2Fstatystyki';
 
 function Access({ guest }: { guest: boolean }) {
+  const [returnPath] = useState(() => typeof window !== 'undefined' && window.location.hash === '#odznaki'
+    ? login + '%23odznaki' : login);
   return (
     <div className="mx-auto my-12 max-w-lg rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
       <ChartNoAxesCombined className="mx-auto mb-4 text-primary-700" size={36} aria-hidden />
       <h1 className="text-2xl font-bold text-slate-900">{guest ? 'Centrum Rozwoju Organizatora' : 'Brak dostępu'}</h1>
       <p className="my-4 text-slate-600">{guest ? 'Zaloguj się, aby zobaczyć wyniki swoich wydarzeń.' : 'Pulpit jest dostępny dla zatwierdzonego organizatora.'}</p>
-      <Link href={guest ? login : '/zostan-organizatorem'} className={primary}>{guest ? 'Zaloguj się' : 'Zostań organizatorem'}</Link>
+      <Link href={guest ? returnPath : '/zostan-organizatorem'} className={primary}>{guest ? 'Zaloguj się' : 'Zostań organizatorem'}</Link>
     </div>
   );
 }
 
 function Dashboard({ owner }: { owner: number }) {
   const [days, setDays] = useState(30);
+  const [badgesOpen, setBadgesOpen] = useState(false);
   const [incomplete, setIncomplete] = useState(false);
   const [resultsView, setResultsView] = useState(0);
   function showEvents(needsWork: boolean) {
@@ -92,6 +96,7 @@ function Dashboard({ owner }: { owner: number }) {
         </div>
       ) : data && (
         <>
+          <Achievements data={data} open={badgesOpen} setOpen={setBadgesOpen} />
           <QualitySummary data={data} showEvents={showEvents} />
           <Suggestions key={days} data={data} />
           <Highlights data={data} metric={metric} select={setMetric} />
