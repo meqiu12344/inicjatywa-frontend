@@ -1,0 +1,13 @@
+{
+  "name": "Moja Inicjatywa",
+  "short_name": "Moja IK",
+  "id": "/moja-inicjatywa",
+  "start_url": "/moja-inicjatywa",
+  "display": "standalone",
+  "background_color": "#f5f8fc",
+  "theme_color": "#122e49",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/images/favicon.ico", "sizes": "48x48", "type": "image/x-icon" }
+  ]
+}

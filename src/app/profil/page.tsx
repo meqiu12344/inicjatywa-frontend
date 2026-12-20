@@ -278,7 +278,7 @@ export default function ProfilePage() {
   };
 
   const handleLogout = () => {
-    logout();
+    logout({ explicit: true });
     router.push('/');
     toast.success('Zostałeś wylogowany');
   };

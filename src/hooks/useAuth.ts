@@ -80,7 +80,7 @@ export function useAuth() {
   const logoutMutation = useMutation({
     mutationFn: logoutUser,
     onSettled: () => {
-      storeLogout();
+      storeLogout({ explicit: true });
       queryClient.clear();
       toast.success('Wylogowano pomyślnie');
       router.push('/');

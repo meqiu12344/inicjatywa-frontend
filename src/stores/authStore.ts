@@ -58,7 +58,7 @@ interface AuthState {
   setTokens: (access: string, refresh?: string) => void;
   updateProfile: (profile: Partial<Profile>) => void;
   updateUser: (user: Partial<User>) => void;
-  logout: () => void;
+  logout: (options?: { explicit?: boolean }) => void;
   
   // Permission checks (convenience)
   can: (action: keyof ReturnType<PermissionChecker['getPermissions']>) => boolean;
@@ -117,8 +117,14 @@ export const useAuthStore = create<AuthState>()(
           return { user: newUser, permissions };
         }),
       
-      logout: () => {
+      logout: (options) => {
         if (typeof window !== 'undefined') {
+          if (options?.explicit && 'serviceWorker' in navigator) {
+            const access = get().tokens?.access;
+            void import('@/lib/initiativePush')
+              .then(({ detachPushOnLogout }) => detachPushOnLogout(access))
+              .catch(() => { /* Unavailable browser or network must not interrupt logout. */ });
+          }
           localStorage.removeItem('access_token');
           localStorage.removeItem('refresh_token');
           localStorage.removeItem('auth-storage');

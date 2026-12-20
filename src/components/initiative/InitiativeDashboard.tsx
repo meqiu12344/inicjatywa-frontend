@@ -17,6 +17,8 @@ import {
 } from '@/lib/api/initiative';
 import { WatchButton } from './WatchButtons';
 import { PersonalCalendar } from './PersonalCalendar';
+import { useNotificationSettings } from '@/lib/api/initiativeNotifications';
+import { NotificationSettings } from './NotificationSettings';
 import s from './InitiativeDashboard.module.css';
 
 const zone = 'Europe/Warsaw';
@@ -228,10 +230,11 @@ function Skyline() {
   );
 }
 
-function Board() {
+function Board({ owner }: { owner: number }) {
   const [month, setMonth] = useState(() => inWarsaw.format(new Date()));
   const [showPast, setShowPast] = useState(false);
   const report = useDashboard(month);
+  const notifications = useNotificationSettings(owner);
   const data = report.data;
   if (report.isError) return <div className={s.card} role="alert">
     <p>{getErrorMessage(report.error, 'Nie udało się odczytać Twoich wydarzeń.')}</p>
@@ -247,6 +250,7 @@ function Board() {
     <>
       <nav className={s.shortcuts} aria-label="Skróty pulpitu">
         <a href="#obserwowane"><Heart /> Wydarzenia <b>{current.length}</b></a>
+        {notifications.settings.data && <a href="#przypomnienia"><Bell /> Przypomnienia</a>}
         <a href="#kalendarz"><CalendarDays /> Kalendarz</a>
         <a href="#bilety"><Ticket /> Bilety i zapisy</a>
         <a href="#okolica"><MapPin /> W okolicy</a>
@@ -266,7 +270,7 @@ function Board() {
               <h2><Heart /> Obserwowane wydarzenia</h2>
               <Link href="/szukaj">Znajdź wydarzenie <ArrowRight size={15} /></Link>
             </div>
-            <p>Przypomnienia i zmiany zobaczysz tutaj po zalogowaniu. Obserwowanie nie rezerwuje miejsca.</p>
+            <p>Wybierz, kiedy przypomnieć Ci o wydarzeniu. Zmiany terminu i miejsca zobaczysz tutaj. Obserwowanie nie rezerwuje miejsca.</p>
             {(past.length > 0 || showPast) && (
               <div className={s.tabs}>
                 <button aria-pressed={!showPast} onClick={() => setShowPast(false)}>Aktualne ({current.length})</button>
@@ -282,6 +286,7 @@ function Board() {
                 <Link href="/szukaj" className={s.primary}>Przeglądaj wydarzenia <ArrowRight size={16} /></Link>
               </div>)}
           </section>
+          <NotificationSettings {...notifications} />
           <Around key={data.city} city={data.city} />
           <Organizers data={data} />
         </div>
@@ -303,7 +308,10 @@ export function InitiativeDashboard() {
   const hydrated = useHydration();
   const owner = useAuthStore(state => state.isAuthenticated ? state.user?.id : undefined);
   useEffect(() => {
-    if (hydrated && !owner) router.replace('/logowanie?redirect=/moja-inicjatywa');
+    if (hydrated && !owner) {
+      const section = window.location.hash === '#przypomnienia' ? '%23przypomnienia' : '';
+      router.replace('/logowanie?redirect=/moja-inicjatywa' + section);
+    }
   }, [router, hydrated, owner]);
   return (
     <div className={s.page}>
@@ -312,7 +320,7 @@ export function InitiativeDashboard() {
           <div><h1>Moja Inicjatywa</h1><p>Twoje wydarzenia, przypomnienia i plany w jednym miejscu.</p></div>
           <Skyline />
         </header>
-        {hydrated && owner ? <Board key={owner} /> : <p role="status">Sprawdzam dostęp do konta…</p>}
+        {hydrated && owner ? <Board key={owner} owner={owner} /> : <p role="status">Sprawdzam dostęp do konta…</p>}
       </div>
     </div>
   );
