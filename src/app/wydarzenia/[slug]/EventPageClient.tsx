@@ -331,7 +331,8 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
   const organizerHref = organizerProfile?.slug ? `/organizatorzy/${organizerProfile.slug}` : null;
   // Wydarzenie dodane przez redakcję — nie jesteśmy jego organizatorem.
   const isPlatformEvent = Boolean(organizerProfile?.is_platform);
-  const organizerSiteHref = event.organizer_website || organizerHref;
+  const organizerWebsite = organizerProfile?.assigned ? null : event.organizer_website;
+  const organizerSiteHref = organizerWebsite || (isPlatformEvent ? null : organizerHref);
 
   const priceLabels: Record<EventType, string> = {
     free: 'Bezpłatne',
@@ -441,6 +442,12 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
       {/* Main Content */}
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {isOwner && <div className="mb-6"><OrganizerEventStatus event={event} /></div>}
+        {user?.is_staff && (organizerProfile?.assigned || ['public', 'closed', 'pending', 'ai_draft'].includes(event.status)) && (
+          <Link href={`/admin/wydarzenia?tab=przypisania&event=${event.id}`} prefetch={false}
+            className="mb-5 inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-primary-700 hover:underline">
+            <Users size={16} aria-hidden /> {organizerProfile?.assigned ? 'Zmień przypisanie organizatora' : 'Przypisz organizatora'}
+          </Link>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Main column */}
           <div className="lg:col-span-2 space-y-8">
@@ -1008,8 +1015,8 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                     {event.event_type === 'ask_organizer' && organizerSiteHref && (
                       <a
                         href={organizerSiteHref}
-                        target={event.organizer_website ? '_blank' : undefined}
-                        rel={event.organizer_website ? 'noopener noreferrer' : undefined}
+                        target={organizerWebsite ? '_blank' : undefined}
+                        rel={organizerWebsite ? 'noopener noreferrer' : undefined}
                         className="text-sm text-primary-600 hover:text-primary-700 hover:underline"
                       >
                         Kontakt z organizatorem

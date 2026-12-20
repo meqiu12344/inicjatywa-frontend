@@ -1,0 +1,46 @@
+import { E2E, storageStateFor } from '../support/env';
+import { expect, test } from '../support/fixtures';
+
+test.skip(!E2E.isLocal, 'Przypisania zapisujemy wyłącznie w lokalnej bazie testowej.');
+test.use({ storageState: storageStateFor('admin') });
+
+test('Redakcja potwierdza podpowiedź, odłącza profil i może wybrać go ręcznie', async ({ page, api, seed }) => {
+  const name = seed.organizer.name;
+  const event = await api.createEvent(seed.users.admin, { organizer: name });
+  if (event.status === 'pending') await api.approveEvent(event.id, seed.users.admin);
+  const detail = () => api.get('/api/events/' + event.id + '/', seed.users.admin);
+  const original = await detail();
+  expect(original.organizer_profile).toBeNull();
+  const url = '/wydarzenia/' + (event.slug ? event.slug + '-' : '') + event.id;
+  const button = (text: string) => page.getByRole('button', { name: text, exact: true });
+  await page.goto(url);
+  await page.getByRole('link', { name: 'Przypisz organizatora' }).click();
+  await expect(page.getByRole('heading', { name: 'Przypisywanie organizatorów' })).toBeVisible();
+  await expect(button('Wybierz wydarzenie ' + event.title)).toBeVisible();
+  await button('Wybierz propozycję ' + name).click();
+  await expect(page.getByRole('group', { name: 'Potwierdź zmianę' })).toContainText(name);
+  await button('Anuluj').click();
+  expect((await detail()).organizer_profile).toBeNull();
+  await button('Wybierz propozycję ' + name).click();
+  await button('Potwierdź przypisanie').click();
+  await expect(page.getByText('Przypisanie zapisane.', { exact: true })).toBeVisible();
+  const saved = await detail();
+  expect(saved.organizer_profile).toMatchObject({ name, assigned: true, slug: seed.organizer.slug });
+  expect(saved.user.id).toBe(original.user.id);
+  await page.goto(url);
+  await expect(page.locator('a[href="/organizatorzy/' + seed.organizer.slug + '"]').filter({ hasText: name }).first()).toBeVisible();
+  await page.getByRole('link', { name: 'Zmień przypisanie organizatora' }).click();
+  await button('Usuń przypisanie').click();
+  await button('Potwierdź usunięcie').click();
+  await expect(page.getByText('Przypisanie usunięte.', { exact: true })).toBeVisible();
+  expect((await detail()).organizer_profile).toBeNull();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const input = page.getByLabel('Szukaj profilu organizatora', { exact: true });
+  await input.fill(name);
+  await input.press('Enter');
+  await button('Wybierz profil ' + name).click();
+  await expect(button('Potwierdź przypisanie')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await button('Anuluj').click();
+  expect((await detail()).organizer_profile).toBeNull();
+});

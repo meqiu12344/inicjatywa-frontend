@@ -196,6 +196,7 @@ export interface Event extends RecurrenceInfo, EventClassification {
     verified: boolean;
     description?: string | null;
     is_platform?: boolean;
+    assigned?: boolean;
   } | null;
 }
 

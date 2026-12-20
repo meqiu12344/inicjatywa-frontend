@@ -18,12 +18,14 @@ import {
   Tag,
   ExternalLink,
   Bot,
+  UserRoundCheck,
   Users
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { adminApi, PendingEvent } from '@/lib/api/admin';
 import { AIDraftsPanel } from '@/components/admin/AIDraftsPanel';
 import { OrganizerContactsPanel } from '@/components/admin/OrganizerContactsPanel';
+import { OrganizerAssignmentsPanel } from '@/components/admin/OrganizerAssignmentsPanel';
 import { getErrorMessage } from '@/lib/api/client';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
@@ -39,7 +41,8 @@ export default function PendingEventsPage() {
   const [selectedEvent, setSelectedEvent] = useState<PendingEvent | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectModal, setShowRejectModal] = useState(false);
-  const [tab, setTab] = useState<'all' | 'ai' | 'organizers'>('all');
+  const [tab, setTab] = useState<'all' | 'ai' | 'organizers' | 'assignments'>('all');
+  const [assignmentEventId, setAssignmentEventId] = useState<number>();
   const [initialAIEventId, setInitialAIEventId] = useState<number | null>(null);
 
   // Link admin_url zwracany przez API AI: /admin/wydarzenia?tab=ai&event=ID
@@ -50,13 +53,30 @@ export default function PendingEventsPage() {
       setInitialAIEventId(Number(params.get('event')) || null);
     } else if (params.get('tab') === 'organizatorzy') {
       setTab('organizers');
+    } else if (params.get('tab') === 'przypisania') {
+      const eventId = Number(params.get('event'));
+      setTab('assignments');
+      if (Number.isSafeInteger(eventId) && eventId > 0) setAssignmentEventId(eventId);
     }
   }, []);
+
+  function switchTab(next: 'ai' | 'organizers' | 'all') {
+    const query = next === 'all' ? '' : '?tab=' + (next === 'ai' ? 'ai' : 'organizatorzy');
+    window.history.replaceState(null, '', '/admin/wydarzenia' + query);
+    setTab(next);
+  }
+
+  function openAssignments(eventId?: number) {
+    setAssignmentEventId(eventId);
+    setTab('assignments');
+    window.history.replaceState(null, '', '/admin/wydarzenia?tab=przypisania' + (eventId ? '&event=' + eventId : ''));
+    window.scrollTo({ top: 0 });
+  }
 
   const { data: events, isLoading } = useQuery({
     queryKey: ['pending-events', statusFilter],
     queryFn: () => adminApi.getPendingEvents(statusFilter === 'all' ? undefined : statusFilter),
-    enabled: isAuthenticated && user?.is_staff && !authLoading,
+    enabled: isAuthenticated && user?.is_staff && !authLoading && tab === 'all',
   });
 
   const { data: stats } = useQuery({
@@ -143,9 +163,9 @@ export default function PendingEventsPage() {
             <ArrowLeft className="h-5 w-5" />
             Powrót do panelu
           </Link>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-3xl font-bold text-gray-900">Zatwierdzanie wydarzeń</h1>
+              <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Zatwierdzanie wydarzeń</h1>
               <p className="text-gray-600 mt-1">Przeglądaj i zatwierdzaj nowe wydarzenia</p>
             </div>
             <div className="flex gap-4">
@@ -155,9 +175,9 @@ export default function PendingEventsPage() {
               </div>
             </div>
           </div>
-          <div className="flex gap-2 mt-6">
+          <div className="flex flex-wrap gap-2 mt-6">
             <button
-              onClick={() => setTab('all')}
+              onClick={() => switchTab('all')}
               className={`px-4 py-2 text-sm rounded-lg transition-colors ${
                 tab === 'all' ? 'bg-indigo-600 text-white font-medium' : 'bg-white border text-gray-700 hover:bg-gray-50'
               }`}
@@ -165,7 +185,7 @@ export default function PendingEventsPage() {
               Wszystkie wydarzenia
             </button>
             <button
-              onClick={() => setTab('ai')}
+              onClick={() => switchTab('ai')}
               className={`px-4 py-2 text-sm rounded-lg transition-colors flex items-center gap-2 ${
                 tab === 'ai' ? 'bg-violet-600 text-white font-medium' : 'bg-white border text-gray-700 hover:bg-gray-50'
               }`}
@@ -179,7 +199,7 @@ export default function PendingEventsPage() {
               )}
             </button>
             <button
-              onClick={() => setTab('organizers')}
+              onClick={() => switchTab('organizers')}
               className={`px-4 py-2 text-sm rounded-lg transition-colors flex items-center gap-2 ${
                 tab === 'organizers' ? 'bg-indigo-600 text-white font-medium' : 'bg-white border text-gray-700 hover:bg-gray-50'
               }`}
@@ -187,10 +207,22 @@ export default function PendingEventsPage() {
               <Users className="h-4 w-4" />
               Organizatorzy
             </button>
+            <button
+              onClick={() => openAssignments()}
+              aria-pressed={tab === 'assignments'}
+              className={`px-4 py-2 text-sm rounded-lg transition-colors flex items-center gap-2 ${
+                tab === 'assignments' ? 'bg-indigo-600 text-white font-medium' : 'bg-white border text-gray-700 hover:bg-gray-50'
+              }`}
+            >
+              <UserRoundCheck className="h-4 w-4" aria-hidden />
+              Przypisania
+            </button>
           </div>
         </div>
 
-        {tab === 'organizers' ? (
+        {tab === 'assignments' ? (
+          <OrganizerAssignmentsPanel key={`${user.id}-${assignmentEventId ?? 'all'}`} viewer={user.id} initialEventId={assignmentEventId} />
+        ) : tab === 'organizers' ? (
           <OrganizerContactsPanel />
         ) : tab === 'ai' ? (
           <AIDraftsPanel stats={stats} initialEventId={initialAIEventId} />
@@ -388,6 +420,17 @@ export default function PendingEventsPage() {
                     <ExternalLink className="h-3 w-3" />
                   </Link>
                 </div>
+
+                {['public', 'closed', 'pending', 'ai_draft'].includes(selectedEvent.status) && (
+                  <button
+                    type="button"
+                    className="mb-4 flex w-full items-center justify-center gap-2 rounded-lg border border-indigo-200 px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+                    onClick={() => openAssignments(selectedEvent.id)}
+                  >
+                    <UserRoundCheck className="h-4 w-4" aria-hidden />
+                    Przypisz organizatora
+                  </button>
+                )}
 
                 {selectedEvent.status === 'pending' && (
                   <div className="flex gap-3">
