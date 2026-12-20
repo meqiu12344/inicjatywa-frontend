@@ -2,19 +2,18 @@
 
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, CalendarDays, Compass, Gift, MapPin, Pencil, Sparkles, Sun, Trash2 } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import { EventScopes, RadiusPicker, ViewSwitch } from './AreaControls';
+import { ArrowRight, MapPin, Pencil, Trash2 } from 'lucide-react';
 import { useNearby } from '@/lib/api/initiative';
 import { localEvents, radii, type Radius, type Scope } from '@/lib/api/homeDiscovery';
 import { getErrorMessage } from '@/lib/api/client';
 import { DiscoveryCards } from './DiscoveryCards';
 
-const scopes = [
-  ['all', 'Najbliższe', Compass],
-  ['today', 'Dzisiaj', Sun],
-  ['weekend', 'W ten weekend', CalendarDays],
-  ['free', 'Bezpłatne', Gift],
-  ['new', 'Nowo dodane', Sparkles],
-] as const;
+const EventExplorer = dynamic(() => import('@/components/maps/events/EventExplorer'), {
+  loading: () => <p role="status" className="py-5 text-slate-600">Wczytuję mapę…</p>,
+});
 const guestKey = 'ik.home.guest.city';
 const radiusKey = (owner?: number) => 'ik.home.radius.' + (owner ?? 'guest');
 
@@ -27,15 +26,6 @@ function storeSetting(key: string, value: string) {
     if (value) localStorage.setItem(key, value);
     else localStorage.removeItem(key);
   } catch { /* The visitor can still use the current page with storage disabled. */ }
-}
-
-function RadiusPicker({ value, change }: { value: Radius; change: (km: Radius) => void }) {
-  return (
-    <select aria-label="Promień" value={value} onChange={e => change(Number(e.target.value) as Radius)}
-      className="min-h-11 rounded-xl border border-primary-200 bg-white px-3 text-sm font-medium text-slate-800 focus:ring-2 focus:ring-primary-500">
-      {radii.map(km => <option key={km} value={km}>{km} km</option>)}
-    </select>
-  );
 }
 
 type Props = { owner?: number; savedCity: string };
@@ -53,8 +43,9 @@ export function LocalDiscovery({ owner, savedCity }: Props) {
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState('');
   const { save } = useNearby('');
-  const showForm = !city || editing;
-  const area = useQuery({ ...localEvents(owner, city, radius, scope), enabled: !showForm });
+  const [map, setMap] = useState(false);
+  const showForm = (!city && !map) || editing;
+  const area = useQuery({ ...localEvents(owner, city, radius, scope), enabled: !showForm && !map });
 
   function selectRadius(km: Radius) {
     setRadius(km);
@@ -105,20 +96,23 @@ export function LocalDiscovery({ owner, savedCity }: Props) {
         <h2 className="flex items-center gap-2 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
           <MapPin className="shrink-0 text-primary-600" aria-hidden /> W Twojej okolicy
         </h2>
+        {!editing && <ViewSwitch map={map} change={setMap} />}
+      </div>
+      <div className="mt-2">
         {!showForm && (
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <strong className="break-words max-w-full text-primary-800">{city}</strong>
-            <RadiusPicker value={radius} change={selectRadius} />
+            <strong className="break-words max-w-full text-primary-800">{city || 'Cała Polska'}</strong>
+            {city && <RadiusPicker value={radius} change={selectRadius} />}
             <button type="button" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-primary-700 hover:underline"
               aria-label="Zmień miejscowość" disabled={pending}
               onClick={() => { setDraft(city); setDraftRadius(radius); setProblem(''); setEditing(true); }}>
-              <Pencil size={14} aria-hidden /> Zmień miejscowość
+              <Pencil size={14} aria-hidden /> {city ? 'Zmień miejscowość' : 'Wybierz miejscowość'}
             </button>
-            <button type="button" aria-label="Usuń miejscowość" title={owner ? 'Usuń miejscowość również z Mojej Inicjatywy' : 'Usuń miejscowość z przeglądarki'}
+            {city && <button type="button" aria-label="Usuń miejscowość" title={owner ? 'Usuń miejscowość również z Mojej Inicjatywy' : 'Usuń miejscowość z przeglądarki'}
               disabled={pending} onClick={() => void apply('')}
               className="inline-flex size-11 items-center justify-center rounded-full text-slate-500 hover:bg-rose-50 hover:text-rose-700">
               <Trash2 size={17} aria-hidden />
-            </button>
+            </button>}
           </div>
         )}
       </div>
@@ -136,7 +130,7 @@ export function LocalDiscovery({ owner, savedCity }: Props) {
               className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
               {pending ? 'Szukam…' : 'Pokaż wydarzenia'} <ArrowRight size={17} aria-hidden />
             </button>
-            {city && <button type="button" onClick={() => { setEditing(false); setProblem(''); }}
+            {(city || map) && <button type="button" onClick={() => { setEditing(false); setProblem(''); }}
               className="min-h-11 px-2 text-sm font-semibold text-slate-600">Anuluj</button>}
           </fieldset>
           <p className="mt-2 text-xs leading-relaxed text-slate-500">
@@ -146,16 +140,16 @@ export function LocalDiscovery({ owner, savedCity }: Props) {
         </form>
       ) : (
         <>
-          <div className="mt-4 mb-4 flex flex-wrap gap-1.5 sm:gap-2" role="group" aria-label="Wybór wydarzeń w okolicy">
-            {scopes.map(([key, label, Icon]) => (
-              <button key={key} type="button" aria-pressed={scope === key} onClick={() => setScope(key)}
-                className={'inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold transition-colors ' +
-                  (scope === key ? 'border-primary-700 bg-primary-700 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-primary-400')}>
-                <Icon size={15} aria-hidden /> {label}
-              </button>
-            ))}
-          </div>
-          {area.isPending ? (
+          <EventScopes scope={scope} change={setScope} />
+          {map ? (
+            <>
+              <EventExplorer owner={owner} city={city} radius={radius} scope={scope} map
+                changeRadius={selectRadius} resetScope={() => setScope('all')} />
+              <Link href="/mapa" className="mt-2 inline-flex items-center gap-1.5 min-h-10 text-sm font-semibold text-primary-700 hover:underline">
+                Otwórz pełną mapę i użyj mojej lokalizacji <ArrowRight size={16} aria-hidden />
+              </Link>
+            </>
+          ) : area.isPending ? (
             <p role="status" className="py-4 text-sm text-slate-600">Szukam wydarzeń w pobliżu…</p>
           ) : area.isError ? (
             <p role="alert" className="text-sm text-rose-800">

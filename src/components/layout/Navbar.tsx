@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 import { Menu, X, User, Heart, Plus, LogIn, Facebook, Instagram, Youtube } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
@@ -16,6 +17,7 @@ import Image from 'next/image'
 const navigation = [
   { name: 'Wydarzenia', href: '/' },
   { name: 'Kalendarz', href: '/kalendarz' },
+  { name: 'Mapa', href: '/mapa', prefetch: false },
   { name: 'Newsletter', href: '/newsletter' },
 ];
 
@@ -46,10 +48,12 @@ function InitiativeLink({ unread, onClick }: { unread: number; onClick?: () => v
 }
 
 export function Navbar() {
+  const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { user, profile, isAuthenticated, isLoading, isOrganizer, isAdmin, canCreateEvent, logout } = useAuth();
   const { notifications: adminNotifications } = useAdminNotifications();
   const { notifications: pendingEventNotifications } = usePendingEventsNotifications();
+  const hasAdminBadges = adminNotifications.pending_count > 0 || pendingEventNotifications.pending_count > 0;
   const { data: initiative } = useInitiativeState(true);
   const unread = isAuthenticated && !isLoading ? initiative?.unread ?? 0 : 0;
 
@@ -64,18 +68,20 @@ export function Navbar() {
               alt="Logo Inicjatywa"
               width={250}
               height={50}
-              className="w-auto h-20 2xl:h-20 object-contain"
+              className="w-auto h-16 min-[400px]:h-20 object-contain"
               priority
             />
           </Link>
 
           {/* Desktop Navigation */}
-          <div className="hidden min-[900px]:flex items-center gap-1">
+          <div className="hidden min-[900px]:flex items-center gap-1 whitespace-nowrap">
             {navigation.map((item) => (
               <Link
                 key={item.name}
                 href={item.href}
-                className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
+                prefetch={item.prefetch}
+                aria-current={pathname === item.href ? 'page' : undefined}
+                className="px-2 xl:px-4 py-3 text-sm font-medium text-slate-600 hover:text-primary-600 hover:bg-primary-50 aria-[current=page]:bg-primary-50 aria-[current=page]:text-primary-700 rounded-lg transition-colors"
               >
                 {item.name}
               </Link>
@@ -85,7 +91,7 @@ export function Navbar() {
           {/* Right side actions */}
           <div className="flex items-center gap-2">
             {/* Social media links */}
-            <div className="hidden sm:flex items-center gap-1 mr-2">
+            <div className={clsx('hidden md:max-[900px]:flex items-center gap-1 mr-2', hasAdminBadges ? '2xl:flex' : 'lg:flex')}>
               <a
                 href="https://www.facebook.com/inicjatywakatolicka"
                 target="_blank"
@@ -124,14 +130,14 @@ export function Navbar() {
               <>
                 {/* Admin notifications badge - hidden on mobile so the hamburger button stays reachable */}
                 {user?.is_staff && (
-                  <div className="hidden lg:block">
+                  <div className="hidden lg:block max-2xl:[&_.badge-text]:sr-only" title="Nowe wnioski">
                     <AdminNotificationBadge />
                   </div>
                 )}
 
                 {/* Pending events badge - hidden on mobile so the hamburger button stays reachable */}
                 {user?.is_staff && (
-                  <div className="hidden lg:block">
+                  <div className="hidden lg:block max-2xl:[&_.badge-text]:sr-only" title="Wydarzenia do zatwierdzenia">
                     <PendingEventsBadge />
                   </div>
                 )}
@@ -163,7 +169,7 @@ export function Navbar() {
                         />
                       )}
                     </div>
-                    <span className="hidden lg:block text-sm font-medium text-slate-700">
+                    <span className={clsx('hidden max-w-20 truncate text-sm font-medium text-slate-700', hasAdminBadges ? 'xl:block' : 'lg:block')}>
                       {user?.first_name || user?.username}
                     </span>
                   </button>
@@ -240,7 +246,7 @@ export function Navbar() {
                   <span>Zaloguj</span>
                 </Link>
                 <Link href="/rejestracja?redirect=/wydarzenia/dodaj" className="btn-primary">
-                  Dodaj wydarzenie
+                  <span>Dodaj <span className="max-[360px]:sr-only">wydarzenie</span></span>
                 </Link>
               </div>
             )}
@@ -248,7 +254,7 @@ export function Navbar() {
             {/* Mobile menu button */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="min-[900px]:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg"
+              className="min-[900px]:hidden p-3 text-slate-600 hover:bg-slate-100 rounded-lg"
               aria-label="Menu"
               aria-expanded={mobileMenuOpen}
             >
@@ -265,9 +271,10 @@ export function Navbar() {
 
       {/* Mobile menu */}
       <div
+        aria-hidden={!mobileMenuOpen}
         className={clsx(
-          'min-[900px]:hidden fixed inset-x-0 bottom-0 top-20 z-[1000] overflow-hidden transition-opacity duration-300',
-          mobileMenuOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
+          'min-[900px]:hidden fixed inset-x-0 bottom-0 top-20 z-[1000] overflow-hidden transition-[opacity,visibility] duration-300',
+          mobileMenuOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none invisible opacity-0'
         )}
       >
         <button
@@ -286,8 +293,10 @@ export function Navbar() {
             <Link
               key={item.name}
               href={item.href}
+              prefetch={item.prefetch}
+              aria-current={pathname === item.href ? 'page' : undefined}
               onClick={() => setMobileMenuOpen(false)}
-              className="block px-4 py-3 text-base font-medium text-slate-900 hover:bg-slate-50 rounded-lg"
+              className="block px-4 py-3 text-base font-medium text-slate-900 hover:bg-slate-50 aria-[current=page]:bg-primary-50 aria-[current=page]:text-primary-700 rounded-lg"
             >
               {item.name}
             </Link>

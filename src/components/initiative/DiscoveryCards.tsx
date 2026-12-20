@@ -15,7 +15,7 @@ const date = new Intl.DateTimeFormat('pl-PL', {
 });
 const distance = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 1 });
 
-function when(event: DiscoveryEvent) {
+export function when(event: DiscoveryEvent) {
   if (!event.start) return 'Wydarzenie stałe';
   const start = eventStamp(event.start);
   const end = event.end ? eventStamp(event.end) : null;
@@ -26,7 +26,7 @@ function when(event: DiscoveryEvent) {
   return event.start_time_unknown ? day : day + ' · ' + start.time;
 }
 
-function price(event: DiscoveryEvent) {
+export function price(event: DiscoveryEvent) {
   switch (event.event_type) {
     case 'free': return 'Bezpłatne';
     case 'voluntary': return 'Dobrowolna opłata';
@@ -36,13 +36,17 @@ function price(event: DiscoveryEvent) {
   }
 }
 
-function DiscoveryCard({ event }: { event: DiscoveryEvent }) {
-  const cost = price(event);
-  const km = event.distance_km;
+export function eventPoster(event: DiscoveryEvent) {
   // Older uploads are relative to the API host. Cloudinary URLs are already absolute.
-  const poster = event.image?.startsWith('/media/')
+  return event.image?.startsWith('/media/')
     ? new URL(event.image, getPublicApiBaseUrl()).href
     : event.image;
+}
+
+export function DiscoveryCard({ event }: { event: DiscoveryEvent }) {
+  const cost = price(event);
+  const km = event.distance_km;
+  const poster = eventPoster(event);
   return (
     <article className="relative min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white transition hover:border-primary-300 hover:shadow-md">
       <TrackedEventLink

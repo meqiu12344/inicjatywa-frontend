@@ -11,6 +11,7 @@ const footerLinks = {
   wydarzenia: [
     { name: 'Przeglądaj wydarzenia', href: '/' },
     { name: 'Kalendarz', href: '/kalendarz' },
+    { name: 'Mapa', href: '/mapa' },
     { name: 'Dodaj wydarzenie', href: '/wydarzenia/dodaj' },
     { name: 'Szukaj wydarzeń', href: '/szukaj' },
   ],
