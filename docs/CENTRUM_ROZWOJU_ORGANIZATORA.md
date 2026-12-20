@@ -10,7 +10,7 @@ Plan uzgodniony z właścicielem portalu. Numeracja określa zakres kolejnych wd
 | IV | Centrum promocji i generowanie materiałów | `/moje-wydarzenia/promocja` |
 | V | Odznaki, osiągnięcia i rozwój organizatora | `/moje-wydarzenia/statystyki#odznaki` |
 | VI | Akademia organizatora | `/moje-wydarzenia/akademia` |
-| VII | Asystent AI organizatora | W planie |
+| VII | Interaktywny przewodnik organizatora | `/moje-wydarzenia?przewodnik=start` |
 
 ## Etap V
 
@@ -51,3 +51,24 @@ Obsługiwane identyfikatory to `profil`, `zaproszenie`, `termin`, `plakat`, `zap
 
 Treść, dobór tematów i obsługa postępu są w `src/app/moje-wydarzenia/akademia/`.
 Testy obejmują `tests/organizer-academy.test.cjs` i `e2e/tests/centrum-academy.spec.ts`.
+
+## Etap VII
+
+Link do przekazania organizatorowi to `/moje-wydarzenia?przewodnik=start`.
+Przycisk „Przewodnik organizatora” otwiera plan na liście wydarzeń, na pulpicie i w Centrum promocji.
+Przy zwykłym wejściu przewodnik pozostaje zamknięty.
+
+| Wybór w planie | Bezpośrednie wejście | Działanie |
+| --- | --- | --- |
+| Moje wydarzenia | `/moje-wydarzenia?przewodnik=kroki` | Pokazuje dodawanie, filtry, edycję, rejestracje i skróty. Przy pustej liście pomija przyciski kart. |
+| Dodawanie wydarzenia | `/wydarzenia/dodaj?przewodnik=formularz` | Otwiera formularz z rozwiniętą pomocą. Wskazówki zmieniają się wraz z krokiem i wyborami w formularzu. |
+| Statystyki i rozwój | `/moje-wydarzenia/statystyki?przewodnik=kroki` | Omawia okres, narzędzia, odznaki, oceny, rekomendacje, wykres i raport. Pokazuje tylko dostępne elementy. |
+| Materiały do promocji | `/moje-wydarzenia/promocja?przewodnik=kroki` | Prowadzi od wyszukiwania do grafiki, tekstu i kodu QR własnego wydarzenia. Z poziomu edytora pozostałe tematy otwierają się w nowej karcie. |
+
+Przyciski „Wstecz” i „Dalej”, strzałki na klawiaturze i poszczególne odcinki paska pozwalają wybierać kroki.
+„Plan” wraca do wyboru tematu. Escape zamyka okno. „Zamknij i zostań w tym miejscu” przenosi uwagę na wskazany element.
+Przewodnik nie klika wyróżnionych przycisków, nie wysyła formularzy i nie zapisuje historii oglądania.
+Przy dodawaniu wydarzenia pomoc można niezależnie włączyć i zamknąć przyciskiem „Pomoc do tego kroku”.
+
+Opisy i identyfikatory kontrolek są w `src/components/organizer/tours.ts`, podpowiedzi formularza w `src/app/wydarzenia/dodaj/EventStepHelp.tsx`.
+Przy zmianach interfejsu aktualizuj też atrybuty `data-guide`. Testy obejmują `e2e/tests/centrum-guide.spec.ts` i `e2e/tests/centrum-step-help.spec.ts`.

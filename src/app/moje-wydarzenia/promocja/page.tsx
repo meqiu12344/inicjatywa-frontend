@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowUpRight, CalendarDays, ImagePlus, Search } from 'lucide
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/useAuth';
+import { OrganizerGuide } from '@/components/organizer/OrganizerGuide';
 import { eventsApi } from '@/lib/api/events';
 import { getOrganizerStatus } from '@/lib/organizerStatus';
 import { isEventExpired } from '@/lib/eventUtils';
@@ -44,8 +45,9 @@ function Picker({ owner }: { owner: number }) {
   const events = query.data.filter(e => e.organizer_id === owner && active(e));
   if (!events.length) return <div className={panel}>
     <ImagePlus className="mb-3 text-primary-700" size={30} aria-hidden />
-    <h2 className="font-bold text-slate-950">Tutaj przygotujesz materiały po publikacji wydarzenia</h2>
+    <h2 data-guide="promo-empty" className="font-bold text-slate-950">Tutaj przygotujesz materiały po publikacji wydarzenia</h2>
     <p className="mt-1 mb-4 text-slate-600">Wybierzesz gotową grafikę do posta lub relacji, pobierzesz kod QR i skopiujesz zaproszenie.</p>
+    <div className="mb-3"><OrganizerGuide section="promotion" owner={owner} /></div>
     <Link href={query.data.length ? '/moje-wydarzenia' : '/wydarzenia/dodaj'} className={primary}>
       {query.data.length ? 'Moje wydarzenia' : 'Dodaj pierwsze wydarzenie'}
     </Link>
@@ -55,18 +57,21 @@ function Picker({ owner }: { owner: number }) {
   const results = events.filter(row => row.title.toLocaleLowerCase('pl').includes(search));
   return (
     <section className={panel}>
-      <h2 className="text-xl font-bold text-slate-950">Wybierz wydarzenie</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-bold text-slate-950">Wybierz wydarzenie</h2>
+        <OrganizerGuide section="promotion" owner={owner} />
+      </div>
       <p className="mt-1 text-sm leading-6 text-slate-600">Przygotuj grafikę, zaproszenie i kod QR dla jednego ze swoich opublikowanych wydarzeń.</p>
       <label className="relative my-4 block">
         <Search className="absolute left-3 top-3.5 text-slate-500" size={18} aria-hidden />
-        <input type="search" aria-label="Szukaj wydarzenia" placeholder="Szukaj wydarzenia" value={term}
+        <input data-guide="promo-search" type="search" aria-label="Szukaj wydarzenia" placeholder="Szukaj wydarzenia" value={term}
           onChange={event => { setTerm(event.target.value); setLimit(12); }}
           className="min-h-12 w-full rounded-xl border border-slate-300 pl-10 pr-3 outline-primary-700" />
       </label>
       <ul className="divide-y divide-slate-100">
-        {results.slice(0, limit).map(row => (
+        {results.slice(0, limit).map((row, index) => (
           <li key={row.id}>
-            <Link href={path + '?wydarzenie=' + row.id} prefetch={false}
+            <Link data-guide={index === 0 ? 'promo-event' : undefined} href={path + '?wydarzenie=' + row.id} prefetch={false}
               className="group flex items-center justify-between gap-3 rounded-xl p-3 hover:bg-primary-50">
               <span className="min-w-0">
                 <span className="block font-bold leading-snug text-slate-900 [overflow-wrap:anywhere]">{row.title}</span>
@@ -82,7 +87,7 @@ function Picker({ owner }: { owner: number }) {
           </li>
         ))}
       </ul>
-      {!results.length && <p role="status" className="text-slate-600">Brak wyników. <button className="font-semibold text-primary-700 underline" onClick={() => setTerm('')}>Wyczyść wyszukiwanie</button></p>}
+      {!results.length && <p role="status" className="text-slate-600">Brak wyników. <button data-guide="promo-reset" className="font-semibold text-primary-700 underline" onClick={() => setTerm('')}>Wyczyść wyszukiwanie</button></p>}
       {results.length > limit && <button className="min-h-11 font-bold text-primary-700" onClick={() => setLimit(limit + 12)}>Pokaż więcej ({results.length - limit})</button>}
     </section>
   );
@@ -102,17 +107,22 @@ function Selected({ owner, id }: { owner: number; id: number }) {
   if (event.id !== id || event.user?.id !== owner || !event.visible || !active(event)) {
     return <p role="alert" className={panel}>Nie masz dostępu do tych materiałów. Wybierz własne, aktualne i opublikowane wydarzenie.</p>;
   }
-  return <Studio event={event} />;
+  return <Studio event={event} owner={owner} />;
 }
 
 function Center() {
   const { isAuthenticated, isLoading, isOrganizer, user } = useAuth();
-  const raw = useSearchParams().get('wydarzenie');
+  const params = useSearchParams();
+  const raw = params.get('wydarzenie');
+  const guide = params.get('przewodnik');
   const id = raw && /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : null;
   if (isLoading) return loading;
+  const redirect = new URLSearchParams();
+  if (id) redirect.set('wydarzenie', String(id));
+  if (guide === 'kroki' || guide === 'start') redirect.set('przewodnik', guide);
   if (!isAuthenticated || !user) return <div className={panel}>
     <p className="mb-4">Zaloguj się jako organizator, aby przygotować materiały do udostępnienia.</p>
-    <Link href={'/logowanie?redirect=' + encodeURIComponent(path + (id ? '?wydarzenie=' + id : ''))} className={primary}>Zaloguj się</Link>
+    <Link href={'/logowanie?redirect=' + encodeURIComponent(path + (redirect.size ? '?' + redirect.toString() : ''))} className={primary}>Zaloguj się</Link>
   </div>;
   if (!isOrganizer) return <p role="alert" className={panel}>Nie masz dostępu do Centrum promocji. Ta funkcja jest dostępna dla organizatorów.</p>;
   if (!id) return <Picker key={user.id} owner={user.id} />;

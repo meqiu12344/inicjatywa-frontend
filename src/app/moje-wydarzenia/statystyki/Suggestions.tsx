@@ -79,7 +79,7 @@ export function Suggestions({ data }: { data: Report }) {
   return (
     <section aria-labelledby="recommendations-title" className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 sm:px-5">
-        <h2 id="recommendations-title" className="flex items-center gap-2 text-lg font-bold tracking-tight text-slate-950">
+        <h2 data-guide={items.length ? "advice" : undefined} id="recommendations-title" className="flex items-center gap-2 text-lg font-bold tracking-tight text-slate-950">
           <Lightbulb size={20} className="shrink-0 text-amber-600" aria-hidden /> Rekomendacje dla Ciebie
         </h2>
         <span className="text-xs font-medium text-slate-600">Ostatnie {data.timeframe_days} dni</span>

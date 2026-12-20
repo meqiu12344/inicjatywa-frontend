@@ -31,6 +31,7 @@ import { TicketType, ClassificationChoice, ClassificationField, EventType, Graph
 import { RecurrenceFields } from '@/components/events/RecurrenceFields';
 import { DEFAULT_IK_CARD_VARIANT, EventGraphicPicker, IkCardPreview } from '@/components/events/EventGraphicPicker';
 import { getErrorMessage } from '@/lib/api/client';
+import { EventStepHelp } from './EventStepHelp';
 
 // Dynamic import for CKEditor (uses window)
 const CKEditorComponent = dynamic(
@@ -550,7 +551,8 @@ export default function CreateEventPage() {
   // Redirect if not authenticated or not organizer
   useEffect(() => {
     if (hydrated && !isAuthenticated) {
-      router.push('/logowanie?redirect=/wydarzenia/dodaj');
+      const guide = new URLSearchParams(window.location.search).get('przewodnik') === 'formularz';
+      router.push('/logowanie?redirect=/wydarzenia/dodaj' + (guide ? encodeURIComponent('?przewodnik=formularz') : ''));
     } else if (hydrated && isAuthenticated && accountChecked && !accountError && !isOrganizer) {
       router.push('/zostan-organizatorem');
     }
@@ -1507,7 +1509,7 @@ export default function CreateEventPage() {
         </div>
 
         {/* Progress Bar */}
-        <div className="mb-8">
+        <div className="mb-3">
           <div className="h-2 bg-gray-200 rounded-full overflow-hidden mb-4">
             <div 
               className="h-full bg-blue-600 transition-all duration-300"
@@ -1550,6 +1552,10 @@ export default function CreateEventPage() {
               );
             })}
           </div>
+          <EventStepHelp
+            step={currentStep} location={watchLocationType} eventType={watchEventType}
+            needsPoster={watchNeedsPoster} donation={watchMakeDonation} trusted={publishesWithoutModeration}
+          />
         </div>
 
         {/* Form */}

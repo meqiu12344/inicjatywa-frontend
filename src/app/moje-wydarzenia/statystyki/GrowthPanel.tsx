@@ -122,7 +122,7 @@ export function Achievements({ data, open, setOpen }: {
             <p className="text-sm text-sky-100">{next ? <>Następny cel · <strong className="text-white">{next.title}</strong></>
               : earned === total ? 'Gratulacje! Masz wszystkie odznaki.' : 'Pozostałe odznaki wymagają profilu organizatora.'}</p>
           </div>
-          <button type="button" aria-expanded={open} aria-controls="kolekcja-odznak" onClick={toggle}
+          <button type="button" aria-expanded={open} data-guide="badges" aria-controls="kolekcja-odznak" onClick={toggle}
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-primary-900 hover:bg-sky-50 focus-visible:outline focus-visible:outline-offset-4 focus-visible:outline-amber-300">
             {open ? 'Zwiń odznaki' : 'Zobacz odznaki'}
             <ChevronDown size={17} aria-hidden className={open ? 'rotate-180' : ''} />

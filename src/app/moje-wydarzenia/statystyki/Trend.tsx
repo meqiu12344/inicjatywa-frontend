@@ -59,7 +59,7 @@ export function Trend({ data, metric, select }: ChartProps) {
     <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-slate-900">Aktywność dzień po dniu</h2>
-        <select aria-label="Wskaźnik na wykresie" value={metric} onChange={event => select(event.target.value as Metric)}
+        <select data-guide="chart" aria-label="Wskaźnik na wykresie" value={metric} onChange={event => select(event.target.value as Metric)}
           className="min-h-10 max-w-full rounded-xl border border-slate-200 bg-white px-2 text-sm text-slate-800">
           {Object.entries(metrics).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>

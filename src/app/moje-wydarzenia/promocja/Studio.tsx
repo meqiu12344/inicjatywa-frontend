@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, FileText, Image as ImageIcon, Link2, QrCode, RotateCcw, Smartphone } from 'lucide-react';
 import type { Event } from '@/types';
+import { OrganizerGuide } from '@/components/organizer/OrganizerGuide';
 import { getSiteUrl } from '@/lib/env';
 import { materialContent } from './content';
 import { layouts, loadArtwork, paint, palettes, type Layout } from './artwork';
@@ -33,7 +34,8 @@ function CopyButton({ value, label, target }: { value: string; label: string; ta
     }
   }
   return <div className="flex flex-wrap items-center gap-2">
-    <button type="button" className={button} disabled={!value.trim()} onClick={copy}><Copy size={16} aria-hidden />{label}</button>
+    <button type="button" data-guide={target === 'promo-copy' ? 'studio-copy' : 'studio-link'} className={button}
+      disabled={!value.trim()} onClick={copy}><Copy size={16} aria-hidden />{label}</button>
     <span role="status" className="text-sm text-slate-700">{message}</span>
   </div>;
 }
@@ -44,7 +46,7 @@ function Invitation({ source }: { source: ReturnType<typeof materialContent> }) 
   const update = (value: string) => setText(current => ({ ...current, [format]: value }));
   return <section className={card}>
     <h2 className="mb-3 flex items-center gap-2 text-lg font-bold"><FileText size={19} aria-hidden className="text-primary-700" />Tekst do udostępnienia</h2>
-    <div role="group" aria-label="Wersja tekstu" className="mb-3 flex gap-1 rounded-xl bg-slate-100 p-1">
+    <div data-guide="studio-text" role="group" aria-label="Wersja tekstu" className="mb-3 flex gap-1 rounded-xl bg-slate-100 p-1">
       <button type="button" className={segmented} aria-pressed={format === 'invitation'} onClick={() => setFormat('invitation')}>Zaproszenie</button>
       <button type="button" className={segmented} aria-pressed={format === 'announcement'} onClick={() => setFormat('announcement')}>Ogłoszenie parafialne</button>
     </div>
@@ -59,7 +61,7 @@ function Invitation({ source }: { source: ReturnType<typeof materialContent> }) 
   </section>;
 }
 
-export function Studio({ event }: { event: Event }) {
+export function Studio({ event, owner }: { event: Event; owner: number }) {
   const url = getSiteUrl() + '/wydarzenia/' + event.id;
   const source = materialContent(event, url);
   const [layout, setLayout] = useState<Layout>('post');
@@ -109,7 +111,10 @@ export function Studio({ event }: { event: Event }) {
     setTimeout(() => URL.revokeObjectURL(href), 30000);
   }
   return <>
-    <h2 className="mt-1 text-xl font-bold leading-snug text-slate-950 [overflow-wrap:anywhere]">{event.title}</h2>
+    <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+      <h2 className="min-w-0 text-xl font-bold leading-snug text-slate-950 [overflow-wrap:anywhere]">{event.title}</h2>
+      <OrganizerGuide section="studio" owner={owner} />
+    </div>
     <p className="mt-2 mb-5 text-sm leading-6 text-slate-600">Sprawdź dane przed udostępnieniem. Zmiany dotyczą tylko materiałów i znikną po opuszczeniu tej strony.</p>
     {event.is_fully_booked && <p role="status" className="mb-4 rounded-lg bg-amber-50 p-3 text-amber-950">Na grafice i w zaproszeniu dodaliśmy informację o braku wolnych miejsc.</p>}
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
@@ -118,7 +123,7 @@ export function Studio({ event }: { event: Event }) {
           <h2 className="text-lg font-bold">Podgląd</h2>
           <span className="text-xs font-medium tabular-nums text-slate-600">{format.width} × {format.height} px</span>
         </div>
-        <div role="group" aria-label="Format grafiki" className="flex gap-1 rounded-xl bg-slate-100 p-1">
+        <div data-guide="studio-format" role="group" aria-label="Format grafiki" className="flex gap-1 rounded-xl bg-slate-100 p-1">
           {(Object.keys(modes) as Layout[]).map(key => {
             const Icon = modes[key];
             return <button type="button" key={key} aria-pressed={layout === key} className={segmented} onClick={() => setLayout(key)}>
@@ -131,7 +136,7 @@ export function Studio({ event }: { event: Event }) {
           {problem && <p role="alert" className="text-sm text-rose-800">{problem}</p>}
           <canvas ref={canvas} hidden={!artwork || !!problem} className="h-auto max-h-[54vh] max-w-full shadow-md" aria-label={format.label + ' – ' + text.title} />
         </div>
-        <button type="button" className={button + ' w-full'} disabled={!file || !!problem} onClick={download}>
+        <button data-guide="studio-download" type="button" className={button + ' w-full'} disabled={!file || !!problem} onClick={download}>
           <Download size={18} aria-hidden />Pobierz PNG
         </button>
         <p className="mt-3 text-xs leading-5 text-slate-600">Kod QR otwiera publiczną stronę wydarzenia. Przed drukiem zeskanuj go telefonem.</p>
@@ -144,7 +149,7 @@ export function Studio({ event }: { event: Event }) {
               <RotateCcw size={15} aria-hidden /> Przywróć
             </button>
           </div>
-          <div role="group" aria-label="Kolor grafiki" className="mt-3 flex flex-wrap gap-2">
+          <div data-guide="studio-style" role="group" aria-label="Kolor grafiki" className="mt-3 flex flex-wrap gap-2">
             {palettes.map(item => <button key={item.label} aria-pressed={item === theme} type="button" onClick={() => setTheme(item)}
               className="flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 px-2.5 text-sm font-semibold hover:bg-slate-50 aria-pressed:border-primary-600 aria-pressed:bg-primary-50">
               <span className="grid size-5 place-items-center rounded-full text-white" style={{ backgroundColor: item.dark }}>

@@ -97,7 +97,7 @@ function ProfileCard({ profile, quality, open, onToggle }: {
   return (
     <div className="min-w-0">
       <button type="button" className="flex w-full min-w-0 items-center gap-3 rounded-xl text-left hover:bg-slate-50"
-        aria-expanded={open} aria-controls={'profile-quality-' + profile.id} data-profile-quality={profile.id}
+        aria-expanded={open} aria-controls={'profile-quality-' + profile.id} data-guide="profile-score" data-profile-quality={profile.id}
         onClick={onToggle}>
         <Ring score={quality.score} />
         <span className="min-w-0 flex-1">
@@ -129,7 +129,7 @@ export function QualitySummary({ data, showEvents }: { data: Report; showEvents:
             onToggle={() => setExpanded(p.id === expanded ? undefined : p.id)} />
         ))}</div>}
         {scores.length > 0 && (
-          <a href="#wyniki-wydarzen" onClick={() => showEvents(missing > 0)}
+          <a data-guide="event-score" href="#wyniki-wydarzen" onClick={() => showEvents(missing > 0)}
             className={'flex min-w-0 items-center gap-3 rounded-xl text-sm hover:bg-slate-50 ' + (profiles.length ? 'border-t border-slate-100 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5' : '')}>
             <Ring score={average} />
             <span className="min-w-0 flex-1">

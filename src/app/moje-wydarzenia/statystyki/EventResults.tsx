@@ -40,7 +40,7 @@ export default function EventResults({ data, incomplete, changeFilter }: Props) 
           <h2 className="text-xl font-bold tracking-tight text-slate-900">Wyniki wydarzeń</h2>
           <p className="mt-1 text-sm text-slate-600">Bilety oznaczają kliknięcia w link do zakupu. Plik obejmuje wszystkie wyniki wyszukiwania.</p>
         </div>
-        <button type="button" disabled={!rows.length} onClick={() => downloadReport(filtered, data.daily)}
+        <button type="button" data-guide={rows.length ? "export" : undefined} disabled={!rows.length} onClick={() => downloadReport(filtered, data.daily)}
           className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-primary-200 px-4 text-sm font-semibold text-primary-700 hover:bg-primary-50 disabled:opacity-50">
           <Download size={17} aria-hidden /> Pobierz CSV
         </button>
@@ -54,7 +54,7 @@ export default function EventResults({ data, incomplete, changeFilter }: Props) 
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-4 sm:px-6">
             <label className="relative min-w-0 grow sm:max-w-md">
               <Search size={17} className="pointer-events-none absolute top-3.5 left-3 text-slate-500" aria-hidden />
-              <input type="search" aria-label="Szukaj wydarzenia" placeholder="Szukaj wydarzenia" value={term}
+              <input data-guide="results" type="search" aria-label="Szukaj wydarzenia" placeholder="Szukaj wydarzenia" value={term}
                 onChange={e => { setTerm(e.target.value); setIndex(0); }}
                 className="min-h-11 w-full rounded-xl border border-slate-200 py-2 pr-3 pl-10 text-base outline-primary-600 sm:text-sm" />
             </label>

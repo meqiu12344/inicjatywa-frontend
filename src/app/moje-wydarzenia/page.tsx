@@ -1,5 +1,6 @@
 'use client';
 
+import { OrganizerGuide } from '@/components/organizer/OrganizerGuide';
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
@@ -42,7 +43,9 @@ export default function MyEventsPage() {
   // Redirect if not authenticated
   useEffect(() => {
     if (hydrated && !isAuthenticated) {
-      router.push('/logowanie?redirect=/moje-wydarzenia');
+      const entry = new URLSearchParams(window.location.search).get('przewodnik');
+      const guide = entry === 'start' || entry === 'kroki' ? '?przewodnik=' + entry : '';
+      router.push('/logowanie?redirect=/moje-wydarzenia' + encodeURIComponent(guide));
     }
   }, [hydrated, isAuthenticated, router]);
 
@@ -172,11 +175,14 @@ export default function MyEventsPage() {
         {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
           <div>
-            <h1 className="text-3xl font-bold text-white">Moje wydarzenia</h1>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <h1 className="text-3xl font-bold text-white">Moje wydarzenia</h1>
+              {isOrganizer() && user?.id && !isLoading && <OrganizerGuide section="events" owner={user.id} />}
+            </div>
             {isOrganizer() ? (
               <div className="mt-1 flex flex-wrap gap-x-4 text-sm font-semibold">
                 <Link
-                  href="/moje-wydarzenia/statystyki"
+                  data-guide="growth" href="/moje-wydarzenia/statystyki"
                   prefetch={false}
                   className="inline-flex min-h-11 items-center gap-2 text-sky-300 hover:text-sky-100 hover:underline"
                 >
@@ -188,7 +194,7 @@ export default function MyEventsPage() {
                   className="inline-flex min-h-11 items-center gap-1.5 text-amber-300 hover:text-amber-100 hover:underline">
                   <Award size={19} aria-hidden /> Moje odznaki
                 </Link>
-                <Link href="/moje-wydarzenia/akademia" prefetch={false}
+                <Link data-guide="academy" href="/moje-wydarzenia/akademia" prefetch={false}
                   className="inline-flex min-h-11 items-center gap-1.5 text-sky-300 hover:text-sky-100 hover:underline">
                   <GraduationCap size={19} aria-hidden /> Akademia organizatora
                 </Link>
@@ -199,7 +205,7 @@ export default function MyEventsPage() {
           </div>
           <div className="flex flex-wrap gap-3 sm:justify-end">
             <Link
-              href="/wydarzenia/dodaj"
+              data-guide="new-event" href="/wydarzenia/dodaj"
               className="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-black font-semibold rounded-xl shadow-lg shadow-amber-500/25 hover:shadow-amber-500/40 transition-all duration-300 transform hover:scale-105"
             >
               <Plus className="w-5 h-5" />
@@ -214,7 +220,7 @@ export default function MyEventsPage() {
             </Link>
             {isOrganizer() && (
               <Link
-                href="/dla-mediow?pressTab=mine"
+                data-guide="press" href="/dla-mediow?pressTab=mine"
                 className="inline-flex items-center gap-2 px-5 py-3 border border-slate-600 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-xl transition-colors"
               >
                 <Newspaper className="w-5 h-5 shrink-0" aria-hidden />
@@ -234,6 +240,7 @@ export default function MyEventsPage() {
                 return (
                   <button
                     key={tab.id}
+                    data-guide={tab.id === 'pending' ? 'moderation' : tab.id === 'rejected' ? 'corrections' : undefined}
                     onClick={() => setActiveTab(tab.id)}
                     className={`
                       flex items-center gap-2 px-4 sm:px-6 py-4 text-sm font-medium border-b-2 transition-all duration-200
@@ -266,7 +273,7 @@ export default function MyEventsPage() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Szukaj po tytule wydarzenia..."
+                data-guide="find-event" placeholder="Szukaj po tytule wydarzenia..."
                 className="w-full pl-10 pr-4 py-3 bg-gray-900/50 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 transition-all"
               />
             </div>
@@ -376,14 +383,14 @@ export default function MyEventsPage() {
                         Zobacz
                       </Link>
                       <Link
-                        href={`/moje-wydarzenia/${event.id}/edytuj`}
+                        data-guide="edit-event" href={`/moje-wydarzenia/${event.id}/edytuj`}
                         className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-gray-300 bg-gray-700/50 hover:bg-gray-700 rounded-lg transition-colors"
                       >
                         <Edit className="w-4 h-4" />
                         Edytuj
                       </Link>
                       <Link
-                        href={`/moje-wydarzenia/${event.id}/rejestracje`}
+                        data-guide="registrations" href={`/moje-wydarzenia/${event.id}/rejestracje`}
                         className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-gray-300 bg-gray-700/50 hover:bg-gray-700 rounded-lg transition-colors"
                       >
                         <Users className="w-4 h-4" />

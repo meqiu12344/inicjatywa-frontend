@@ -1,5 +1,6 @@
 'use client';
 
+import { OrganizerGuide } from '@/components/organizer/OrganizerGuide';
 import { useState } from 'react';
 import { useOrganizerReport } from './useOrganizerReport';
 import { isAxiosError } from 'axios';
@@ -18,8 +19,12 @@ const primary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-
 const login = '/logowanie?redirect=%2Fmoje-wydarzenia%2Fstatystyki';
 
 function Access({ guest }: { guest: boolean }) {
-  const [returnPath] = useState(() => typeof window !== 'undefined' && window.location.hash === '#odznaki'
-    ? login + '%23odznaki' : login);
+  const [returnPath] = useState(() => {
+    if (typeof window === 'undefined') return login;
+    if (window.location.hash === '#odznaki') return login + '%23odznaki';
+    const guide = new URLSearchParams(window.location.search).get('przewodnik');
+    return guide === 'kroki' || guide === 'start' ? login + encodeURIComponent('?przewodnik=' + guide) : login;
+  });
   return (
     <div className="mx-auto my-12 max-w-lg rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
       <ChartNoAxesCombined className="mx-auto mb-4 text-primary-700" size={36} aria-hidden />
@@ -48,15 +53,18 @@ function Dashboard({ owner }: { owner: number }) {
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-3 py-5 sm:px-6 lg:py-8">
       <header>
-        <Link href="/moje-wydarzenia" className="mb-3 inline-flex min-h-8 items-center gap-2 text-sm font-semibold text-primary-700 hover:underline">
-          <ArrowLeft size={16} aria-hidden /> Moje wydarzenia
-        </Link>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <Link href="/moje-wydarzenia" className="inline-flex min-h-8 items-center gap-2 text-sm font-semibold text-primary-700 hover:underline">
+            <ArrowLeft size={16} aria-hidden /> Moje wydarzenia
+          </Link>
+          {data && !query.isError && <OrganizerGuide section="dashboard" owner={owner} />}
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Centrum Rozwoju Organizatora</h1>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <label className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 bg-white px-2">
               <CalendarDays size={17} className="ml-1 shrink-0 text-primary-700" aria-hidden />
-              <select aria-label="Okres analizy" className="min-h-10 rounded-lg bg-white px-2 text-sm font-semibold text-slate-800"
+              <select data-guide="period" aria-label="Okres analizy" className="min-h-10 rounded-lg bg-white px-2 text-sm font-semibold text-slate-800"
                 value={days} onChange={event => setDays(Number(event.target.value))}>
                 {[7, 14, 30, 90].map(value => <option value={value} key={value}>Ostatnie {value} dni</option>)}
               </select>
@@ -69,7 +77,7 @@ function Dashboard({ owner }: { owner: number }) {
               className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-primary-200 bg-white px-3 text-sm font-semibold text-primary-800 hover:bg-primary-50">
               <GraduationCap size={19} aria-hidden /> Akademia organizatora
             </Link>
-            <Link href="/moje-wydarzenia/promocja" prefetch={false}
+            <Link data-guide="materials" href="/moje-wydarzenia/promocja" prefetch={false}
               className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-primary-200 bg-white px-3 text-sm font-semibold text-primary-800 hover:bg-primary-50">
               <ImagePlus size={18} aria-hidden /> Centrum promocji
             </Link>
