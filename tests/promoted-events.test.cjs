@@ -13,7 +13,7 @@ const stubs = {
   '@/stores/authStore': { useAuthStore: () => undefined, useHydration: () => true },
   'next/navigation': { useRouter: () => ({}) },
   'next/link': { default: 'a' },
-  'next/image': { default: ({ src, alt }) => React.createElement('img', { src, alt }) },
+  'next/image': { default: ({ src, alt, className }) => React.createElement('img', { src, alt, className }) },
   '@/components/events/TrackedEventLink': {
     TrackedEventLink: ({ event, ...props }) => React.createElement('a', { ...props, 'data-tracked': event.id }),
   },
@@ -62,6 +62,21 @@ test('one or two promoted events show full details with one tracked link per car
     }
     for (const pattern of [/data-tracked=/g, /Zobacz wydarzenie/g, /Kraków/g, /10 maja 2027/g, /29,90\s*zł/g]) {
       assert.equal(html.match(pattern)?.length, events.length, String(pattern));
+    }
+  }
+});
+
+test('expanded promotions show one complete image per event, preferring the original', () => {
+  const full = { ...event(1), image: '/original.jpg' };
+  for (const events of [[full], [full, event(2)]]) {
+    const html = render(events);
+    const images = html.match(/<img [^>]+>/g) ?? [];
+    assert.equal(images.length, events.length);
+    assert.ok(images[0].includes('src="/original.jpg"'));
+    if (events.length === 2) assert.ok(images[1].includes('src="/plakat-2.jpg"'));
+    for (const img of images) {
+      assert.match(img, /object-contain/);
+      assert.doesNotMatch(img, /object-cover|blur-|scale-/);
     }
   }
 });

@@ -54,7 +54,7 @@ export function Navbar() {
   const unread = isAuthenticated && !isLoading ? initiative?.unread ?? 0 : 0;
 
   return (
-    <header className="sticky top-0 z-[1001] bg-white/95 md:backdrop-blur-sm border-b border-slate-200">
+    <header className="sticky top-0 z-[1001] bg-white/95 min-[900px]:backdrop-blur-sm border-b border-slate-200">
       <nav className="max-w-7xl 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 2xl:px-12">
         <div className="flex items-center justify-between h-[10vh] 2xl:h-[12vh] min-h-[80px]">
           {/* Logo */}
@@ -70,7 +70,7 @@ export function Navbar() {
           </Link>
 
           {/* Desktop Navigation */}
-          <div className="hidden md:flex items-center gap-1">
+          <div className="hidden min-[900px]:flex items-center gap-1">
             {navigation.map((item) => (
               <Link
                 key={item.name}
@@ -248,7 +248,7 @@ export function Navbar() {
             {/* Mobile menu button */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg"
+              className="min-[900px]:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg"
               aria-label="Menu"
               aria-expanded={mobileMenuOpen}
             >
@@ -266,7 +266,7 @@ export function Navbar() {
       {/* Mobile menu */}
       <div
         className={clsx(
-          'md:hidden fixed inset-x-0 bottom-0 top-20 z-[1000] overflow-hidden transition-opacity duration-300',
+          'min-[900px]:hidden fixed inset-x-0 bottom-0 top-20 z-[1000] overflow-hidden transition-opacity duration-300',
           mobileMenuOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
         )}
       >

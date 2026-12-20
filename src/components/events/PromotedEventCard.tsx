@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import { clsx } from 'clsx';
 import { ArrowRight, CalendarDays, MapPin, Medal, Ticket, Wifi } from 'lucide-react';
 import { EventPoster } from '@/components/events/EventPoster';
@@ -48,28 +49,45 @@ export function PromotedEventCard({ event, count, price }: PromotedEventCardProp
         pair && 'lg:flex-row',
         expanded && 'bg-gradient-to-tr from-primary-50 via-white to-white'
       )}>
-        <div className={clsx(
-          'relative shrink-0 overflow-hidden bg-slate-100',
-          single && 'h-72 sm:h-80 md:h-auto md:min-h-[22rem] md:w-[35%] lg:min-h-[25rem]',
-          pair && 'h-72 sm:h-80 lg:h-auto lg:min-h-80 lg:w-[38%]',
-          !expanded && 'aspect-[1/1.414] max-h-[26rem]'
-        )}>
-          {image ? (
-            <EventPoster
+        {expanded && image ? (
+          // Let the actual artwork set the width. The height cap keeps tall posters
+          // compact, while a landscape banner can occupy half of a wide card.
+          <div className={clsx(
+            'flex shrink-0 items-center justify-center px-3 pt-3',
+            single
+              ? 'sm:px-4 sm:pt-4 md:max-w-[52%] md:pb-4 md:pr-0'
+              : 'lg:max-w-[46%] lg:pb-3 lg:pr-0'
+          )}>
+            <Image
               src={image}
               alt=""
+              width={960}
+              height={1200}
               sizes={single
-                ? '(min-width: 768px) 35vw, 100vw'
-                : pair
-                  ? '(min-width: 1024px) 19vw, (min-width: 564px) 50vw, 304px'
-                  : count < 5 ? '(min-width: 768px) 33vw, 288px' : '288px'}
+                ? '(min-width: 1280px) 620px, (min-width: 768px) 52vw, 100vw'
+                : '(min-width: 1280px) 264px, (min-width: 1024px) 23vw, (min-width: 564px) 50vw, 304px'}
+              className={clsx(
+                'h-auto w-auto max-w-full rounded-lg object-contain shadow-sm',
+                single ? 'max-h-[28rem] md:max-h-[25rem] lg:max-h-[28rem]' : 'max-h-80'
+              )}
             />
-          ) : (
-            <div className="absolute inset-0 grid place-items-center bg-gradient-to-br from-primary-100 to-primary-200">
-              <CalendarDays aria-hidden className="h-16 w-16 text-primary-700" strokeWidth={1.25} />
-            </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className={clsx(
+            'relative shrink-0 overflow-hidden bg-slate-100',
+            single && 'h-72 sm:h-80 md:h-auto md:min-h-[22rem] md:w-[35%] lg:min-h-[25rem]',
+            pair && 'h-72 sm:h-80 lg:h-auto lg:min-h-80 lg:w-[38%]',
+            !expanded && 'aspect-[1/1.414] max-h-[26rem]'
+          )}>
+            {image ? (
+              <EventPoster src={image} alt="" sizes={count < 5 ? '(min-width: 768px) 33vw, 288px' : '288px'} />
+            ) : (
+              <div className="absolute inset-0 grid place-items-center bg-gradient-to-br from-primary-100 to-primary-200">
+                <CalendarDays aria-hidden className="h-16 w-16 text-primary-700" strokeWidth={1.25} />
+              </div>
+            )}
+          </div>
+        )}
 
         <div className={clsx(
           'flex min-w-0 flex-1 flex-col items-start [overflow-wrap:anywhere]',
