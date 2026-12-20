@@ -5,8 +5,7 @@ import { TrackedEventLink } from '@/components/events/TrackedEventLink';
 import { useMemo } from 'react';
 import { Calendar, MapPin, ArrowRight } from 'lucide-react';
 import { EventPoster } from '@/components/events/EventPoster';
-import { format } from 'date-fns';
-import { pl } from 'date-fns/locale';
+import { compactEventDate } from '@/lib/eventCalendar';
 import { getPlaceLabel } from '@/lib/eventUtils';
 import type { EventListItem } from '@/types';
 
@@ -45,7 +44,7 @@ function GoldBannerCard({ event }: { event: EventListItem }) {
   const eventUrl = `/wydarzenia/${event.slug}`;
   const formattedDate = event.is_permanent
     ? 'Wydarzenie trwa cały czas'
-    : format(new Date(event.start_date), 'd.MM.yyyy', { locale: pl });
+    : compactEventDate(event.start_date);
 
   return (
     <TrackedEventLink event={event} href={eventUrl} className="block group">

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, MapPin } from 'lucide-react';
 import { clsx } from 'clsx';
 import type { CalendarItem } from '@/lib/api/initiative';
+import { eventStamp, warsawToday } from '@/lib/eventCalendar';
 import { rememberReturnContext } from '@/lib/returnContext';
 
 type CalendarProps = {
@@ -13,9 +14,6 @@ type CalendarProps = {
   items: CalendarItem[];
 };
 
-const zone = 'Europe/Warsaw';
-const dateISO = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
-const clock = new Intl.DateTimeFormat('pl-PL', { timeZone: zone, hour: '2-digit', minute: '2-digit' });
 const monthTitle = new Intl.DateTimeFormat('pl-PL', { timeZone: 'UTC', month: 'long', year: 'numeric' });
 const dayTitle = new Intl.DateTimeFormat('pl-PL', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
 const weekdayNames = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd'];
@@ -29,21 +27,12 @@ function shift(month: string, delta: number) {
   return date.toISOString().slice(0, 7);
 }
 
-// Unzoned server dates already use Warsaw local time. An explicit offset denotes an instant.
-function stamp(value: string) {
-  if (!/(Z|[+-]\d\d:\d\d)$/i.test(value)) {
-    return { day: value.slice(0, 10), time: value.slice(11, 16) };
-  }
-  const instant = new Date(value);
-  return { day: dateISO.format(instant), time: clock.format(instant) };
-}
-
 function monthDays(month: string, items: CalendarItem[]) {
   const first = utc(month + '-01');
   const count = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
   const events = items.map(item => {
-    const start = stamp(item.start);
-    const end = item.end ? stamp(item.end) : start;
+    const start = eventStamp(item.start);
+    const end = item.end ? eventStamp(item.end) : start;
     // End times are exclusive. Midnight belongs to the following day.
     const exclusive = end.time === '00:00' && end.day > start.day;
     return { item, start, end, exclusive };
@@ -61,7 +50,7 @@ function monthDays(month: string, items: CalendarItem[]) {
 
 export function PersonalCalendar({ month, onMonth, items }: CalendarProps) {
   const [picked, setPicked] = useState('');
-  const today = dateISO.format(new Date());
+  const today = warsawToday();
   const days = useMemo(() => monthDays(month, items), [month, items]);
   const firstWithEvents = days.find(d => d.events.length > 0);
   const selected = days.find(d => d.day === picked)

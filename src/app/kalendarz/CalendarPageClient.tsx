@@ -9,6 +9,7 @@ import { pl } from 'date-fns/locale';
 import { ChevronLeft, ChevronRight, MapPin, Clock, Calendar as CalendarIcon, Plus, ExternalLink, Infinity as InfinityIcon } from 'lucide-react';
 import Link from 'next/link';
 import { eventsApi } from '@/lib/api/events';
+import { eventStamp } from '@/lib/eventCalendar';
 import { getPlaceLabel } from '@/lib/eventUtils';
 import { useRestoreListingScroll } from '@/lib/returnContext';
 import { EventListItem } from '@/types';
@@ -18,7 +19,8 @@ import { EVENT_FORMS, pluralPl } from '@/lib/utils/polish';
 interface CalendarPageProps {
   initialEvents?: PaginatedResponse<EventListItem>;
   // RRRR-MM-DD — miesiąc i dzień z adresu, żeby powrót z wydarzenia pokazał ten sam widok.
-  initialMonth?: string;
+  initialMonth: string;
+  today: string;
   initialDay?: string;
 }
 
@@ -26,9 +28,9 @@ function getEventHref(event: EventListItem): string {
   return `/wydarzenia/${event.slug}-${event.id}`;
 }
 
-export default function CalendarPage({ initialEvents, initialMonth, initialDay }: CalendarPageProps) {
-  const [currentMonth, setCurrentMonth] = useState(() => (initialMonth ? parseISO(initialMonth) : new Date()));
-  const [selectedDate, setSelectedDate] = useState<Date>(() => (initialDay ? parseISO(initialDay) : new Date()));
+export default function CalendarPage({ initialEvents, initialMonth, initialDay, today }: CalendarPageProps) {
+  const [currentMonth, setCurrentMonth] = useState(() => parseISO(initialMonth));
+  const [selectedDate, setSelectedDate] = useState<Date>(() => parseISO(initialDay || today));
 
   // Miesiąc i dzień w adresie (bez przeładowania strony) — „Powrót” z wydarzenia wraca do tego widoku.
   useEffect(() => {
@@ -47,7 +49,7 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay }
       date_to: format(monthEnd, 'yyyy-MM-dd'),
       page_size: 100,
     }),
-    initialData: initialEvents,
+    initialData: isSameDay(monthStart, parseISO(initialMonth)) ? initialEvents : undefined,
   });
   const hasLoadError = isError && !eventsData;
   useRestoreListingScroll(!isLoading);
@@ -72,16 +74,19 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay }
   const eventsByDate = datedEvents.reduce((acc: Record<string, EventListItem[]>, event) => {
     if (event.recurrence) {
       (event.occurrences || []).forEach((term) => {
-        const dateStr = format(parseISO(term.start), 'yyyy-MM-dd');
+        const dateStr = eventStamp(term.start).day;
         (acc[dateStr] ||= []).push(event);
       });
       return acc;
     }
-    const start = parseISO(event.start_date);
-    const end = event.end_date ? parseISO(event.end_date) : start;
+    const start = parseISO(eventStamp(event.start_date).day);
+    const finish = event.end_date ? eventStamp(event.end_date) : null;
+    const end = finish ? parseISO(finish.day) : start;
+    if (finish?.time === '00:00' && !event.end_time_unknown && end > start) end.setDate(end.getDate() - 1);
     const eventStart = start < monthStart ? monthStart : start;
     const eventEnd = end > monthEnd ? monthEnd : end;
 
+    if (eventEnd < eventStart) return acc;
     eachDayOfInterval({ start: eventStart, end: eventEnd }).forEach((day) => {
       const dateStr = format(day, 'yyyy-MM-dd');
       if (!acc[dateStr]) {
@@ -96,17 +101,17 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay }
   // Na liście miesiąca: pierwszy dzień wydarzenia w tym miesiącu, a nie data pierwszego terminu.
   const firstDayInMonth = (event: EventListItem): Date => {
     const firstTerm = event.recurrence ? event.occurrences?.[0] : undefined;
-    const start = parseISO(firstTerm?.start ?? event.start_date);
+    const start = parseISO(eventStamp(firstTerm?.start ?? event.start_date).day);
     return start < monthStart ? monthStart : start;
   };
   // Bez podanej godziny rozpoczęcia nie pokazujemy wymyślonego „00:00”.
   const startTime = (event: EventListItem): string =>
-    event.start_time_unknown ? '' : format(parseISO(event.start_date), 'HH:mm', { locale: pl });
+    event.start_time_unknown ? '' : eventStamp(event.start_date).time;
   const describeTiming = (event: EventListItem): string => {
     const time = startTime(event);
     if (event.recurrence_label) return [event.recurrence_label, time].filter(Boolean).join(', ');
-    if (event.end_date && !isSameDay(parseISO(event.start_date), parseISO(event.end_date))) {
-      return [time, `trwa do ${format(parseISO(event.end_date), 'd MMMM', { locale: pl })}`].filter(Boolean).join(' • ');
+    if (event.end_date && eventStamp(event.start_date).day !== eventStamp(event.end_date).day) {
+      return [time, `trwa do ${format(parseISO(eventStamp(event.end_date).day), 'd MMMM', { locale: pl })}`].filter(Boolean).join(' • ');
     }
     return time;
   };
@@ -209,7 +214,7 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay }
                   const dayEvents = eventsByDate[dateStr] || [];
                   const eventCount = dayEvents.length;
                   const isSelected = isSameDay(day, selectedDate);
-                  const isToday = isSameDay(day, new Date());
+                  const isToday = dateStr === today;
                   const dayOfWeek = day.getDay();
                   const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
                   const indicatorColor = getEventIndicator(eventCount);

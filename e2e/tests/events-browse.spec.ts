@@ -62,6 +62,25 @@ test.describe('Wyszukiwarka wydarzeń', () => {
     expect(secondPageTitles.filter((title) => firstPageTitles.includes(title))).toEqual([]);
   });
 
+  test('na telefonie można zmienić stronę wyników bez przewijania w poziomie', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.goto('/szukaj');
+    const pagination = page.getByRole('navigation', { name: 'Strony wyników' });
+    const picker = pagination.getByRole('combobox', { name: 'Strona wyników' });
+    await expect(picker).toHaveValue('1');
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await expect.poll(() => pagination.evaluate(nav => nav.scrollWidth <= nav.clientWidth)).toBe(true);
+    }
+    await picker.selectOption('2');
+    await expect(page).toHaveURL(/[?&]page=2(?:&|$)/);
+    await pagination.getByRole('button', { name: 'Poprzednia' }).click();
+    await expect(picker).toHaveValue('1');
+    await expect(pagination.getByRole('button', { name: 'Następna' })).toBeEnabled();
+  });
+
   test('szukajka na stronie głównej przenosi do wyników', async ({ page, seed }) => {
     await page.goto('/');
     await page.getByRole('textbox', { name: 'Szukaj wydarzeń...' }).fill('Pielgrzymka');

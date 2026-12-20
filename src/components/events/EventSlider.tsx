@@ -7,8 +7,7 @@ import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Calendar, MapPin, Heart } from 'lucide-react';
 import { EventPoster } from '@/components/events/EventPoster';
 import { PromotedEventCard } from '@/components/events/PromotedEventCard';
-import { format } from 'date-fns';
-import { pl } from 'date-fns/locale';
+import { compactEventDate } from '@/lib/eventCalendar';
 import { clsx } from 'clsx';
 import { getPlaceLabel } from '@/lib/eventUtils';
 import { formatPln } from '@/lib/utils/polish';
@@ -49,10 +48,8 @@ function SliderEventCard({ event }: { event: EventListItem }) {
   const dateDisplay = event.is_permanent
     ? 'Wydarzenie trwa cały czas'
     : (() => {
-        const startDate = new Date(event.start_date);
-        const endDate = event.end_date ? new Date(event.end_date) : null;
-        const formattedDate = format(startDate, 'd.MM.yyyy', { locale: pl });
-        const formattedEndDate = endDate ? format(endDate, 'd.MM.yyyy', { locale: pl }) : null;
+        const formattedDate = compactEventDate(event.start_date);
+        const formattedEndDate = event.end_date ? compactEventDate(event.end_date) : null;
         return formattedEndDate ? `${formattedDate} - ${formattedEndDate}` : formattedDate;
       })();
   const price = getPriceDisplay(event);

@@ -1,4 +1,5 @@
 import CalendarPageClient from './CalendarPageClient';
+import { warsawToday } from '@/lib/eventCalendar';
 import { getBackendUrl } from '@/lib/env';
 import type { PaginatedResponse } from '@/lib/api/client';
 import type { EventListItem } from '@/types';
@@ -13,9 +14,9 @@ function formatLocalDate(date: Date): string {
 }
 
 // ?month=RRRR-MM — miesiąc oglądany przed otwarciem wydarzenia; domyślnie bieżący.
-function requestedMonth(value: string | string[] | undefined): Date {
+function requestedMonth(value: string | string[] | undefined, today: string): Date {
   const match = typeof value === 'string' ? /^(\d{4})-(\d{2})$/.exec(value) : null;
-  const now = new Date();
+  const now = new Date(today + 'T12:00:00');
   return match ? new Date(Number(match[1]), Number(match[2]) - 1, 1) : new Date(now.getFullYear(), now.getMonth(), 1);
 }
 
@@ -37,10 +38,12 @@ async function getMonthEvents(month: Date): Promise<PaginatedResponse<EventListI
 
 export default async function CalendarPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
-  const month = requestedMonth(params.month);
+  const today = warsawToday();
+  const month = requestedMonth(params.month, today);
   return (
     <CalendarPageClient
       initialEvents={await getMonthEvents(month)}
+      today={today}
       initialMonth={formatLocalDate(month)}
       initialDay={typeof params.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(params.day) ? params.day : undefined}
     />

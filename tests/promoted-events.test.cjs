@@ -113,3 +113,18 @@ test('a regular event card keeps its watch button outside the tracked link', () 
   assert.doesNotMatch(regular({ ...item, status: 'closed' }), /data-watch-kind/);
   assert.doesNotMatch(regular({ ...item, is_permanent: false, start_date: '2000-01-01T10:00:00Z' }), /data-watch-kind/);
 });
+
+test('cards and calendar agree on Warsaw dates across midnight and daylight saving time', () => {
+  const { eventStamp } = load('@/lib/eventCalendar');
+  for (const [value, day, time] of [
+    ['2027-01-31T23:15:00Z', '2027-02-01', '00:15'],
+    ['2027-06-30T22:30:00Z', '2027-07-01', '00:30'],
+    ['2027-03-28T01:10:00Z', '2027-03-28', '03:10'],
+    ['2027-05-01T10:00:00', '2027-05-01', '10:00'],
+  ]) {
+    assert.equal(eventStamp(value).day, day);
+    assert.equal(eventStamp(value).time, time);
+  }
+  const html = render([{ ...event(1), start_date: '2027-06-30T22:30:00Z' }], { variant: 'default' });
+  assert.ok(html.includes('1.07.2027'));
+});

@@ -977,20 +977,31 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
             {/* Pagination */}
             {totalPages > 1 && (
               <div className="mt-12 flex justify-center">
-                <nav className="flex items-center gap-1">
+                <nav aria-label="Strony wyników" className="flex max-w-full items-center gap-1 text-sm sm:text-base">
                   <button
                     onClick={() => setPage(Math.max(1, page - 1))}
                     disabled={page === 1}
-                    className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="shrink-0 px-2 sm:px-4 py-2 min-h-11 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Poprzednia
                   </button>
                   
+                  <select
+                    aria-label="Strona wyników"
+                    value={page}
+                    onChange={e => setPage(Number(e.target.value))}
+                    className="sm:hidden min-w-0 min-h-11 rounded-lg border border-primary-200 bg-primary-50 px-2 font-medium text-primary-800"
+                  >
+                    {Array.from({ length: totalPages }, (_, i) => (
+                      <option key={i + 1} value={i + 1}>{i + 1} / {totalPages}</option>
+                    ))}
+                  </select>
+
                   {/* Page numbers */}
                   {Array.from({ length: totalPages }, (_, i) => i + 1)
                     .filter(p => p === 1 || p === totalPages || Math.abs(p - page) <= 1)
                     .map((p, idx, arr) => (
-                      <span key={p} className="flex items-center">
+                      <span key={p} className="hidden sm:flex items-center">
                         {idx > 0 && arr[idx - 1] !== p - 1 && (
                           <span className="px-2 text-slate-400">...</span>
                         )}
@@ -1011,7 +1022,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                   <button
                     onClick={() => setPage(Math.min(totalPages, page + 1))}
                     disabled={page === totalPages}
-                    className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="shrink-0 px-2 sm:px-4 py-2 min-h-11 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Następna
                   </button>
