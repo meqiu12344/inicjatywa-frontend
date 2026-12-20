@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { 
   Building2, Search, Calendar, Star, Users,
@@ -10,7 +10,7 @@ import {
 import Link from 'next/link';
 import Image from 'next/image';
 import { apiClient } from '@/lib/api/client';
-import { ORGANIZER_FORMS, pluralPl } from '@/lib/utils/polish';
+import { EVENT_FORMS, ORGANIZER_FORMS, pluralPl } from '@/lib/utils/polish';
 
 interface Organizer {
   id: number;
@@ -22,139 +22,116 @@ interface Organizer {
   events_count: number;
   average_rating: number | null;
   ratings_count: number;
-  ranking_position?: number;
+  ranking_position: number;
   created_at: string;
 }
 
-interface OrganizersResponse {
+export interface OrganizersResponse {
   count: number;
   next: string | null;
   previous: string | null;
   results: Organizer[];
 }
 
-type SortOption = 'ranking' | 'events' | 'rating' | 'newest';
+const orderings = {
+  ranking: 'ranking',
+  events: '-events_count',
+  rating: '-average_rating',
+  newest: '-created_at',
+} as const;
+type SortOption = keyof typeof orderings;
+type Filters = { search: string; sortBy: SortOption; currentPage: number };
+const firstPage: Filters = { search: '', sortBy: 'ranking', currentPage: 1 };
+const pageSize = 12;
+const ratingFormat = new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-interface OrganizersListPageProps {
-  initialData: OrganizersResponse;
-}
-
-export default function OrganizersListPage({ initialData }: OrganizersListPageProps) {
+export default function OrganizersListPage({ initialData }: { initialData?: OrganizersResponse }) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<SortOption>('ranking');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 12;
+  // Only the original unfiltered visit can use the server snapshot. Returning
+  // to page one after navigating must not restore a previous ranking.
+  const [filters, setFilters] = useState<Filters | null>(null);
+  const { currentPage, search, sortBy } = filters ?? firstPage;
+  const trimmed = searchQuery.trim();
+  const waitingForSearch = search !== trimmed;
 
-  // Fetch organizers
-  const { data, isLoading, error } = useQuery<OrganizersResponse>({
-    queryKey: ['organizers', searchQuery, sortBy, currentPage],
-    queryFn: async () => {
-      const params: Record<string, string | number> = {
-        page: currentPage,
+  useEffect(() => {
+    if (!waitingForSearch) return;
+    const timeout = window.setTimeout(() => {
+      setFilters({ search: trimmed, sortBy, currentPage: 1 });
+    }, 300);
+    return () => window.clearTimeout(timeout);
+  }, [waitingForSearch, trimmed, sortBy]);
+
+  const { data, isPending, isFetching, isFetchedAfterMount, isError, refetch } = useQuery<OrganizersResponse>({
+    queryKey: ['organizers', search, sortBy, currentPage],
+    enabled: !waitingForSearch,
+    queryFn: async ({ signal }) => {
+      const params = {
+        ordering: orderings[sortBy],
         page_size: pageSize,
+        page: currentPage,
+        search: search || undefined,
       };
-      if (searchQuery) params.search = searchQuery;
-      
-      // Map sort options to API ordering
-      switch (sortBy) {
-        case 'ranking':
-          params.ordering = 'ranking';
-          break;
-        case 'events':
-          params.ordering = '-events_count';
-          break;
-        case 'rating':
-          params.ordering = '-average_rating';
-          break;
-        case 'newest':
-          params.ordering = '-created_at';
-          break;
-      }
-      
-      const response = await apiClient.get('/organizers/', { params });
-      return response.data;
+      return (await apiClient.get<OrganizersResponse>('/organizers/', { params, signal })).data;
     },
-    initialData,
+    initialData: filters === null ? initialData : undefined,
+    // Avoid a second request immediately after SSR. Returning from a review
+    // or to a previously cached visit should refresh the ranking.
+    refetchOnMount: query => query.state.isInvalidated || query.state.data !== initialData,
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+    retry: false,
   });
 
-  const organizers = data?.results || [];
-  const totalCount = data?.count || 0;
+  const isLoading = waitingForSearch || isPending || (isFetching && (!isFetchedAfterMount || isError));
+  const organizers = data?.results ?? [];
+  const totalCount = data?.count ?? 0;
   const totalPages = Math.ceil(totalCount / pageSize);
+  const goToPage = (page: number) => setFilters({ search, sortBy, currentPage: page });
 
   const hasValidSlug = (slug: string | null) => {
     return typeof slug === 'string' && slug.trim().length > 0;
   };
 
-  // Filter organizers by search query and hide unavailable profiles.
-  const filteredOrganizers = useMemo(() => {
-    const available = organizers.filter((org) => hasValidSlug(org.slug));
-    if (!searchQuery.trim()) return available;
-    const query = searchQuery.toLowerCase();
-    return available.filter(org => 
-      org.name.toLowerCase().includes(query)
-    );
-  }, [organizers, searchQuery]);
-
-  // Get ranking badge for top 3
   const getRankingBadge = (position: number) => {
-    switch (position) {
-      case 1:
-        return (
-          <div className="flex items-center gap-1 px-2 py-1 bg-gradient-to-r from-yellow-400 to-amber-500 text-white rounded-full text-xs font-bold shadow-sm">
-            <Crown className="w-3.5 h-3.5" />
-            <span>#1</span>
-          </div>
-        );
-      case 2:
-        return (
-          <div className="flex items-center gap-1 px-2 py-1 bg-gradient-to-r from-gray-300 to-gray-400 text-gray-800 rounded-full text-xs font-bold shadow-sm">
-            <Medal className="w-3.5 h-3.5" />
-            <span>#2</span>
-          </div>
-        );
-      case 3:
-        return (
-          <div className="flex items-center gap-1 px-2 py-1 bg-gradient-to-r from-amber-600 to-amber-700 text-white rounded-full text-xs font-bold shadow-sm">
-            <Award className="w-3.5 h-3.5" />
-            <span>#3</span>
-          </div>
-        );
-      default:
-        return position <= 10 ? (
-          <span className="px-2 py-1 bg-gray-100 text-gray-600 rounded-full text-xs font-medium">
-            #{position}
-          </span>
-        ) : null;
-    }
+    if (sortBy !== 'ranking' || !Number.isInteger(position) || position < 1) return null;
+    const Icon = position === 1 ? Crown : position === 2 ? Medal : position === 3 ? Award : null;
+    const colors = position === 1 ? 'bg-amber-300 text-amber-950'
+      : position === 2 ? 'bg-gray-300 text-gray-800'
+      : position === 3 ? 'bg-amber-700 text-white'
+      : 'bg-gray-100 text-gray-600';
+
+    return (
+      <span data-ranking-position={position} title={`Miejsce w rankingu: ${position}`}
+        className={`inline-flex shrink-0 items-center gap-1 px-2 py-1 rounded-full text-xs font-bold ${colors}`}>
+        {Icon && <Icon aria-hidden className="w-3.5 h-3.5" />}
+        #{position}
+      </span>
+    );
   };
 
-  // Render star rating
   const renderStars = (rating: number | null, count: number) => {
-    const displayRating = rating || 0;
-    const fullStars = Math.floor(displayRating);
-    const hasHalfStar = displayRating % 1 >= 0.5;
-    
+    if (!count || rating == null || !Number.isFinite(rating)) {
+      return <span className="text-sm text-gray-500">Brak opinii</span>;
+    }
     return (
-      <div className="flex items-center gap-1.5">
-        <div className="flex items-center">
-          {[...Array(5)].map((_, i) => (
-            <Star
-              key={i}
-              className={`w-4 h-4 ${
-                i < fullStars
-                  ? 'text-yellow-400 fill-yellow-400'
-                  : i === fullStars && hasHalfStar
-                  ? 'text-yellow-400 fill-yellow-400/50'
-                  : 'text-gray-300'
-              }`}
-            />
+      <div className="flex flex-wrap items-center gap-1.5 text-sm text-gray-600">
+        <div className="flex items-center" aria-hidden>
+          {[0, 1, 2, 3, 4].map(i => (
+            <span className="relative" key={i}>
+              <Star className="w-4 h-4 text-gray-300" />
+              <span className="absolute inset-y-0 left-0 overflow-hidden"
+                style={{ width: Math.min(1, Math.max(0, rating - i)) * 100 + '%' }}>
+                <Star className="w-4 h-4 max-w-none text-amber-400 fill-amber-400" />
+              </span>
+            </span>
           ))}
         </div>
-        <span className="text-sm text-gray-600">
-          {displayRating > 0 ? displayRating.toFixed(1) : '-'}
-        </span>
-        <span className="text-sm text-gray-400">({count})</span>
+        <span className="font-semibold">{ratingFormat.format(rating)}</span>
+        <span className="sr-only">na 5</span>
+        <span aria-hidden>·</span>
+        <span>{count} {pluralPl(count, ['opinia', 'opinie', 'opinii'])}</span>
       </div>
     );
   };
@@ -166,16 +143,8 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
     return text.slice(0, maxLength).trim() + '...';
   };
 
-  // Handle search with debounce reset of page
-  const handleSearch = (value: string) => {
-    setSearchQuery(value);
-    setCurrentPage(1);
-  };
-
-  // Handle sort change
-  const handleSortChange = (value: SortOption) => {
-    setSortBy(value);
-    setCurrentPage(1);
+  const handleSortChange = (next: SortOption) => {
+    setFilters({ sortBy: next, search, currentPage: 1 });
   };
 
   return (
@@ -203,17 +172,19 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => handleSearch(e.target.value)}
-                placeholder="Szukaj po nazwie organizatora..."
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Szukaj po nazwie lub opisie"
+                placeholder="Szukaj po nazwie lub opisie"
                 className="w-full pl-12 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all"
               />
             </div>
 
             <div className="flex flex-wrap gap-3">
               {/* Sort Dropdown */}
-              <div className="relative min-w-[200px]">
+              <div className="relative max-w-full">
                 <ArrowUpDown className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                 <select
+                  aria-label="Sortuj organizatorów"
                   value={sortBy}
                   onChange={(e) => handleSortChange(e.target.value as SortOption)}
                   className="w-full pl-11 pr-10 py-3 bg-gray-50 border border-gray-200 rounded-xl appearance-none focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all cursor-pointer"
@@ -236,6 +207,7 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
                       : 'text-gray-500 hover:bg-gray-100'
                   }`}
                   title="Widok siatki"
+                  aria-pressed={viewMode === 'grid'}
                 >
                   <Grid className="w-5 h-5" />
                 </button>
@@ -247,6 +219,7 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
                       : 'text-gray-500 hover:bg-gray-100'
                   }`}
                   title="Widok listy"
+                  aria-pressed={viewMode === 'list'}
                 >
                   <List className="w-5 h-5" />
                 </button>
@@ -255,8 +228,8 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
           </div>
 
           {/* Results count */}
-          {!isLoading && (
-            <div className="mt-4 pt-4 border-t border-gray-100">
+          {!isLoading && !isError && (
+            <div className="mt-4 pt-4 border-t border-gray-100" role="status">
               <p className="text-sm text-gray-500">
                 Znaleziono <span className="font-semibold text-gray-700">{totalCount}</span> {pluralPl(totalCount, ORGANIZER_FORMS)}
               </p>
@@ -266,10 +239,11 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
 
         {/* Loading State */}
         {isLoading ? (
-          <div className={viewMode === 'grid' 
+          <div role="status" className={viewMode === 'grid'
             ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'
             : 'space-y-4'
           }>
+            <p className="col-span-full text-sm text-gray-600">Wczytuję organizatorów…</p>
             {[...Array(6)].map((_, i) => (
               <div key={i} className="bg-white rounded-2xl border border-gray-100 p-6 animate-pulse">
                 <div className="flex items-start gap-4">
@@ -283,24 +257,28 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
               </div>
             ))}
           </div>
-        ) : error ? (
-          <div className="bg-white rounded-2xl border border-red-100 p-12 text-center">
+        ) : isError ? (
+          <div role="alert" className="bg-white rounded-2xl border border-red-100 p-12 text-center">
             <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-4">
               <Building2 className="w-8 h-8 text-red-400" />
             </div>
             <h3 className="text-lg font-semibold text-gray-900 mb-2">Wystąpił błąd</h3>
-            <p className="text-gray-500">Nie udało się pobrać listy organizatorów. Spróbuj ponownie później.</p>
+            <p className="text-gray-500">Nie udało się pobrać listy organizatorów.</p>
+            <button type="button" onClick={() => void refetch()}
+              className="mt-4 px-6 py-2 bg-primary-50 text-primary-600 rounded-xl font-medium hover:bg-primary-100">
+              Spróbuj ponownie
+            </button>
           </div>
-        ) : filteredOrganizers.length > 0 ? (
+        ) : organizers.length > 0 ? (
           <>
             {/* Grid View */}
             {viewMode === 'grid' ? (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {filteredOrganizers.map((organizer, index) => {
-                  const rankingPosition = (currentPage - 1) * pageSize + index + 1;
+                {organizers.map(organizer => {
                   return (
                     <div
                       key={organizer.id}
+                      data-organizer-id={organizer.id}
                       className="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-lg hover:border-primary-200 transition-all duration-300 overflow-hidden group"
                     >
                       <div className="p-6">
@@ -328,7 +306,7 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
                               <h3 className="font-bold text-gray-900 group-hover:text-primary-600 transition-colors line-clamp-2 leading-tight">
                                 {organizer.name}
                               </h3>
-                              {sortBy === 'ranking' && getRankingBadge(rankingPosition)}
+                              {getRankingBadge(organizer.ranking_position)}
                             </div>
                             {organizer.verified && (
                               <div className="flex items-center gap-1 text-blue-600">
@@ -348,7 +326,7 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
                         <div className="flex items-center gap-2 text-gray-600 mb-3">
                           <Calendar className="w-4 h-4" />
                           <span className="text-sm">
-                            <span className="font-semibold">{organizer.events_count}</span> wydarzeń
+                            <span className="font-semibold">{organizer.events_count}</span> {pluralPl(organizer.events_count, EVENT_FORMS)}
                           </span>
                         </div>
 
@@ -383,11 +361,11 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
             ) : (
               /* List View */
               <div className="space-y-4">
-                {filteredOrganizers.map((organizer, index) => {
-                  const rankingPosition = (currentPage - 1) * pageSize + index + 1;
+                {organizers.map(organizer => {
                   return (
                     <div
                       key={organizer.id}
+                      data-organizer-id={organizer.id}
                       className="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-lg hover:border-primary-200 transition-all duration-300 p-6 group"
                     >
                       <div className="flex flex-col md:flex-row md:items-center gap-4">
@@ -419,7 +397,7 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
                                 <span className="text-xs font-medium">Zweryfikowany</span>
                               </div>
                             )}
-                            {sortBy === 'ranking' && getRankingBadge(rankingPosition)}
+                            {getRankingBadge(organizer.ranking_position)}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-4 mb-2">
@@ -427,7 +405,7 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
                             <div className="flex items-center gap-1.5 text-gray-600">
                               <Calendar className="w-4 h-4" />
                               <span className="text-sm">
-                                <span className="font-semibold">{organizer.events_count}</span> wydarzeń
+                                <span className="font-semibold">{organizer.events_count}</span> {pluralPl(organizer.events_count, EVENT_FORMS)}
                               </span>
                             </div>
                           </div>
@@ -470,11 +448,12 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
                 <p className="text-sm text-gray-500">
                   Strona {currentPage} z {totalPages}
                 </p>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1 sm:gap-2">
                   <button
-                    onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                    aria-label="Poprzednia"
+                    onClick={() => goToPage(currentPage - 1)}
                     disabled={currentPage === 1}
-                    className="flex items-center gap-1 px-4 py-2 bg-white border border-gray-200 rounded-xl text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                    className="flex items-center gap-1 px-2 sm:px-4 py-2 bg-white border border-gray-200 rounded-xl text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                   >
                     <ChevronLeft className="w-4 h-4" />
                     <span className="hidden sm:inline">Poprzednia</span>
@@ -496,8 +475,9 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
                       return (
                         <button
                           key={pageNum}
-                          onClick={() => setCurrentPage(pageNum)}
-                          className={`w-10 h-10 rounded-xl font-medium transition-all ${
+                          aria-current={currentPage === pageNum ? 'page' : undefined}
+                          onClick={() => goToPage(pageNum)}
+                          className={`w-8 sm:w-10 h-10 rounded-xl font-medium transition-all ${
                             currentPage === pageNum
                               ? 'bg-primary-600 text-white shadow-md'
                               : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
@@ -510,9 +490,10 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
                   </div>
 
                   <button
-                    onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                    aria-label="Następna"
+                    onClick={() => goToPage(currentPage + 1)}
                     disabled={currentPage === totalPages}
-                    className="flex items-center gap-1 px-4 py-2 bg-white border border-gray-200 rounded-xl text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                    className="flex items-center gap-1 px-2 sm:px-4 py-2 bg-white border border-gray-200 rounded-xl text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                   >
                     <span className="hidden sm:inline">Następna</span>
                     <ChevronRight className="w-4 h-4" />
@@ -529,12 +510,12 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
             </div>
             <h3 className="text-xl font-semibold text-gray-900 mb-2">Brak wyników</h3>
             <p className="text-gray-500 max-w-md mx-auto">
-              {searchQuery
-                ? `Nie znaleziono organizatorów pasujących do "${searchQuery}"`
+              {search
+                ? `Nie znaleziono organizatorów pasujących do „${search}”`
                 : 'Brak organizatorów do wyświetlenia. Sprawdź ponownie później.'
               }
             </p>
-            {searchQuery && (
+            {search && (
               <button
                 onClick={() => setSearchQuery('')}
                 className="mt-4 px-6 py-2 bg-primary-50 text-primary-600 rounded-xl font-medium hover:bg-primary-100 transition-colors"

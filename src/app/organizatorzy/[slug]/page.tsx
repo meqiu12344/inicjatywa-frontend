@@ -3,13 +3,14 @@ import OrganizerProfileClient from './OrganizerProfileClient';
 import { getBackendUrl } from '@/lib/env';
 import type { EventListItem } from '@/types';
 
-export const revalidate = 300;
-
 interface PageProps { params: Promise<{ slug: string }>; }
 
 async function fetchApi(path: string): Promise<Response | null> {
   try {
-    return await fetch(`${getBackendUrl()}/api${path}`, { next: { revalidate } });
+    // The rank and its review counts must agree with the live directory.
+    return await fetch(`${getBackendUrl()}/api${path}`, path.startsWith('/organizers/')
+      ? { cache: 'no-store' }
+      : { next: { revalidate: 300 } });
   } catch {
     return null;
   }

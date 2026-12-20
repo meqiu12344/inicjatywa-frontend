@@ -429,6 +429,8 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
       return response.data as Organizer;
     },
     initialData: initialOrganizer,
+    staleTime: 0,
+    refetchOnMount: query => query.state.isInvalidated || query.state.data !== initialOrganizer,
   });
 
   // Fetch organizer events
@@ -459,6 +461,8 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
     },
     enabled: !!organizer,
     initialData: reviewsViewer === 'anonymous' && reviewPage === 1 ? initialReviews : undefined,
+    staleTime: 0,
+    refetchOnMount: query => query.state.isInvalidated || query.state.data !== initialReviews,
   });
 
   // Add review mutation
@@ -469,6 +473,7 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
     },
     onSuccess: () => {
       toast.success('Opinia została dodana');
+      queryClient.invalidateQueries({ queryKey: ['organizers'] });
       queryClient.invalidateQueries({ queryKey: ['organizer-reviews', slug] });
       queryClient.invalidateQueries({ queryKey: ['organizer', slug] });
       setRating(0);
@@ -486,6 +491,7 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
     },
     onSuccess: () => {
       toast.success('Opinia została usunięta');
+      queryClient.invalidateQueries({ queryKey: ['organizers'] });
       queryClient.invalidateQueries({ queryKey: ['organizer-reviews', slug] });
       queryClient.invalidateQueries({ queryKey: ['organizer', slug] });
     },

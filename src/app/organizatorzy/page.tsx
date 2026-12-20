@@ -1,39 +1,17 @@
-import OrganizersListClient from './OrganizersListClient';
+import OrganizersListClient, { type OrganizersResponse } from './OrganizersListClient';
 import { getBackendUrl } from '@/lib/env';
 
-export const revalidate = 300;
+export const dynamic = 'force-dynamic';
 
-interface Organizer {
-  id: number;
-  name: string;
-  slug: string | null;
-  logo: string | null;
-  description: string | null;
-  verified: boolean;
-  events_count: number;
-  average_rating: number | null;
-  ratings_count: number;
-  ranking_position?: number;
-  created_at: string;
-}
-
-interface OrganizersResponse {
-  count: number;
-  next: string | null;
-  previous: string | null;
-  results: Organizer[];
-}
-
-const EMPTY_RESPONSE: OrganizersResponse = { count: 0, next: null, previous: null, results: [] };
-
-async function getOrganizers(): Promise<OrganizersResponse> {
+async function getOrganizers(): Promise<OrganizersResponse | undefined> {
   try {
-    const response = await fetch(`${getBackendUrl()}/api/organizers/?page=1&page_size=12&ordering=ranking`, {
-      next: { revalidate },
+    const response = await fetch(`${getBackendUrl()}/api/organizers/?ordering=ranking&page_size=12&page=1`, {
+      cache: 'no-store',
     });
-    return response.ok ? (response.json() as Promise<OrganizersResponse>) : EMPTY_RESPONSE;
+    return response.ok ? await response.json() : undefined;
   } catch {
-    return EMPTY_RESPONSE;
+    // Let the browser retry. An unavailable API is not an empty ranking.
+    return undefined;
   }
 }
 

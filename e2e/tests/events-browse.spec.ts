@@ -198,9 +198,16 @@ test.describe('Kalendarz', () => {
 test.describe('Organizatorzy', () => {
   test('katalog wyszukuje organizatora po nazwie', async ({ page, seed }) => {
     await page.goto('/organizatorzy');
-    await page.getByRole('textbox', { name: 'Szukaj po nazwie organizatora...' }).fill('Parafia Testowa');
+    const search = page.getByRole('textbox', { name: 'Szukaj po nazwie lub opisie' });
+    const result = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/organizers/' && url.searchParams.get('search') === 'Parafia Testowa';
+    });
+    await search.fill('Parafia Testowa');
+    expect((await result).ok()).toBe(true);
     await expect(page.getByRole('heading', { name: seed.organizer.name })).toBeVisible();
-    await page.getByRole('textbox', { name: 'Szukaj po nazwie organizatora...' }).fill('Nie ma takiej nazwy xyz');
+    await search.fill('Nie ma takiej nazwy xyz');
+    await expect(page.getByRole('heading', { name: 'Brak wyników' })).toBeVisible();
     await expect(page.getByRole('heading', { name: seed.organizer.name })).toHaveCount(0);
   });
 });
