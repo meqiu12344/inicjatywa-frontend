@@ -1,7 +1,6 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
-import { useAuth } from './useAuth';
 import { useAuthStore } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 import { eventsApi, categoriesApi, classificationApi } from '@/lib/api/events';
@@ -105,21 +104,6 @@ export function usePromotedEvents() {
   return useQuery({
     queryKey: eventKeys.promoted(),
     queryFn: eventsApi.getPromotedEvents,
-  });
-}
-
-export function useRecommendedEvents() {
-  const { isAuthenticated } = useAuth();
-
-  // Check localStorage directly so the query starts immediately without
-  // waiting for the Zustand store to rehydrate from localStorage.
-  const hasToken =
-    typeof window !== 'undefined' ? !!localStorage.getItem('access_token') : false;
-
-  return useQuery({
-    queryKey: [...eventKeys.all, 'recommended'] as const,
-    queryFn: eventsApi.getRecommendedEvents,
-    enabled: !!isAuthenticated || hasToken,
   });
 }
 

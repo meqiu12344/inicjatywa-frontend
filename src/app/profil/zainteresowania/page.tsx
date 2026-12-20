@@ -19,7 +19,7 @@ const INTEREST_FIELDS: ClassificationField[] = ['audiences', 'event_types', 'top
 
 export default function InterestsPage() {
   const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const { isAuthenticated, user, isLoading: authLoading } = useAuth();
   const queryClient = useQueryClient();
   const classificationQuery = useClassification();
 
@@ -56,7 +56,7 @@ export default function InterestsPage() {
         event_types: choice.event_types, audiences: choice.audiences, topics: choice.topics,
       });
       toast.success('Zainteresowania zostały zapisane!');
-      queryClient.invalidateQueries({ queryKey: ['events', 'recommended'] });
+      queryClient.invalidateQueries({ queryKey: ['initiative', user?.id, 'home'] });
       router.push('/');
     } catch (error) {
       toast.error(getErrorMessage(error, 'Nie udało się zapisać zainteresowań'));

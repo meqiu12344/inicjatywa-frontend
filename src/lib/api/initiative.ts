@@ -117,12 +117,15 @@ export function useNearby(city: string) {
   const save = useMutation({
     mutationFn: async (name: string) => {
       const url = root + 'nearby/';
-      return (name ? await apiClient.put<Area>(url, { city: name }) : await apiClient.delete<Area>(url)).data;
+      const config = { params: { owner_id: owner } };
+      return (name ? await apiClient.put<Area>(url, { city: name }, config) : await apiClient.delete<Area>(url, config)).data;
     },
     onSuccess: async area => {
       await client.cancelQueries({ queryKey: areaKey });
       client.removeQueries({ queryKey: areaKey });
       client.setQueryData([...areaKey, area.city], area);
+      client.setQueriesData<{ city: string }>({ queryKey: ['initiative', owner, 'home'] },
+        old => old ? { ...old, city: area.city } : old);
       client.setQueriesData<Dashboard>({ queryKey: ['initiative', owner, 'dashboard'] },
         old => old ? { ...old, city: area.city } : old);
       await client.invalidateQueries({ queryKey: ['initiative', owner, 'dashboard'] });

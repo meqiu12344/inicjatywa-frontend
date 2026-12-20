@@ -4,12 +4,12 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { ArrowRight, Clock, Heart, Search, Star, TrendingUp } from 'lucide-react';
+import { ArrowRight, Clock, MapPin, Search, Star, TrendingUp } from 'lucide-react';
 import { CategoryGrid, EventSlider, GoldBanner } from '@/components/events';
 import AdBanner from '@/components/ads/AdBanner';
 import PopupAd from '@/components/ads/PopupAd';
-import { useAuth } from '@/hooks/useAuth';
-import { useCategorySliders, useGoldEvents, useLatestEvents, usePromotedEvents, useRecommendedEvents, useTop10Events } from '@/hooks/useEvents';
+import { HomeDiscovery } from '@/components/initiative/HomeDiscovery';
+import { useCategorySliders, useGoldEvents, useLatestEvents, usePromotedEvents, useTop10Events } from '@/hooks/useEvents';
 import { useQuery } from '@tanstack/react-query';
 import { classificationApi, type CategorySlider } from '@/lib/api/events';
 import { searchHref } from '@/lib/classification';
@@ -90,28 +90,13 @@ function HeroSection() {
               Szukaj <ArrowRight className="w-5 h-5" />
             </button>
           </form>
+          <a href="#okolica" className="mt-4 inline-flex items-center gap-2 min-h-11 rounded-lg text-sm font-semibold text-primary-100 hover:text-white hover:underline underline-offset-4">
+            <MapPin className="h-4 w-4" aria-hidden /> Wydarzenia w okolicy
+          </a>
         </div>
       </div>
     </section>
   );
-}
-
-function RecommendedEventsSection() {
-  const { isAuthenticated, isLoading: isAuthLoading } = useAuth();
-  const { data, isLoading } = useRecommendedEvents();
-
-  if (isAuthLoading || isLoading || !isAuthenticated || !data?.events?.length) {
-    return (
-      <div className="bg-gradient-to-r from-rose-50 to-pink-50 border border-rose-100 rounded-xl p-6 mb-6">
-        <div className="flex items-start gap-4">
-          <Heart className="w-6 h-6 text-rose-500 shrink-0" />
-          <div><h2 className="font-semibold text-slate-900 mb-1">Polecane dla Ciebie</h2><p className="text-slate-600 text-sm mb-3">Zaloguj się i ustaw zainteresowania, aby otrzymywać spersonalizowane rekomendacje wydarzeń.</p><Link href="/logowanie" className="inline-flex items-center gap-2 text-sm font-medium text-rose-600">Zaloguj się <ArrowRight className="w-4 h-4" /></Link></div>
-        </div>
-      </div>
-    );
-  }
-
-  return <EventSlider title="Polecane dla Ciebie" events={data.events} icon={<Heart className="w-6 h-6 text-rose-500" />} viewAllLink="/szukaj" />;
 }
 
 export default function HomePageContent({ data }: { data: HomePageData }) {
@@ -124,7 +109,7 @@ export default function HomePageContent({ data }: { data: HomePageData }) {
       <div className="container-page">
         {homePageData.goldEvents.length > 0 && <div className="mt-10"><GoldBanner events={homePageData.goldEvents} /></div>}
         <AdBanner id="ad-banner-1" />
-        <RecommendedEventsSection />
+        <HomeDiscovery />
         <EventSlider title="Promowane wydarzenia" events={homePageData.promotedEvents} icon={<Star className="w-6 h-6 text-amber-500" />} viewAllLink="/szukaj?promoted=true" variant="promoted" />
         <EventSlider title="Najnowsze Wydarzenia" events={homePageData.latestEvents} icon={<Clock className="w-6 h-6 text-primary-600" />} viewAllLink="/szukaj?ordering=-created_at" />
         <EventSlider title="Top 10" events={homePageData.top10Events.slice(0, 10)} icon={<TrendingUp className="w-6 h-6 text-emerald-600" />} viewAllLink="/szukaj?ordering=-views_count" />
