@@ -35,11 +35,15 @@ test('Redakcja potwierdza podpowiedź, odłącza profil i może wybrać go ręcz
   await expect(page.getByText('Przypisanie usunięte.', { exact: true })).toBeVisible();
   expect((await detail()).organizer_profile).toBeNull();
   await page.setViewportSize({ width: 390, height: 844 });
+  await button('Wybierz wydarzenie ' + event.title).click();
+  await expect(page.locator('#assignment-review')).toBeFocused();
   const input = page.getByLabel('Szukaj profilu organizatora', { exact: true });
   await input.fill(name);
   await input.press('Enter');
   await button('Wybierz profil ' + name).click();
   await expect(button('Potwierdź przypisanie')).toBeVisible();
+  const confirmation = page.getByRole('group', { name: 'Potwierdź zmianę' });
+  await expect.poll(() => confirmation.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThan(90);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await button('Anuluj').click();
   expect((await detail()).organizer_profile).toBeNull();

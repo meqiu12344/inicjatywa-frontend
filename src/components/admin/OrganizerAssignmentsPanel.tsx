@@ -155,7 +155,7 @@ function EventEditor({ event, viewer, save, busy }: {
   const current = event.assigned ?? event.owner_profile;
   const canAssign = ['public', 'closed', 'pending', 'ai_draft'].includes(event.status);
   return (
-    <article className={box + ' space-y-5 text-sm text-gray-700'}>
+    <article id="assignment-review" tabIndex={-1} className={box + ' scroll-mt-28 space-y-5 text-sm text-gray-700'}>
       <div>
         <div className="mb-1 text-xs text-gray-500">{eventInfo(event)}</div>
         <h3 className="text-xl font-bold text-gray-900">{event.title}</h3>
@@ -189,8 +189,12 @@ function EventEditor({ event, viewer, save, busy }: {
         )
       ) : (
         <div role="group" aria-label="Potwierdź zmianę" tabIndex={-1}
-          ref={node => { if (node && !busy) node.focus(); }}
-          className="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50 p-4 outline-none">
+          ref={node => {
+            if (!node || busy || document.activeElement === node) return;
+            node.focus({ preventScroll: true });
+            node.scrollIntoView({ block: 'center' });
+          }}
+          className="scroll-mt-24 space-y-4 rounded-xl border border-indigo-200 bg-indigo-50 p-4 outline-none">
           <h4 className="text-base font-bold text-indigo-950">
             {choice ? 'Przypisać wydarzenie do tego organizatora?' : 'Usunąć ręczne przypisanie?'}
           </h4>
@@ -319,7 +323,18 @@ export function OrganizerAssignmentsPanel({ viewer, initialEventId }: { viewer: 
                 {rows.map(event => (
                   <li key={event.id}>
                     <button type="button" aria-label={'Wybierz wydarzenie ' + event.title} aria-pressed={event.id === selected?.id}
-                      onClick={() => { mutation.reset(); setSelectedId(event.id); }}
+                      onClick={() => {
+                        mutation.reset();
+                        setSelectedId(event.id);
+                        // On small screens the editor follows the entire results list.
+                        if (window.matchMedia('(max-width: 1023px)').matches) {
+                          requestAnimationFrame(() => {
+                            const panel = document.getElementById('assignment-review');
+                            panel?.focus({ preventScroll: true });
+                            panel?.scrollIntoView({ block: 'start' });
+                          });
+                        }
+                      }}
                       className={'w-full rounded-xl border p-3 text-left text-sm ' + (event.id === selected?.id
                         ? 'border-indigo-300 bg-indigo-50 text-indigo-950' : 'border-gray-100 hover:border-gray-300')}>
                       <span className="block font-semibold">{event.title}</span>
