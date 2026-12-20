@@ -1,6 +1,6 @@
 'use client';
 
-import { TrackedEventLink } from '@/components/events/TrackedEventLink';
+import { WatchableEventLink } from '@/components/initiative/WatchButtons';
 
 import { Calendar, MapPin, Users, Star, Wifi } from 'lucide-react';
 import { EventPoster } from '@/components/events/EventPoster';
@@ -31,15 +31,12 @@ export function EventCard({ event, featured = false }: EventCardProps) {
   const dateDisplay = formatEventWhen(event);
 
   return (
-    <TrackedEventLink event={event}
+    <WatchableEventLink event={event}
       href={eventUrl}
-      className="block group"
-    >      <article
-        className={clsx(
-          'card-hover h-full flex flex-col',
-          featured && 'ring-2 ring-primary-500/20'
-        )}
-      >
+      containerClassName={clsx('card-hover', featured && 'ring-2 ring-primary-500/20')}
+      className="block h-full group"
+    >
+      <article className="h-full flex flex-col">
         {/* Image — plakat w całości; plakietki są pod nim, żeby nie zasłaniały jego treści. */}
         <div className="relative aspect-[1/1.414] bg-slate-100 overflow-hidden">
           {event.image_thumbnail ? (
@@ -56,7 +53,7 @@ export function EventCard({ event, featured = false }: EventCardProps) {
         </div>
 
         {/* Content */}
-        <div className="p-4 flex-1 flex flex-col">
+        <div className="p-4 pr-14 flex-1 flex flex-col">
           {/* Badges */}
           <div className="flex gap-1.5 flex-wrap mb-3">
             {event.promotion_level && (
@@ -111,7 +108,7 @@ export function EventCard({ event, featured = false }: EventCardProps) {
           )}
         </div>
       </article>
-    </TrackedEventLink>
+    </WatchableEventLink>
   );
 }
 

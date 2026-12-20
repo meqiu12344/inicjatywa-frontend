@@ -8,6 +8,10 @@ const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 
 const stubs = {
+  '@/lib/api/initiative': { useInitiativeState: () => ({}), useWatchToggle: () => ({}) },
+  '@/lib/api/client': {},
+  '@/stores/authStore': { useAuthStore: () => undefined, useHydration: () => true },
+  'next/navigation': { useRouter: () => ({}) },
   'next/link': { default: 'a' },
   'next/image': { default: ({ src, alt }) => React.createElement('img', { src, alt }) },
   '@/components/events/TrackedEventLink': {
@@ -98,4 +102,14 @@ test('other sliders do not expand when only one event is available', () => {
   assert.match(html, /Najnowsze wydarzenia/);
   assert.match(html, /href="\/wydarzenia\/spotkanie-1"/);
   assert.doesNotMatch(html, /Opis 1|Zobacz wydarzenie/);
+});
+
+test('a regular event card keeps its watch button outside the tracked link', () => {
+  const item = { ...event(1), status: 'public', is_permanent: true };
+  const regular = event => render([event], { variant: 'default' });
+  const html = regular(item);
+  assert.match(html, /data-tracked="1".*?<\/a><button [^>]+data-watch-kind="event"[^>]+data-watch-key="1"/);
+  assert.match(html, /aria-label="Obserwuj wydarzenie „Spotkanie 1”"/);
+  assert.doesNotMatch(regular({ ...item, status: 'closed' }), /data-watch-kind/);
+  assert.doesNotMatch(regular({ ...item, is_permanent: false, start_date: '2000-01-01T10:00:00Z' }), /data-watch-kind/);
 });

@@ -174,13 +174,13 @@ export function Footer() {
                 Zapisz się do newslettera i otrzymuj informacje o nadchodzących wydarzeniach.
               </p>
             </div>
-            <form onSubmit={handleNewsletterSubmit} className="flex gap-2 flex-1 md:max-w-md">
+            <form onSubmit={handleNewsletterSubmit} className="flex min-w-0 flex-col gap-2 flex-1 sm:flex-row md:max-w-md">
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Twój adres email"
-                className="flex-1 px-4 py-2.5 bg-slate-800 border border-slate-700 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:border-primary-500"
+                className="min-w-0 flex-1 px-4 py-2.5 bg-slate-800 border border-slate-700 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:border-primary-500"
               />
               <button
                 type="submit"

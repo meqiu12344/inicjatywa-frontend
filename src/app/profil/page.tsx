@@ -7,7 +7,7 @@ import {
   User, Mail, Camera, LogOut, Trash2, Eye, EyeOff, Key, 
   Check, Building2, Ticket, History, ShoppingBag, Settings,
   ChartLine, CreditCard, ExternalLink, Edit, Clock, XCircle,
-  CheckCircle, AlertCircle, Calendar
+  CheckCircle, AlertCircle, Calendar, Heart
 } from 'lucide-react';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -446,6 +446,14 @@ export default function ProfilePage() {
 
             {/* Quick Actions */}
             <div className="flex flex-wrap justify-center gap-2 mt-6">
+              <Link
+                href="/moja-inicjatywa"
+                prefetch={false}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-lg transition-colors text-sm"
+              >
+                <Heart className="w-4 h-4" aria-hidden="true" />
+                Moja Inicjatywa
+              </Link>
               <button
                 onClick={handleLogout}
                 className="inline-flex items-center gap-2 px-4 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 rounded-lg transition-colors text-sm"

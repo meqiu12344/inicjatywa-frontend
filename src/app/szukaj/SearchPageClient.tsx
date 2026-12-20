@@ -1,6 +1,6 @@
 'use client';
 
-import { TrackedEventLink } from '@/components/events/TrackedEventLink';
+import { WatchableEventLink } from '@/components/initiative/WatchButtons';
 
 import { Fragment, useState, useEffect, useMemo, useCallback, Suspense, useRef } from 'react';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
@@ -1069,7 +1069,7 @@ function EventListItemCard({ event }: { event: EventListItem }) {
   };
 
   return (
-    <TrackedEventLink event={event}
+    <WatchableEventLink event={event}
       href={`/wydarzenia/${event.slug}`}
       className="block bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden hover:shadow-md hover:border-slate-200 transition-all group"
     >
@@ -1090,7 +1090,7 @@ function EventListItemCard({ event }: { event: EventListItem }) {
         </div>
 
         {/* Content */}
-        <div className="flex-1 p-4 sm:p-5 flex flex-col justify-between">
+        <div className="flex-1 p-4 sm:p-5 pr-14 sm:pr-16 flex flex-col justify-between">
           <div>
             {/* Plakietki i kategorie — obok plakatu, żeby nie zasłaniały jego treści */}
             <div className="flex flex-wrap gap-1.5 mb-2">
@@ -1151,7 +1151,7 @@ function EventListItemCard({ event }: { event: EventListItem }) {
           </div>
         </div>
       </div>
-    </TrackedEventLink>
+    </WatchableEventLink>
   );
 }
 

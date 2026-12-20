@@ -43,6 +43,7 @@ import { apiClient } from '@/lib/api/client';
 import { getBackendUrl, getPublicApiBaseUrl } from '@/lib/env';
 import toast from 'react-hot-toast';
 import { OrganizerEventStatus } from '@/components/events/OrganizerEventStatus';
+import { WatchButton } from '@/components/initiative/WatchButtons';
 import { useEventViewTracking } from '@/hooks/useEventViewTracking';
 import { trackEventInteraction } from '@/lib/event-tracking';
 import {
@@ -354,7 +355,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
     }}>
       {/* Back button - outside hero */}
       <div className="bg-white border-b border-slate-200">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
           <Link
             href={returnTo?.context.href ?? '/'}
             onClick={goBack}
@@ -363,6 +364,9 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
             <ArrowLeft className="w-4 h-4" />
             <span>{returnTo ? returnLabel(returnTo.context.href) : 'Powrót do wydarzeń'}</span>
           </Link>
+          {event.status === 'public' && event.visible && !isPast && (
+            <WatchButton kind="event" id={event.id} slug={event.slug} />
+          )}
         </div>
       </div>
 

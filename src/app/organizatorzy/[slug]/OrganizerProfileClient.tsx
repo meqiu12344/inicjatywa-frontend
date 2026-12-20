@@ -2,6 +2,7 @@
 
 import { searchHref } from '@/lib/classification';
 import { TrackedEventLink } from '@/components/events/TrackedEventLink';
+import { WatchButton } from '@/components/initiative/WatchButtons';
 
 import { useState, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -603,9 +604,9 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
             </div>
 
             {/* Organizer Info */}
-            <div className="flex-1">
+            <div className="flex-1 min-w-0 max-w-full">
               <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                <div>
+                <div className="min-w-0 break-words">
                   <h1 className="text-2xl md:text-3xl font-bold text-white flex items-center gap-3 flex-wrap">
                     {organizer.name}
                     {organizer.verified && (
@@ -616,8 +617,7 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
                   </h1>
                 </div>
 
-                {/* Edit Button (for owner) */}
-                {isOrganizer && (
+                {isOrganizer ? (
                   <Link
                     href="/profil"
                     className="inline-flex items-center gap-2 px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-lg transition-colors"
@@ -625,6 +625,8 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
                     <Edit className="w-4 h-4" />
                     Edytuj profil
                   </Link>
+                ) : (
+                  <WatchButton kind="organizer" slug={organizer.slug} />
                 )}
               </div>
 

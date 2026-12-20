@@ -1,6 +1,6 @@
 'use client';
 
-import { TrackedEventLink } from '@/components/events/TrackedEventLink';
+import { WatchableEventLink } from '@/components/initiative/WatchButtons';
 
 import { useRef, useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
@@ -59,9 +59,10 @@ function SliderEventCard({ event }: { event: EventListItem }) {
   const placeLabel = getPlaceLabel(event, true);
 
   return (
-    <TrackedEventLink event={event}
+    <WatchableEventLink event={event}
       href={eventUrl}
-      className="flex-shrink-0 w-64 sm:w-72 group relative"
+      containerClassName="flex-shrink-0 w-64 sm:w-72"
+      className="block h-full group"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
@@ -108,7 +109,7 @@ function SliderEventCard({ event }: { event: EventListItem }) {
         </div>
 
         {/* Content */}
-        <div className="p-4">
+        <div className="p-4 pr-14">
           <h3 className="font-semibold text-slate-900 line-clamp-2 group-hover:text-primary-600 transition-colors mb-2">
             {event.title}
           </h3>
@@ -120,7 +121,7 @@ function SliderEventCard({ event }: { event: EventListItem }) {
           )}
         </div>
       </article>
-    </TrackedEventLink>
+    </WatchableEventLink>
   );
 }
 

@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { Menu, X, User, Calendar, Plus, LogIn, Facebook, Instagram, Youtube } from 'lucide-react';
+import { Menu, X, User, Heart, Plus, LogIn, Facebook, Instagram, Youtube } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { useInitiativeState } from '@/lib/api/initiative';
 import { useAdminNotifications } from '@/hooks/useAdminNotifications';
 import { usePendingEventsNotifications } from '@/hooks/usePendingEventsNotifications';
 import { AdminNotificationBadge } from '@/components/AdminNotificationBadge';
@@ -18,11 +19,39 @@ const navigation = [
   { name: 'Newsletter', href: '/newsletter' },
 ];
 
+function InitiativeLink({ unread, onClick }: { unread: number; onClick?: () => void }) {
+  return (
+    <Link
+      href="/moja-inicjatywa"
+      prefetch={false}
+      onClick={onClick}
+      aria-label="Moja Inicjatywa"
+      className={clsx(
+        'flex items-center gap-2 px-4 font-medium text-primary-700 hover:bg-primary-50',
+        onClick ? 'py-3 text-base rounded-lg' : 'py-2 text-sm',
+      )}
+    >
+      <Heart className="h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
+      Moja Inicjatywa
+      {unread > 0 && (
+        <span
+          title={'Nowe powiadomienia (' + unread + ')'}
+          className="ml-auto inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-rose-600 text-xs font-semibold text-white"
+        >
+          {unread > 99 ? '99+' : unread}
+        </span>
+      )}
+    </Link>
+  );
+}
+
 export function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { user, profile, isAuthenticated, isLoading, isOrganizer, isAdmin, canCreateEvent, logout } = useAuth();
   const { notifications: adminNotifications } = useAdminNotifications();
   const { notifications: pendingEventNotifications } = usePendingEventsNotifications();
+  const { data: initiative } = useInitiativeState(true);
+  const unread = isAuthenticated && !isLoading ? initiative?.unread ?? 0 : 0;
 
   return (
     <header className="sticky top-0 z-[1001] bg-white/95 md:backdrop-blur-sm border-b border-slate-200">
@@ -125,8 +154,14 @@ export function Navbar() {
                     aria-label={user?.first_name || user?.username || 'Menu konta'}
                     className="flex items-center gap-2 p-2 hover:bg-slate-100 rounded-lg transition-colors"
                   >
-                    <div className="w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center">
+                    <div className="relative w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center">
                       <User className="w-4 h-4 text-primary-600" />
+                      {unread > 0 && (
+                        <span
+                          className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-white bg-rose-600"
+                          title="Nowe powiadomienia w sekcji Moja Inicjatywa"
+                        />
+                      )}
                     </div>
                     <span className="hidden lg:block text-sm font-medium text-slate-700">
                       {user?.first_name || user?.username}
@@ -134,7 +169,8 @@ export function Navbar() {
                   </button>
 
                   {/* Dropdown */}
-                  <div className="absolute right-0 top-full mt-1 w-48 bg-white rounded-lg shadow-lg border border-slate-200 py-1 opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-200">
+                  <div className="absolute right-0 top-full mt-1 w-56 bg-white rounded-lg shadow-lg border border-slate-200 py-1 opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-200">
+                    <InitiativeLink unread={unread} />
                     <Link
                       href="/profil"
                       className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
@@ -275,6 +311,7 @@ export function Navbar() {
                   Dodaj wydarzenie
                 </Link>
               )}
+              <InitiativeLink unread={unread} onClick={() => setMobileMenuOpen(false)} />
               <Link
                 href="/profil"
                 onClick={() => setMobileMenuOpen(false)}
