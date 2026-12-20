@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import Link from 'next/link';
-import { ArrowLeft, CalendarDays, ChartNoAxesCombined, Plus, RefreshCw } from 'lucide-react';
+import { ArrowLeft, CalendarDays, ChartNoAxesCombined, ImagePlus, Plus, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { apiClient } from '@/lib/api/client';
 import { dates, type Metric, type Report } from './report';
@@ -72,6 +72,10 @@ function Dashboard({ owner }: { owner: number }) {
               className="flex size-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-primary-700 hover:bg-primary-50">
               <RefreshCw size={17} aria-hidden className={query.isFetching ? 'motion-safe:animate-spin' : ''} />
             </button>
+            <Link href="/moje-wydarzenia/promocja" prefetch={false}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-primary-200 bg-white px-3 text-sm font-semibold text-primary-800 hover:bg-primary-50">
+              <ImagePlus size={18} aria-hidden /> Centrum promocji
+            </Link>
             <Link href="/wydarzenia/dodaj" className={primary}><Plus size={18} aria-hidden />Dodaj wydarzenie</Link>
           </div>
         </div>

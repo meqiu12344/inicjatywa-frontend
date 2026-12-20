@@ -9,7 +9,7 @@ import {
   Plus, Search, Star, AlertCircle, Clock,
   ChevronLeft, ChevronRight, CalendarX, Megaphone,
   FileText, EyeOff, Lock, CheckCircle,
-  ChevronDown, BarChart3, Settings, ScanLine, Newspaper
+  ChevronDown, BarChart3, ImagePlus, Settings, ScanLine, Newspaper
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -436,6 +436,12 @@ export default function MyEventsPage() {
                         </div>
                       )}
                       
+                      {isOrganizer() && getOrganizerStatus(event).code === 'public' && (
+                        <Link href={'/moje-wydarzenia/promocja?wydarzenie=' + event.id} prefetch={false}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-sm font-medium text-sky-200 hover:bg-sky-500/20">
+                          <ImagePlus size={16} aria-hidden /> Przygotuj materiały
+                        </Link>
+                      )}
                       {/* Promote button - for public events */}
                       {event.status === 'public' && !event.is_promoted && (
                         <Link
