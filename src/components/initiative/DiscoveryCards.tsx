@@ -6,6 +6,7 @@ import { EventPoster } from '@/components/events/EventPoster';
 import { TrackedEventLink } from '@/components/events/TrackedEventLink';
 import { WatchButton } from './WatchButtons';
 import type { DiscoveryEvent } from '@/lib/api/homeDiscovery';
+import { getPublicApiBaseUrl } from '@/lib/env';
 import { eventStamp } from '@/lib/eventCalendar';
 import { formatPln } from '@/lib/utils/polish';
 
@@ -38,6 +39,10 @@ function price(event: DiscoveryEvent) {
 function DiscoveryCard({ event }: { event: DiscoveryEvent }) {
   const cost = price(event);
   const km = event.distance_km;
+  // Older uploads are relative to the API host. Cloudinary URLs are already absolute.
+  const poster = event.image?.startsWith('/media/')
+    ? new URL(event.image, getPublicApiBaseUrl()).href
+    : event.image;
   return (
     <article className="relative min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white transition hover:border-primary-300 hover:shadow-md">
       <TrackedEventLink
@@ -47,7 +52,7 @@ function DiscoveryCard({ event }: { event: DiscoveryEvent }) {
         className="flex h-full gap-3 p-3 group rounded-2xl focus-visible:outline-offset-[-3px]"
       >
         <div className="relative flex w-[26%] max-w-24 shrink-0 self-start aspect-[1/1.414] items-center justify-center overflow-hidden rounded-xl bg-primary-50 text-primary-500">
-          {event.image ? <EventPoster src={event.image} alt="" sizes="96px" /> : <CalendarDays size={28} aria-hidden />}
+          {poster ? <EventPoster src={poster} alt="" sizes="96px" /> : <CalendarDays size={28} aria-hidden />}
         </div>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
           <span className="text-xs font-semibold text-primary-700">{when(event)}</span>

@@ -150,8 +150,17 @@ test.describe('Strona główna po zalogowaniu', () => {
   test.use({ storageState: storageStateFor('user') });
 
   test('Polecane wydarzenia i obserwowani organizatorzy pochodzą z konta użytkownika', async ({ page, seed }) => {
-    const followed = { ...event(9911, 'Spotkanie obserwowanej wspólnoty'), organizer: seed.organizer.name };
-    const recommended = event(9912, 'Rekolekcje według zainteresowań');
+    const legacy = '/media/event_images/event_images/ik-e2e-9912_optimized.webp';
+    const cloud = 'https://res.cloudinary.com/example/image/upload/ik-e2e-9911';
+    const followed = { ...event(9911, 'Spotkanie obserwowanej wspólnoty'), organizer: seed.organizer.name, image: cloud };
+    const recommended = { ...event(9912, 'Rekolekcje według zainteresowań'), image: legacy };
+    // Serve fixtures only for the correct origins, including the blurred background.
+    await page.route(url => url.href.includes('ik-e2e-99'), route => {
+      const url = new URL(route.request().url());
+      const src = url.searchParams.get('url') ?? url.href;
+      if (src !== E2E.apiURL + legacy && src !== cloud) return route.fulfill({ status: 404 });
+      return route.fulfill({ path: 'public/leaflet/marker-icon.png', contentType: 'image/png' });
+    });
     await page.route(url => url.pathname === home, route => {
       const req = route.request();
       if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -172,6 +181,15 @@ test.describe('Strona główna po zalogowaniu', () => {
     await expect(page.getByRole('heading', { name: 'Od obserwowanych organizatorów', level: 2 })).toBeVisible();
     await expect(page.getByText(followed.title, { exact: true }).first()).toBeVisible();
     await expect(page.getByText(recommended.title, { exact: true }).first()).toBeVisible();
+    for (const card of [recommended, followed]) {
+      const article = page.locator('#okolica article').filter({ hasText: card.title });
+      await article.scrollIntoViewIfNeeded();
+      const images = article.locator('img');
+      await expect(images).toHaveCount(2);
+      await expect.poll(() => images.evaluateAll(nodes => nodes.every(
+        node => node instanceof HTMLImageElement && node.complete && node.naturalWidth > 0,
+      ))).toBe(true);
+    }
     await expectHealthyPage(page);
   });
 });
