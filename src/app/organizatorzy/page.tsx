@@ -5,7 +5,7 @@ export const dynamic = 'force-dynamic';
 
 async function getOrganizers(): Promise<OrganizersResponse | undefined> {
   try {
-    const response = await fetch(`${getBackendUrl()}/api/organizers/?ordering=ranking&page_size=12&page=1`, {
+    const response = await fetch(`${getBackendUrl()}/api/organizers/?ordering=ranking&activity=events&page_size=12&page=1`, {
       cache: 'no-store',
     });
     return response.ok ? await response.json() : undefined;

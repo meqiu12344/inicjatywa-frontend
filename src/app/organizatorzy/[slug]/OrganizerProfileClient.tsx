@@ -46,6 +46,8 @@ interface Organizer {
   upcoming_count: number;
   followers_count: number;
   ranking_position: number | null;
+  ranking_points: number | null;
+  is_platform_account: boolean;
   review_stats: {
     avg_rating: number;
     total_reviews: number;
@@ -148,45 +150,35 @@ function StarRating({ rating, size = 'md' }: { rating: number; size?: 'sm' | 'md
   );
 }
 
-// Ranking Badge Component
-function RankingBadge({ position }: { position: number }) {
-  if (position === 1) {
+const pointsFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2 });
+
+function RankingBadge({ organizer }: { organizer: Organizer }) {
+  const { ranking_position: position, ranking_points: points, is_platform_account: platform } = organizer;
+  if (platform || !position) {
     return (
-      <div className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-yellow-100 to-amber-100 rounded-xl">
-        <Crown className="w-6 h-6 text-yellow-500" />
-        <div>
-          <p className="text-lg font-bold text-yellow-600">1. miejsce</p>
-          <p className="text-xs text-yellow-600/80">w rankingu</p>
-        </div>
+      <div data-ranking-status={platform ? 'platform' : 'unranked'} className="self-center px-4 py-2 bg-white/10 text-white rounded-xl">
+        <p className="font-semibold">{platform ? 'Konto portalu' : 'Poza rankingiem'}</p>
+        <p className="text-sm text-white/90">{platform ? 'Poza rankingiem' : 'Brak publicznych wydarzeń'}</p>
       </div>
     );
   }
-  if (position === 2) {
-    return (
-      <div className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-gray-100 to-slate-100 rounded-xl">
-        <Medal className="w-6 h-6 text-gray-400" />
-        <div>
-          <p className="text-lg font-bold text-gray-500">2. miejsce</p>
-          <p className="text-xs text-gray-500/80">w rankingu</p>
-        </div>
-      </div>
-    );
-  }
-  if (position === 3) {
-    return (
-      <div className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-amber-100 to-orange-100 rounded-xl">
-        <Medal className="w-6 h-6 text-amber-600" />
-        <div>
-          <p className="text-lg font-bold text-amber-700">3. miejsce</p>
-          <p className="text-xs text-amber-700/80">w rankingu</p>
-        </div>
-      </div>
-    );
-  }
+  const Icon = position === 1 ? Crown : position <= 3 ? Medal : null;
+  const colors = position === 1 ? 'bg-amber-100 text-amber-900'
+    : position === 3 ? 'bg-orange-100 text-orange-900'
+    : 'bg-gray-100 text-gray-800';
+
   return (
-    <div className="flex items-center gap-2 px-4 py-2 bg-gray-100 rounded-xl">
-      <span className="text-lg font-bold text-gray-600">#{position}</span>
-      <p className="text-xs text-gray-500">w rankingu</p>
+    <div data-ranking-position={position} className={`flex items-center gap-2 px-4 py-2 rounded-xl ${colors}`}>
+      {Icon && <Icon aria-hidden className="w-6 h-6" />}
+      <div>
+        <p className="text-lg font-bold">{position <= 3 ? `${position}. miejsce` : `#${position}`}</p>
+        <p className="text-sm">
+          <span>w rankingu</span>
+          {points != null && (
+            <span data-ranking-points={points} className="font-semibold"> · {pointsFormat.format(points)} pkt</span>
+          )}
+        </p>
+      </div>
     </div>
   );
 }
@@ -638,9 +630,7 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
 
               {/* Stats */}
               <div className="flex flex-wrap gap-4 mt-6">
-                {organizer.ranking_position && (
-                  <RankingBadge position={organizer.ranking_position} />
-                )}
+                <RankingBadge organizer={organizer} />
                 <div className="px-4 py-2 bg-white/10 rounded-xl">
                   <p className="text-2xl font-bold text-white">{organizer.events_count}</p>
                   <p className="text-sm text-white/80">Wydarzeń</p>
