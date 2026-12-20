@@ -69,8 +69,8 @@ function Quiz({ lesson, learning }: { lesson: Entry; learning: Learning }) {
   );
 }
 
-export function LessonView({ lesson, learning, data }: { lesson: Entry; learning: Learning; data: Report }) {
-  const task = exercise(lesson.id, data);
+export function LessonView({ lesson, learning, data }: { lesson: Entry; learning: Learning; data?: Report }) {
+  const task = data && exercise(lesson.id, data);
   return (
     <article>
       <header className="mb-5">
@@ -111,11 +111,11 @@ export function LessonView({ lesson, learning, data }: { lesson: Entry; learning
               <PencilLine size={20} aria-hidden className="text-amber-800" /> Twoje zadanie
             </h2>
             <p className="mt-2 leading-7 text-slate-800">{lesson.task}</p>
-            {task.subject && <p className="mt-3 text-sm font-bold text-primary-950 [overflow-wrap:anywhere]">{task.subject}</p>}
-            <a href={task.href} target="_blank" rel="noopener noreferrer"
+            {task?.subject && <p className="mt-3 text-sm font-bold text-primary-950 [overflow-wrap:anywhere]">{task.subject}</p>}
+            {task && <a href={task.href} target="_blank" rel="noopener noreferrer"
               className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-primary-800 hover:underline">
               {task.label}<ExternalLink size={16} aria-hidden /><span className="sr-only">Otwórz w nowej karcie</span>
-            </a>
+            </a>}
           </section>
           <Quiz lesson={lesson} learning={learning} />
         </div>

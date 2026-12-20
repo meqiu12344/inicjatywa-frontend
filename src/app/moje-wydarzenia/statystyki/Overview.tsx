@@ -108,7 +108,7 @@ export function Engagement({ data }: { data: Report }) {
           <div className="mt-3 space-y-2 leading-relaxed">
             <p>Wyświetlenie oznacza otwarcie szczegółów wydarzenia. Kolejne otwarcia tej samej osoby w ciągu 30 minut są pomijane. Odwiedzających szacujemy na podstawie kont i sesji.</p>
             <p>Karta to skrót wydarzenia na liście. Osobno mierzymy jej wyświetlenie i kliknięcie. Kliknięcie w bilety to przejście do sprzedaży zewnętrznej. Nie potwierdza zakupu.</p>
-            <p>Rejestracje obejmują zapisy na portalu, potwierdzone i oczekujące. Pomijamy anulowane. Obserwacje wydarzeń i profili liczymy według dnia dodania, tylko gdy pozostają aktywne.</p>
+            <p>Rejestracje obejmują zapisy na portalu, potwierdzone i oczekujące. Pomijamy anulowane. Obserwacje wydarzeń i profili liczymy według dnia dodania, tylko gdy pozostają aktywne. Pomijamy obserwacje własnych wydarzeń.</p>
             <p>Ranking uwzględnia publiczne przypisania do profilu. Szczegółowe wyniki dotyczą wyłącznie wydarzeń tego konta.</p>
             <p>Gdy poprzedni wynik to zero, pokazujemy przyrost liczbowy. Kreska oznacza brak podstaw do obliczenia wskaźnika.</p>
           </div>

@@ -43,6 +43,22 @@ test('Organizer CSV contains the selected dates, safely quoted titles and no pri
   const output = await anchor.blob.text();
   assert.equal(output.split('\n').length, 2);
   assert.ok(output.includes(`"2026-03-01";"2026-03-07";"11";"'  =SUM(2;3) ""A""  B"`));
-  assert.ok(output.includes('"Jakość (0–100)"') && output.includes('"Publiczne";"75"'));
+  assert.ok(output.includes('"Jakość (0–100)"') && output.includes('"Opublikowane";"75"'));
   assert.ok(!output.includes('private') && !output.includes('obserwacje profilu'));
+});
+
+test('The table and CSV both use the same effective status as the organizer list', async () => {
+  const { downloadReport, anchor, metrics, status } = load();
+  const rows = [
+    { status: 'public', organizer_status: { code: 'ended', label: 'Zakończone' } },
+    { status: 'hidden', organizer_status: { code: 'rejected', label: 'Odrzucone — wymaga poprawy' } },
+  ].map((item, id) => ({ ...item, id, visible: true, title: 'Próba',
+    ...Object.fromEntries(Object.keys(metrics).map(key => [key, 0])) }));
+  downloadReport(rows, [{ date: '2026-03-23' }]);
+  const output = await anchor.blob.text();
+  for (const row of rows) {
+    assert.equal(status(row), row.organizer_status.label);
+    assert.ok(output.includes('"' + row.organizer_status.label + '"'));
+  }
+  assert.ok(!output.includes('Ukryte') && !output.includes('Opublikowane'));
 });

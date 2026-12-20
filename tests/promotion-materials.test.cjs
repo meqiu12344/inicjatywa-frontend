@@ -99,3 +99,33 @@ test('Copies exclude account details, HTML, external links, contact data and edi
     assert.ok(!prepare({ meta_description }).invitation.includes(meta_description));
   }
 });
+
+test('Polish abbreviations and street names preserve names without revealing contact details', () => {
+  const copy = prepare({ title: 'Spotkanie ks.Jana', location: { city: 'Toruń', address: 'al.Jana Pawła II 14' } });
+  assert.equal(copy.title, 'Spotkanie ks. Jana');
+  assert.equal(copy.place, 'Toruń, al. Jana Pawła II 14');
+  assert.equal(prepare({ location: { city: 'Toruń', address: 'ul. Toruńska 2' } }).place, 'Toruń, ul. Toruńska 2');
+  assert.equal(prepare({ location: { city: 'Toruń', address: 'ul. Toruńska 2, 87-100 TORUŃ' } }).place, 'ul. Toruńska 2, 87-100 TORUŃ');
+  for (const unsafe of ['ks.Jana@private.pl', 'al.Jana.pl', 'https://al.Jana', 'ks.Jana 500.500.500', 'kontakt.pl']) {
+    const filtered = prepare({ title: unsafe, location: { address: unsafe }, meta_description: unsafe });
+    assert.equal(filtered.title, 'Wydarzenie');
+    assert.equal(filtered.place, '');
+    assert.ok(filtered.omitted.includes('adres'));
+    assert.ok(!JSON.stringify(filtered).includes(unsafe));
+  }
+});
+
+test('Synchronising copies only updates the generated schedule and keeps manual edits', () => {
+  const from = prepare({});
+  const changed = api.materialContent(event, link, { date: 'Niedziela o 19.00', place: 'Łódź, nowa sala' });
+  for (const format of ['invitation', 'announcement']) {
+    const original = 'Dopisek\n' + from[format] + '\nPoprzednie miejsce – ' + from.place;
+    const updated = api.syncSchedule(format, original, from, changed);
+    assert.equal(updated, 'Dopisek\n' + changed[format] + '\nPoprzednie miejsce – ' + from.place);
+    assert.equal(api.syncSchedule(format, updated, from, changed), updated);
+    assert.equal(api.syncSchedule(format, updated, changed, from), original);
+    assert.equal(api.syncSchedule(format, from[format].replace(from.date, 'Mój termin'), from, changed), null);
+    assert.equal(api.syncSchedule(format, original + '\n' + original, from, changed), null);
+    assert.equal(api.syncSchedule(format, 'Własny tekst', from, changed), null);
+  }
+});

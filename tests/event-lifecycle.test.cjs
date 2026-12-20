@@ -66,3 +66,21 @@ test('manual statuses are preserved and a future closed event is not reopened by
   assert.equal(u.shouldAutoReopen(manual), false);
   assert.equal(u.getEffectiveStatus(manual), 'closed');
 });
+
+test('external tickets respect Warsaw opening and closing times, manual closure and the next date', () => {
+  const u = utils('2026-07-12T10:00:00Z');
+  const sale = { start_date: '2026-07-19T15:00:00', available_from: '2026-07-12T12:00:00' };
+  const check = changes => u.areTicketsAvailable({ ...sale, ...changes });
+  assert.equal(check({}).available, true);
+  assert.match(check({ available_from: '2026-07-12T12:01:00' }).reason, /12.07.2026 o 12:01/);
+  assert.match(check({ available_from: '2026-07-12T10:01:00Z' }).reason, /12.07.2026 o 12:01/);
+  assert.equal(check({ available_to: '2026-07-12T12:00:00' }).available, false);
+  assert.equal(check({ available_to: '2026-07-12T12:00:01+02:00' }).available, true);
+  assert.equal(check({ is_fully_booked: true }).available, false);
+  assert.equal(check({ start_date: '2026-07-12T12:00:00' }).available, false);
+  assert.equal(check({ start_date: '2026-01-01', is_permanent: true }).available, true);
+  assert.equal(check({ start_date: '2026-01-01', recurrence: 'weekly',
+    next_occurrence: { start: '2026-07-13T10:00:00Z' } }).available, true);
+  assert.equal(check({ recurrence: 'weekly', next_occurrence: null }).available, false);
+  assert.equal(check({ available_from: null }).available, true);
+});

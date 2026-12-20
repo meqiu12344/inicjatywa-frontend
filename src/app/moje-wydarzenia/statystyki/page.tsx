@@ -112,7 +112,9 @@ function Dashboard({ owner }: { owner: number }) {
           </div>
         </div>
         {data && !query.isError && <p className="mt-2 text-sm leading-6 text-slate-600">
-          {dates(data.daily)} · do {data.as_of.slice(11, 16)} czasu polskiego. Porównanie z okresem {dates(data.previous_daily)}.
+          {dates(data.daily)} · do {data.as_of.slice(11, 16)} czasu polskiego.
+          {' '}Porównanie z okresem {dates(data.previous_daily)}
+          {data.previous_as_of && <> · do {data.previous_as_of.slice(11, 16)}</>}.
         </p>}
       </header>
       {query.isPending ? (

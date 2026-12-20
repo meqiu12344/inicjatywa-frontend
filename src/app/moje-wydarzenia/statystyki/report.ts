@@ -25,6 +25,7 @@ export type QualityCheck = {
   key: string;
   points: number;
   met: boolean;
+  essential?: boolean;
   minimum?: number;
   length?: number;
   external?: boolean;
@@ -35,11 +36,12 @@ export type QualityCheck = {
 export type Quality = { score: number; checks: QualityCheck[] };
 export type EventRow = Omit<Activity, 'follows'> & {
   id: number; slug: string; title: string; visible: boolean; status: string; quality?: Quality;
+  organizer_status?: { code: string; label: string };
 };
 export type Recommendation =
   | { kind: 'create'; id: null; reason: 'first_event'; field: null }
   | { kind: 'profile'; id: number; reason: 'missing'; field: string }
-  | { kind: 'event'; id: number; reason: 'missing' | 'low_card_rate' | 'no_ticket_clicks'; field: string };
+  | { kind: 'event'; id: number; reason: 'missing' | 'low_card_rate' | 'no_ticket_clicks'; field: string; sales_views?: number };
 export type Recommendations = {
   items: Recommendation[];
   active_count: number;
@@ -53,6 +55,7 @@ export type Report = {
   owner_id: number;
   timeframe_days: number;
   as_of: string;
+  previous_as_of?: string;
   current: Period;
   previous: Period;
   daily: Day[];
@@ -62,6 +65,7 @@ export type Report = {
   event_count: number;
   public_count: number;
   upcoming_count: number;
+  promotable_count?: number;
   saved_events: number;
   followers: number;
   events: EventRow[];
@@ -85,10 +89,11 @@ export function dates(days: Day[]) {
 }
 
 export const statuses: Record<string, string> = {
-  draft: 'Szkic', ai_draft: 'Szkic', public: 'Publiczne', hidden: 'Ukryte',
-  closed: 'Zamknięte', pending: 'Do zatwierdzenia',
+  draft: 'Szkic', ai_draft: 'Do moderacji', public: 'Opublikowane', hidden: 'Ukryte',
+  closed: 'Zamknięte', pending: 'Do moderacji', ended: 'Zakończone', rejected: 'Odrzucone — wymaga poprawy',
 };
 export function status(row: EventRow) {
+  if (row.organizer_status?.label) return row.organizer_status.label;
   if (row.status === 'public' && !row.visible) return statuses.hidden;
   return statuses[row.status] || 'Inny status';
 }

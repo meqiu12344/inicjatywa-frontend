@@ -81,3 +81,14 @@ test('First event, promotion and dashboard links work without recommendation dat
   assert.equal(exercise('promocja', past).href, '/moje-wydarzenia');
   assert.equal(exercise('zaproszenie', past).href, '/moje-wydarzenia');
 });
+
+test('Promotion follows material availability, including full venues and exhausted series', () => {
+  const full = { ...active, promotable_count: 1, recommendations: { active_count: 0, items: [] } };
+  const ended = { ...active, promotable_count: 0, recommendations: { active_count: 1, items: [] } };
+  assert.equal(recommended(full, []), 'promocja');
+  assert.equal(recommended(ended, []), undefined);
+  for (const id of ['promocja', 'plakat']) {
+    assert.equal(exercise(id, full).href, '/moje-wydarzenia/promocja');
+    assert.equal(exercise(id, ended).href, '/moje-wydarzenia');
+  }
+});

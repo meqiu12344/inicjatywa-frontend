@@ -40,7 +40,7 @@ export function recommended(report: Report, done: readonly LessonId[]) {
   }
   if (!report.event_count && !done.includes('zaproszenie')) return 'zaproszenie';
   if (report.profiles.some(p => p.quality && p.quality.score < 100) && !done.includes('profil')) return 'profil';
-  if (report.recommendations?.active_count && !done.includes('promocja')) return 'promocja';
+  if ((report.promotable_count ?? report.recommendations?.active_count) && !done.includes('promocja')) return 'promocja';
 }
 
 export type Exercise = { href: string; label: string; subject?: string };
@@ -50,7 +50,7 @@ export type Exercise = { href: string; label: string; subject?: string };
 export function exercise(id: LessonId, report: Report): Exercise {
   const cues = matching(report);
   const target = cues.find(item => topic(item) === id);
-  const available = report.recommendations?.active_count ?? report.upcoming_count;
+  const available = report.promotable_count ?? report.recommendations?.active_count ?? report.upcoming_count;
   const promotion = { href: '/moje-wydarzenia/promocja', label: 'Przygotuj materiały' };
   const publish = report.event_count
     ? { href: '/moje-wydarzenia', label: 'Wybierz wydarzenie' }

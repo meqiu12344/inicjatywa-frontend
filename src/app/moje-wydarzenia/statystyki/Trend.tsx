@@ -49,9 +49,11 @@ type ChartProps = { data: Report; metric: Metric; select: (metric: Metric) => vo
 export function Trend({ data, metric, select }: ChartProps) {
   const gradient = useId().replace(/:/g, '');
   const [compare, setCompare] = useState(true);
+  const pointLabel = (date: string, cutoff?: string) =>
+    dayLabel(date) + (cutoff?.startsWith(date) ? ' do ' + cutoff.slice(11, 16) : '');
   const points = data.daily.map((day, i) => ({
-    date: dayLabel(day.date), value: day[metric],
-    pastDate: dayLabel(data.previous_daily[i].date), past: data.previous_daily[i][metric],
+    date: dayLabel(day.date), label: pointLabel(day.date, data.as_of), value: day[metric],
+    pastDate: pointLabel(data.previous_daily[i].date, data.previous_as_of), past: data.previous_daily[i][metric],
   }));
   const present = data.current[metric];
   const past = data.previous[metric];
@@ -94,7 +96,7 @@ export function Trend({ data, metric, select }: ChartProps) {
                 const point = payload?.[0]?.payload as typeof points[number] | undefined;
                 if (!active || !point) return null;
                 return <div className="space-y-1 rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-lg">
-                  <p className="font-semibold text-primary-700">{point.date} · {count(point.value)}</p>
+                  <p className="font-semibold text-primary-700">{point.label} · {count(point.value)}</p>
                   {compare && <p className="text-slate-600">{point.pastDate} · {count(point.past)}</p>}
                 </div>;
               }} />
@@ -110,7 +112,7 @@ export function Trend({ data, metric, select }: ChartProps) {
           <table className="w-full text-left tabular-nums">
             <caption className="sr-only">{metrics[metric]}</caption>
             <thead className="sticky top-0 bg-slate-50"><tr><th className="p-2">Dzień</th><th>Wynik</th>{compare && <><th>Wcześniej</th><th>Wynik</th></>}</tr></thead>
-            <tbody>{points.map(p => <tr key={p.date} className="border-t border-slate-100"><td className="p-2">{p.date}</td><td>{count(p.value)}</td>{compare && <><td>{p.pastDate}</td><td>{count(p.past)}</td></>}</tr>)}</tbody>
+            <tbody>{points.map(p => <tr key={p.date} className="border-t border-slate-100"><td className="p-2">{p.label}</td><td>{count(p.value)}</td>{compare && <><td>{p.pastDate}</td><td>{count(p.past)}</td></>}</tr>)}</tbody>
           </table>
         </div>
       </details>

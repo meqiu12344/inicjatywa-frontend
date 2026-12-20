@@ -6,7 +6,9 @@ import Link from 'next/link';
 import { isAxiosError } from 'axios';
 import { GraduationCap } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { useOrganizerReport } from '../statystyki/useOrganizerReport';
+import { useQuery } from '@tanstack/react-query';
+import { apiClient } from '@/lib/api/client';
+import { ReportIdentityError, useOrganizerReport } from '../statystyki/useOrganizerReport';
 import { academy, lessonHref } from './guide';
 import { course, type LessonId } from './lessons';
 import { Academy } from './Academy';
@@ -26,16 +28,39 @@ function Access({ guest, current }: { guest: boolean; current?: LessonId }) {
   );
 }
 
-function Member({ owner, current }: { owner: number; current?: LessonId }) {
-  const query = useOrganizerReport(owner, 30);
+type MemberProps = { owner: number; current?: LessonId };
+
+function Lessons({ owner, current }: MemberProps) {
+  const report = useOrganizerReport(owner, 30, 'academy');
+  const status = isAxiosError(report.error) ? report.error.response?.status : undefined;
+  if (status === 401 || status === 403 || report.error instanceof ReportIdentityError) {
+    return <Access guest={status === 401} current={current} />;
+  }
+  return <Academy owner={owner} current={current} data={report.isError ? undefined : report.data}
+    retry={report.isError ? () => void report.refetch() : undefined} />;
+}
+
+function Member({ owner, current }: MemberProps) {
+  const query = useQuery({
+    queryKey: ['organizer-academy-access', owner],
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.get<{ owner_id: number }>('/statistics/organizer/academy-access/', {
+        signal, timeout: 12_000,
+      });
+      if (data.owner_id !== owner) throw new ReportIdentityError('Zmieniono konto.');
+      return data.owner_id;
+    },
+    retry: false,
+    gcTime: 0,
+  });
   const status = isAxiosError(query.error) ? query.error.response?.status : undefined;
-  if (status === 401 || status === 403) return <Access guest={status === 401} current={current} />;
+  if (status === 401 || status === 403 || query.error instanceof ReportIdentityError) return <Access guest={status === 401} current={current} />;
   if (query.isPending) return loading;
   if (query.isError) return <div role="alert" className="mx-auto max-w-lg p-6 text-center">
     <p className="mb-4">Nie udało się otworzyć Akademii. Sprawdź połączenie i spróbuj ponownie.</p>
     <button className={action} onClick={() => void query.refetch()}>Spróbuj ponownie</button>
   </div>;
-  return <Academy data={query.data} current={current} />;
+  return <Lessons owner={owner} current={current} />;
 }
 
 function Entry() {

@@ -116,6 +116,14 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
   const router = useRouter();
 
   const { data: event, isLoading } = useEvent(slug, initialEvent);
+  // A sales window can open or close while the visitor stays on the page.
+  const [saleClock, setSaleClock] = useState(() => Date.now());
+  useEffect(() => {
+    if (event?.event_type !== 'paid') return;
+    setSaleClock(Date.now());
+    const timer = window.setInterval(() => setSaleClock(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [event?.event_type, event?.id]);
   useEventViewTracking(event);
   const { isAuthenticated, user, isOrganizer } = useAuth();
   const registerMutation = useRegisterForEvent();
@@ -242,7 +250,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
 
   const startDate = new Date(event.start_date);
   const endDate = event.end_date ? new Date(event.end_date) : null;
-  const now = new Date();
+  const externalSale = event.event_type === 'paid' ? areTicketsAvailable(event, new Date(saleClock)) : null;
 
   // Używamy logiki z eventUtils
   const effectiveStatus = getEffectiveStatus(event);
@@ -466,7 +474,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                 )}
 
                 {/* External tickets */}
-                {event.ticket_url && event.event_type === 'paid' && !isClosed && !(isOngoing && !event.is_permanent) && (
+                {event.ticket_url && externalSale?.available && !isClosed && (
                   <a
                     href={event.ticket_url}
                     target="_blank"
@@ -490,13 +498,13 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                   </button>
                 )}
 
-                {['paid', 'platform'].includes(event.event_type) && !isClosed && (
+                {(event.event_type === 'platform' || (externalSale && !event.is_fully_booked)) && !isClosed && (
                   <div className="flex items-start gap-2 px-4 py-2 rounded-lg bg-amber-50 text-amber-800 text-sm border border-amber-200">
                     <AlertTriangle className="w-4 h-4 mt-0.5" />
                     <span>
                       {event.event_type === 'platform'
                         ? 'Zakup biletów przez platformę jest chwilowo wyłączony.'
-                        : 'Rejestracja odbywa się przez zakup biletu.'}
+                        : externalSale?.reason ?? 'Rejestracja odbywa się przez zakup biletu.'}
                     </span>
                   </div>
                 )}

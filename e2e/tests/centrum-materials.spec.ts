@@ -103,6 +103,53 @@ test.describe('Materiały organizatora', () => {
     await downloadGraphic(page, /^Post/i, 1080, 1350);
   });
 
+  test('Obie wersje tekstu przyjmują termin i miejsce dopiero po potwierdzeniu, bez utraty dopisków', async ({ page, seed }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(forEvent(seed.events.retreat.id));
+    const main = page.getByRole('main');
+    const text = main.getByLabel('Tekst zaproszenia');
+    const before = await text.inputValue();
+    await text.fill(before + '\nWejście od ogrodu.');
+    await main.getByLabel('Termin', { exact: true }).fill('Sobota o 18.30');
+    await main.getByLabel('Miejsce', { exact: true }).fill('Aula w Toruniu');
+    await expect(text).toHaveValue(before + '\nWejście od ogrodu.');
+    await main.getByRole('button', { name: 'Zastosuj termin i miejsce w obu tekstach' }).click();
+    await expect(text).toHaveValue(/Sobota o 18\.30.*Aula w Toruniu.*Wejście od ogrodu\./s);
+    await main.getByRole('button', { name: 'Ogłoszenie parafialne' }).click();
+    await expect(text).toHaveValue(/Sobota o 18\.30 · Aula w Toruniu/);
+    await text.fill('Własne ogłoszenie');
+    await main.getByLabel('Termin', { exact: true }).fill('Niedziela o 17.00');
+    await main.getByRole('button', { name: 'Zastosuj w zaproszeniu' }).click();
+    await expect(text).toHaveValue('Własne ogłoszenie');
+    await expect(main.getByText(/Sprawdź ręcznie termin i miejsce w ogłoszeniu/)).toBeVisible();
+    await main.getByRole('button', { name: 'Zaproszenie', exact: true }).click();
+    await expect(text).toHaveValue(/Niedziela o 17\.00.*Wejście od ogrodu\./s);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
+  test('Po ostatnim spotkaniu cyklu lista i studio wyjaśniają brak terminu', async ({ page, seed }) => {
+    const { id } = seed.events.retreat;
+    const exhausted = { recurrence: 'weekly', next_occurrence: null };
+    await page.route(url => url.pathname === '/api/events/my/', async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const event = data.results.find((item: { id: number }) => item.id === id);
+      await route.fulfill({ response, json: { ...data, next: null, count: 1, results: [{ ...event, ...exhausted }] } });
+    });
+    await page.route(url => url.pathname === '/api/events/' + id + '/', async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), ...exhausted } });
+    });
+    await page.goto('/moje-wydarzenia');
+    await expect(page.getByText(/Brak kolejnego terminu w tym cyklu/)).toBeVisible();
+    await expect(page.locator('a[href="' + forEvent(id) + '"]')).toHaveCount(0);
+    await page.goto(studio);
+    await expect(page.getByText('Brak kolejnego terminu w opublikowanych cyklach')).toBeVisible();
+    await page.goto(forEvent(id));
+    await expect(page.getByText(/Brak kolejnego terminu w tym cyklu/)).toBeVisible();
+    await expectNoEditor(page);
+  });
+
   test('Korekty materiałów nie przechodzą do kolejnego wydarzenia ani nie zmieniają oryginału', async ({ page, seed }) => {
     const main = page.getByRole('main');
     await page.goto(studio);

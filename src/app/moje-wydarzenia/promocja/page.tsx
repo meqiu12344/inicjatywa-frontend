@@ -8,20 +8,13 @@ import Link from 'next/link';
 import { useAuth } from '@/hooks/useAuth';
 import { OrganizerGuide } from '@/components/organizer/OrganizerGuide';
 import { eventsApi } from '@/lib/api/events';
-import { getOrganizerStatus } from '@/lib/organizerStatus';
-import { isEventExpired } from '@/lib/eventUtils';
-import type { Event, EventListItem } from '@/types';
+import { materialAccess, noMeeting } from './eligibility';
 import { Studio } from './Studio';
 
 const path = '/moje-wydarzenia/promocja';
 const primary = 'inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary-700 px-4 font-semibold text-white hover:bg-primary-800';
 const panel = 'rounded-2xl border border-slate-200 bg-white p-5 shadow-sm';
 const loading = <p role="status" className="p-6 text-slate-600">Wczytuję wydarzenia…</p>;
-
-function active(event: EventListItem | Event) {
-  return event.status === 'public' && getOrganizerStatus(event).code === 'public' &&
-    !isEventExpired(event) && (!event.recurrence || !!event.next_occurrence);
-}
 
 function Problem({ retry }: { retry: () => void }) {
   return <div role="alert" className={panel}>
@@ -42,11 +35,17 @@ function Picker({ owner }: { owner: number }) {
   });
   if (query.isPending) return loading;
   if (query.isError) return <Problem retry={() => void query.refetch()} />;
-  const events = query.data.filter(e => e.organizer_id === owner && active(e));
+  const events = query.data.filter(e => materialAccess(e, owner) === 'available');
+  const exhausted = !events.length && query.data.some(e => materialAccess(e, owner) === 'noMeeting');
   if (!events.length) return <div className={panel}>
     <ImagePlus className="mb-3 text-primary-700" size={30} aria-hidden />
-    <h2 data-guide="promo-empty" className="font-bold text-slate-950">Tutaj przygotujesz materiały po publikacji wydarzenia</h2>
-    <p className="mt-1 mb-4 text-slate-600">Wybierzesz gotową grafikę do posta lub relacji, pobierzesz kod QR i skopiujesz zaproszenie.</p>
+    <h2 data-guide="promo-empty" className="font-bold text-slate-950">
+      {exhausted ? 'Brak kolejnego terminu w opublikowanych cyklach' : 'Tutaj przygotujesz materiały po publikacji wydarzenia'}
+    </h2>
+    <p className="mt-1 mb-4 text-slate-600">
+      {exhausted ? 'Dodaj kolejny termin lub opublikuj nowe wydarzenie, aby przygotować materiały.'
+        : 'Wybierzesz gotową grafikę do posta lub relacji, pobierzesz kod QR i skopiujesz zaproszenie.'}
+    </p>
     <div className="mb-3"><OrganizerGuide section="promotion" owner={owner} /></div>
     <Link href={query.data.length ? '/moje-wydarzenia' : '/wydarzenia/dodaj'} className={primary}>
       {query.data.length ? 'Moje wydarzenia' : 'Dodaj pierwsze wydarzenie'}
@@ -104,7 +103,9 @@ function Selected({ owner, id }: { owner: number; id: number }) {
   if (query.isPending) return loading;
   if (query.isError) return <Problem retry={() => void query.refetch()} />;
   const event = query.data;
-  if (event.id !== id || event.user?.id !== owner || !event.visible || !active(event)) {
+  const access = event.id === id && event.user?.id === owner && event.visible ? materialAccess(event, owner) : 'unavailable';
+  if (access === 'noMeeting') return <p role="status" className={panel}>{noMeeting} Wybierz inne wydarzenie lub dodaj kolejny termin.</p>;
+  if (access !== 'available') {
     return <p role="alert" className={panel}>Nie masz dostępu do tych materiałów. Wybierz własne, aktualne i opublikowane wydarzenie.</p>;
   }
   return <Studio event={event} owner={owner} />;

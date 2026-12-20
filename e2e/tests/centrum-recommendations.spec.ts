@@ -61,7 +61,7 @@ test.describe('Rekomendacje organizatora', () => {
         }
         json.recommendations.traffic_ready = true;
         json.recommendations.items = [
-          { kind: 'event', reason: 'no_ticket_clicks', id: concert.id, field: 'tickets' },
+          { kind: 'event', reason: 'no_ticket_clicks', id: concert.id, field: 'tickets', sales_views: 31 },
           { kind: 'event', reason: 'low_card_rate', id: retreat.id, field: 'graphic' },
         ];
       } else {
@@ -74,7 +74,7 @@ test.describe('Rekomendacje organizatora', () => {
     const items = panel.getByRole('listitem');
     await expect(items).toHaveCount(2);
     await expect(items.nth(0)).toContainText('Sprawdź link do biletów');
-    await expect(items.nth(0)).toContainText('75');
+    await expect(items.nth(0)).toContainText('31 razy');
     await expect(items.nth(1)).toContainText('Sprawdź tytuł i plakat');
     await expect(items.nth(1)).toContainText('250');
     const older = page.waitForResponse(response => response.request().method() === 'GET' &&

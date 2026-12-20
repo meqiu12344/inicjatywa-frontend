@@ -48,7 +48,7 @@ function Ring({ score }: { score: number }) {
 }
 
 export function Checklist({ quality, editor, profile = false }: { quality: Quality; editor?: string; profile?: boolean }) {
-  const ordered = [...quality.checks].sort((a, b) => Number(a.met) - Number(b.met) || b.points - a.points);
+  const ordered = [...quality.checks].sort((a, b) => Number(a.met) - Number(b.met) || Number(!!b.essential) - Number(!!a.essential) || b.points - a.points);
   return (
     <div className="min-w-0">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -67,6 +67,7 @@ export function Checklist({ quality, editor, profile = false }: { quality: Quali
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-800">{title}</p>
                   {!check.met && <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                    {check.essential && <strong className="text-amber-800">Wymagane do odznaki. </strong>}
                     {hint} {check.minimum != null && <span className="font-medium">Znaków bez formatowania · {check.length}/{check.minimum}.</span>}
                   </p>}
                 </div>

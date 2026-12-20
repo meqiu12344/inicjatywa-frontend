@@ -167,7 +167,8 @@ export function Achievements({ data, open, setOpen }: {
               <li>Każda odznaka liczy się raz. Poziomy 2, 3 i 4 osiągasz po zdobyciu odpowiednio {levels.slice(1).map(l => l.minimum).join(', ')} odznak.</li>
               <li>Liczy się aktualny stan konta, niezależnie od okresu statystyk. Ukrycie wydarzenia, zmiana oceny lub wycofanie obserwacji może obniżyć wynik i poziom.</li>
               <li>W publikacjach i ocenie wydarzeń liczymy tylko Twoje publicznie widoczne wydarzenia, także minione. Serię cykliczną liczymy raz. Dla profilu bierzemy najwyższą ocenę.</li>
-              <li>Sumujemy aktywne obserwacje wszystkich Twoich wydarzeń oraz osobno obserwacje zatwierdzonych profili. Jedna osoba może obserwować kilka wydarzeń lub profili.</li>
+              <li>Przy odznakach za jakość wydarzeń sprawdzamy tytuł, termin, miejsce lub link do spotkania oraz koszt udziału. Gdy obowiązują zewnętrzne bilety i są wolne miejsca, wymagamy też linku do zakupu.</li>
+              <li>Liczymy aktywne obserwacje Twoich wydarzeń przez inne osoby oraz osobno obserwacje zatwierdzonych profili. Jedna osoba może obserwować kilka wydarzeń lub profili.</li>
             </ul>
           </details>
         </div>

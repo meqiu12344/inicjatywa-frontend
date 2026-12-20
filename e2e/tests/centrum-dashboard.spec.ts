@@ -75,7 +75,13 @@ test.describe('Konto organizatora', () => {
     ]);
     expect(await download.failure()).toBeNull();
     expect(download.suggestedFilename()).toMatch(/\.csv$/i);
-    expect(await readFile(await download.path(), 'utf8')).toContain(title);
+    const csv = await readFile(await download.path(), 'utf8');
+    expect(csv).toContain(title);
+    const entry = updated.events.find((event: { id: number }) => event.id === id);
+    expect(entry.organizer_status.label).toBe('Opublikowane');
+    expect(csv).toContain('"' + entry.organizer_status.label + '"');
+    await expect(main.locator('#wyniki-wydarzen')).toContainText(entry.organizer_status.label);
+    expect(updated.previous_as_of.slice(11)).toEqual(updated.as_of.slice(11));
 
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(period).toBeVisible();

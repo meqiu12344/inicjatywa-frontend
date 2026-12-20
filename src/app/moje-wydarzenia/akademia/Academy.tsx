@@ -19,11 +19,11 @@ const tones = ['bg-sky-50 text-sky-800', 'bg-teal-50 text-teal-800', 'bg-amber-5
 const filters = ['Wszystkie', 'Do ukończenia', 'Ukończone'] as const;
 const minutes = course.reduce((sum, item) => sum + item.minutes, 0);
 
-function Library({ data, learning }: { data: Report; learning: Learning }) {
+function Library({ data, learning }: { data?: Report; learning: Learning }) {
   const [filter, setFilter] = useState<typeof filters[number]>('Wszystkie');
   const { last, done } = learning;
   const resume = last && !done.includes(last) ? last : undefined;
-  const suggested = recommended(data, done);
+  const suggested = data && recommended(data, done);
   const featured = course.find(item => item.id === (resume ?? suggested)) ?? course.find(item => !done.includes(item.id));
   const finished = done.length === course.length;
 
@@ -107,8 +107,15 @@ function Library({ data, learning }: { data: Report; learning: Learning }) {
   );
 }
 
-export function Academy({ data, current }: { data: Report; current?: LessonId }) {
-  const learning = useLearning(data.owner_id, current);
+type AcademyProps = {
+  owner: number;
+  current?: LessonId;
+  data?: Report;
+  retry?: () => void;
+};
+
+export function Academy({ owner, data, current, retry }: AcademyProps) {
+  const learning = useLearning(owner, current);
   const title = useRef<HTMLDivElement>(null);
   useEffect(() => {
     title.current?.querySelector('h1')?.focus({ preventScroll: true });
@@ -119,6 +126,10 @@ export function Academy({ data, current }: { data: Report; current?: LessonId })
       <AcademyLink href={item ? academy : dashboard} className="mb-3 inline-flex min-h-9 items-center gap-2 text-sm font-semibold text-primary-800 hover:underline">
         <ArrowLeft size={16} aria-hidden /> {item ? 'Wszystkie lekcje' : 'Centrum Rozwoju Organizatora'}
       </AcademyLink>
+      {retry && <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-sky-50 px-4 py-2 text-sm text-sky-950">
+        <p>Nie udało się pobrać wskazówek z pulpitu. Nadal możesz korzystać z lekcji i quizów.</p>
+        <button type="button" className="min-h-11 font-bold text-primary-800 underline" onClick={retry}>Pobierz wskazówki ponownie</button>
+      </div>}
       {learning.temporary && <p role="status" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
         Przeglądarka blokuje zapis. Postęp jest dostępny tylko do opuszczenia Akademii.
       </p>}

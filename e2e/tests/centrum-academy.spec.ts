@@ -57,6 +57,54 @@ test.describe('Konto bez uprawnień organizatora', () => {
 test.describe('Akademia organizatora', () => {
   test.use({ storageState: storageStateFor('organizer') });
 
+  test('Przy awarii statystyk można ukończyć quiz i ponowić pobranie ćwiczenia', async ({ page }) => {
+    let count = 0;
+    await page.route('**/statistics/organizer/dashboard/**', route => {
+      if (++count === 1) return route.fulfill({ status: 503, json: {} });
+      return route.continue();
+    });
+    await page.goto(lessonUrl(lesson.id));
+    const main = page.getByRole('main');
+    const retry = main.getByRole('button', { name: 'Pobierz wskazówki ponownie' });
+    const exercise = main.locator('a[target="_blank"]').filter({ hasText: 'Otwórz w nowej karcie' });
+    await expect(retry).toBeVisible();
+    await expect(exercise).toHaveCount(0);
+    await finishLesson(page);
+    await retry.click();
+    await expect(exercise).toBeVisible();
+    await expect(retry).toHaveCount(0);
+    await expect(main.getByRole('button', { name: 'Cofnij ukończenie' })).toBeVisible();
+    await main.getByRole('link', { name: 'Wszystkie lekcje' }).click();
+    await expect(progress(page)).toHaveAttribute('value', '1');
+  });
+
+  test('Bez potwierdzenia dostępu lekcje i personalizacja nie są pobierane', async ({ page }) => {
+    let reports = 0;
+    await page.route('**/statistics/organizer/dashboard/**', route => {
+      reports++;
+      return route.fulfill({ status: 503, json: {} });
+    });
+    await page.route('**/statistics/organizer/academy-access/', route => route.fulfill({ status: 503, json: {} }));
+    await page.goto(lessonUrl(lesson.id));
+    const main = page.getByRole('main');
+    await expect(main.getByRole('button', { name: 'Spróbuj ponownie' })).toBeVisible();
+    await expect(main.getByRole('radio')).toHaveCount(0);
+    expect(reports).toBe(0);
+  });
+
+  for (const [reason, status] of [['Cofnięcie dostępu', 403], ['Raport innego konta', 200]] as const) {
+    test(reason + ' blokuje treści prywatne mimo wcześniejszego potwierdzenia', async ({ page }) => {
+      await page.route('**/statistics/organizer/dashboard/**', route => route.fulfill({
+        status, json: { owner_id: -1, timeframe_days: 30 },
+      }));
+      await page.goto(lessonUrl(lesson.id));
+      const main = page.getByRole('main');
+      await expect(main.getByRole('heading', { name: 'Brak dostępu' })).toBeVisible();
+      await expect(main.getByRole('radio')).toHaveCount(0);
+      await expect(main.getByRole('button', { name: 'Pobierz wskazówki ponownie' })).toHaveCount(0);
+    });
+  }
+
   test('Z pulpitu na telefonie można przejść do ośmiu różnych lekcji', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto('/moje-wydarzenia/statystyki');

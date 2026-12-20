@@ -21,12 +21,23 @@ import toast from 'react-hot-toast';
 import { getOrganizerStatus, matchesOrganizerFilter, type OrganizerFilter } from '@/lib/organizerStatus';
 import { OrganizerEventStatus } from '@/components/events/OrganizerEventStatus';
 import { EventPoster } from '@/components/events/EventPoster';
+import { materialAccess, noMeeting } from './promocja/eligibility';
 import type { EventStatus, EventListItem } from '@/types';
 
 type TabType = OrganizerFilter;
 
 const ITEMS_PER_PAGE = 10;
 const EMPTY_EVENTS: EventListItem[] = [];
+
+function MaterialAction({ event, owner }: { event: EventListItem; owner: number }) {
+  const access = materialAccess(event, owner);
+  if (access === 'noMeeting') return <span className="text-sm text-gray-300">{noMeeting}</span>;
+  if (access !== 'available') return null;
+  return <Link href={'/moje-wydarzenia/promocja?wydarzenie=' + event.id} prefetch={false}
+    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 hover:bg-sky-500/20 text-sky-200 px-3 py-2 text-sm font-medium transition-colors">
+    <ImagePlus size={16} aria-hidden /> Przygotuj materiały
+  </Link>;
+}
 
 export default function MyEventsPage() {
   const router = useRouter();
@@ -453,12 +464,7 @@ export default function MyEventsPage() {
                         </div>
                       )}
                       
-                      {isOrganizer() && getOrganizerStatus(event).code === 'public' && (
-                        <Link href={'/moje-wydarzenia/promocja?wydarzenie=' + event.id} prefetch={false}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-sm font-medium text-sky-200 hover:bg-sky-500/20">
-                          <ImagePlus size={16} aria-hidden /> Przygotuj materiały
-                        </Link>
-                      )}
+                      {isOrganizer() && user?.id && <MaterialAction event={event} owner={user.id} />}
                       {/* Promote button - for public events */}
                       {event.status === 'public' && !event.is_promoted && (
                         <Link

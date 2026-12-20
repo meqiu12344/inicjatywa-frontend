@@ -37,10 +37,10 @@ function suggestion(item: Recommendation, data: Report) {
   if (!edit) return null;
   const href = edit + '/edytuj?uzupelnij=' + encodeURIComponent(item.field);
   const subject = event?.title ?? profile?.name ?? '';
-  if (event && item.reason === 'no_ticket_clicks') {
+  if (event && item.kind === 'event' && item.reason === 'no_ticket_clicks') {
     return {
       label: 'Bilety', subject, title: 'Sprawdź link do biletów',
-      text: 'Szczegóły wyświetlono ' + count(event.views) + ' razy. Nie odnotowaliśmy kliknięć w bilety. Sprawdź, czy link prowadzi do właściwej oferty i czy cena jest aktualna.',
+      text: 'W czasie sprzedaży szczegóły wyświetlono ' + count(item.sales_views ?? event.views) + ' razy. W tym czasie nikt nie kliknął linku do biletów. Sprawdź, czy link prowadzi do właściwej oferty i czy cena jest aktualna.',
       href, action: 'Sprawdź link',
     };
   }
@@ -119,7 +119,7 @@ export function Suggestions({ data }: { data: Report }) {
         <div className="space-y-2 pb-4 leading-relaxed">
           <p>Wybieramy do trzech działań, po jednym na profil lub wydarzenie. Zaczynamy od braków, które mogą utrudnić udział. Przy takim samym priorytecie najpierw pokazujemy wydarzenie z większym ruchem.</p>
           <p>Analizujemy Twoje publiczne wydarzenia, które jeszcze się nie zakończyły i mają wolne miejsca. Przy cyklu uwzględniamy najbliższe spotkanie. Braki w danych sprawdzamy przy każdym odświeżeniu pulpitu.</p>
-          <p>W wybranym okresie sprawdzamy, czy po co najmniej {rules.min_impressions} wyświetleniach karty udział kliknięć jest niższy niż {rules.low_ctr_percent}%. Przy sprzedaży zewnętrznej zwracamy uwagę na brak kliknięć w bilety po co najmniej {rules.min_views} wyświetleniach szczegółów. Kliknięcia nie potwierdzają sprzedaży.</p>
+          <p>W wybranym okresie sprawdzamy, czy po co najmniej {rules.min_impressions} wyświetleniach karty udział kliknięć jest niższy niż {rules.low_ctr_percent}%. Przy sprzedaży zewnętrznej sprawdzamy brak kliknięć w bilety po co najmniej {rules.min_views} wyświetleniach szczegółów. Oba wyniki liczymy tylko w czasie otwartej sprzedaży w wybranym okresie. Kliknięcia nie potwierdzają sprzedaży.</p>
           <p>Te progi pomagają wybrać, co warto sprawdzić. Tylko Ty widzisz swoje podpowiedzi. Nie wpływają na ranking ani publikację.</p>
         </div>
       </details>

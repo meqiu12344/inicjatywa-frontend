@@ -3,7 +3,7 @@ import { Check, Copy, Download, FileText, Image as ImageIcon, Link2, QrCode, Rot
 import type { Event } from '@/types';
 import { OrganizerGuide } from '@/components/organizer/OrganizerGuide';
 import { getSiteUrl } from '@/lib/env';
-import { materialContent } from './content';
+import { materialContent, syncSchedule, type CopyFormat } from './content';
 import { layouts, loadArtwork, paint, palettes, type Layout } from './artwork';
 
 const card = 'min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5';
@@ -40,12 +40,35 @@ function CopyButton({ value, label, target }: { value: string; label: string; ta
   </div>;
 }
 
-function Invitation({ source }: { source: ReturnType<typeof materialContent> }) {
-  const [format, setFormat] = useState<'invitation' | 'announcement'>('invitation');
+type Material = ReturnType<typeof materialContent>;
+
+function Invitation({ source, graphic }: { source: Material; graphic: Material }) {
+  const [format, setFormat] = useState<CopyFormat>('invitation');
   const [text, setText] = useState({ invitation: source.invitation, announcement: source.announcement });
+  const [applied, setApplied] = useState(source);
   const update = (value: string) => setText(current => ({ ...current, [format]: value }));
+  const invitation = syncSchedule('invitation', text.invitation, applied, graphic);
+  const announcement = syncSchedule('announcement', text.announcement, applied, graphic);
+  const pending = (invitation !== null && invitation !== text.invitation)
+    || (announcement !== null && announcement !== text.announcement);
+  const manual = [invitation === null && 'zaproszeniu', announcement === null && 'ogłoszeniu'].filter(Boolean).join(' i ');
+  function applySchedule() {
+    setText({ invitation: invitation ?? text.invitation, announcement: announcement ?? text.announcement });
+    setApplied(graphic);
+  }
   return <section className={card}>
     <h2 className="mb-3 flex items-center gap-2 text-lg font-bold"><FileText size={19} aria-hidden className="text-primary-700" />Tekst do udostępnienia</h2>
+    {(pending || manual) && <div className="mb-3 rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-950 [overflow-wrap:anywhere]">
+      {pending && <p className="font-bold" role="status">Dane na grafice różnią się od tekstu.</p>}
+      {(['date', 'place'] as const).map(key => applied[key] !== graphic[key] && <p key={key}>
+        <strong>{key === 'date' ? 'Termin' : 'Miejsce'}</strong>{' '}
+        <del>{applied[key] || 'brak'}</del> → {graphic[key] || 'brak'}
+      </p>)}
+      {manual && <p>Sprawdź ręcznie termin i miejsce w {manual}. Zachowaliśmy Twoją wersję.</p>}
+      {pending && <button type="button" className={reset} onClick={applySchedule}>
+        {manual ? 'Zastosuj w ' + (invitation === null ? 'ogłoszeniu' : 'zaproszeniu') : 'Zastosuj termin i miejsce w obu tekstach'}
+      </button>}
+    </div>}
     <div data-guide="studio-text" role="group" aria-label="Wersja tekstu" className="mb-3 flex gap-1 rounded-xl bg-slate-100 p-1">
       <button type="button" className={segmented} aria-pressed={format === 'invitation'} onClick={() => setFormat('invitation')}>Zaproszenie</button>
       <button type="button" className={segmented} aria-pressed={format === 'announcement'} onClick={() => setFormat('announcement')}>Ogłoszenie parafialne</button>
@@ -54,7 +77,7 @@ function Invitation({ source }: { source: ReturnType<typeof materialContent> }) 
       value={text[format]} onChange={event => update(event.target.value)} />
     <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
       <CopyButton key={format} value={text[format]} target="promo-copy" label="Kopiuj tekst" />
-      {text[format] !== source[format] && <button className={reset} type="button" onClick={() => update(source[format])}>
+      {text[format] !== applied[format] && <button className={reset} type="button" onClick={() => update(applied[format])}>
         <RotateCcw size={15} aria-hidden /> Przywróć tekst
       </button>}
     </div>
@@ -116,6 +139,9 @@ export function Studio({ event, owner }: { event: Event; owner: number }) {
       <OrganizerGuide section="studio" owner={owner} />
     </div>
     <p className="mt-2 mb-5 text-sm leading-6 text-slate-600">Sprawdź dane przed udostępnieniem. Zmiany dotyczą tylko materiałów i znikną po opuszczeniu tej strony.</p>
+    {!!source.omitted.length && <p role="status" className="mb-4 rounded-lg bg-amber-50 p-3 text-amber-950">
+      Pominęliśmy pola, które mogą zawierać linki lub dane kontaktowe ({source.omitted.join(', ')}). Sprawdź podgląd i treść przed udostępnieniem.
+    </p>}
     {source.fullyBooked && <p role="status" className="mb-4 rounded-lg bg-amber-50 p-3 text-amber-950">Na grafice i w zaproszeniu dodaliśmy informację o braku wolnych miejsc.</p>}
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
       <section className={card + ' lg:sticky lg:top-28'}>
@@ -174,7 +200,7 @@ export function Studio({ event, owner }: { event: Event; owner: number }) {
             ))}
           </div>
         </section>}
-        <Invitation key={Number(source.fullyBooked)} source={source} />
+        <Invitation key={Number(source.fullyBooked)} source={source} graphic={materialContent(event, url, text)} />
         <section className={card}>
           <h2 className="mb-2 flex items-center gap-2 text-lg font-bold"><Link2 size={19} aria-hidden className="text-primary-700" /> Link do wydarzenia</h2>
           <input className={field + ' mb-3'} id="promo-link" aria-label="Publiczny adres wydarzenia" readOnly value={url} onFocus={e => e.currentTarget.select()} />

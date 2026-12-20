@@ -19,7 +19,8 @@ function reportFor(page: Page, days: number) {
 
 function earnedCount(report: Report) {
   const published = report.events.filter(event => event.visible && event.status === 'public');
-  const polished = published.filter(event => (event.quality?.score ?? 0) >= 90);
+  const polished = published.filter(event => (event.quality?.score ?? 0) >= 90 &&
+    !event.quality?.checks.some(check => check.essential && !check.met));
   return [
     published.length >= 1, published.length >= 5, published.length >= 10,
     polished.length >= 1, polished.length >= 3, report.profiles.some(profile => profile.quality?.score === 100),

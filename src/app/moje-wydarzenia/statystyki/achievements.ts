@@ -1,6 +1,6 @@
 import type { Quality, Report } from './report';
 
-type Account = Pick<Report, 'events' | 'profiles' | 'saved_events' | 'followers' | 'recommendations'>;
+type Account = Pick<Report, 'events' | 'profiles' | 'saved_events' | 'followers' | 'recommendations' | 'promotable_count'>;
 type Action = { label: string; href: string; hint: string };
 
 export const levels = [
@@ -16,8 +16,18 @@ function badge(id: BadgeId, title: string, rule: string, value: number, goal: nu
   return { id, title, rule, value, goal, earned: value >= goal, action };
 }
 
+const essentials: Record<string, string> = {
+  tickets: 'link do biletów', online: 'link do spotkania online', location: 'miejsce spotkania',
+  dates: 'termin', price: 'koszt udziału', title: 'tytuł wydarzenia',
+};
+
+function essentialGap(quality?: Quality) {
+  // The backend selects checks applicable to the event's type and attendance mode.
+  return quality?.checks.find(check => !check.met && (check.essential ?? Object.hasOwn(essentials, check.key)));
+}
+
 function edit(base: string, quality?: Quality) {
-  const missing = quality?.checks.filter(check => !check.met).sort((a, b) => b.points - a.points)[0];
+  const missing = essentialGap(quality) ?? quality?.checks.filter(check => !check.met).sort((a, b) => b.points - a.points)[0];
   return base + '/edytuj' + (missing ? '?uzupelnij=' + encodeURIComponent(missing.key) : '');
 }
 
@@ -28,8 +38,9 @@ const byQuality = (a: Rated, b: Rated) => score(b) - score(a) || b.id - a.id;
 
 export function achievements(data: Account) {
   const published = data.events.filter(row => row.visible && row.status === 'public').sort(byQuality);
-  const polished = published.filter(row => score(row) >= 90);
-  const candidate = published.find(row => row.quality && score(row) < 90);
+  const polished = published.filter(row => score(row) >= 90 && !essentialGap(row.quality));
+  const candidate = published.find(row => row.quality && (score(row) < 90 || essentialGap(row.quality)));
+  const gap = essentialGap(candidate?.quality);
   const profile = [...data.profiles].sort(byQuality)[0];
   const pending = data.events.some(row => row.status === 'pending');
   const draft = data.events.some(row => row.status === 'draft');
@@ -40,15 +51,16 @@ export function achievements(data: Account) {
     : { label: 'Dodaj wydarzenie', href: '/wydarzenia/dodaj', hint: 'Przygotuj zaproszenie na kolejne spotkanie i zgłoś je do publikacji.' };
   const improve = candidate ? {
     label: 'Sprawdź wydarzenie', href: edit('/moje-wydarzenia/' + candidate.id, candidate.quality),
-    hint: 'Uzupełnij informacje o wydarzeniu „' + candidate.title + '”. Obecna ocena to ' + score(candidate) + '/100.',
+    hint: (gap ? 'Uzupełnij ' + (essentials[gap.key] ?? 'dane') + ' w wydarzeniu „' : 'Uzupełnij informacje o wydarzeniu „')
+      + candidate.title + '”. Obecna ocena to ' + score(candidate) + '/100.',
   } : publish;
   const complete = profile?.slug
     ? { label: 'Sprawdź profil', href: edit('/organizatorzy/' + encodeURIComponent(profile.slug), profile.quality),
         hint: 'Uzupełnij brakujące informacje w profilu „' + profile.name + '”.' }
     : { label: 'Ustawienia konta', href: '/profil', hint: 'Sprawdź, czy Twój profil organizatora ma publiczny adres.' };
-  const promote = published.length && data.recommendations?.active_count !== 0 ? {
+  const promote = published.length && (data.promotable_count ?? data.recommendations?.active_count) !== 0 ? {
     label: 'Przygotuj materiały', href: '/moje-wydarzenia/promocja',
-    hint: 'Udostępnij zaproszenie i zachęć odbiorców do obserwowania wydarzenia na portalu.',
+    hint: 'Udostępnij informacje o wydarzeniu i zachęć odbiorców do obserwowania go na portalu.',
   } : publish;
   const withSlug = data.profiles.filter(row => row.slug).sort((a, b) => b.followers - a.followers || b.id - a.id)[0];
   const follow = withSlug?.slug ? {
@@ -65,8 +77,8 @@ export function achievements(data: Account) {
     ] },
     { title: 'Jakość informacji', badges: [
       badge('profile', 'Pełny profil', '100 punktów za jeden profil', score(profile), 100, profile ? complete : undefined),
-      badge('quality', 'Dopracowane wydarzenie', '90 punktów za publiczne wydarzenie', score(published[0]), 90, improve),
-      badge('consistency', 'Równa jakość', '3 publiczne wydarzenia z oceną co najmniej 90/100', polished.length, 3, improve),
+      badge('quality', 'Dopracowane wydarzenie', '1 publiczne wydarzenie z oceną co najmniej 90/100 i kompletem kluczowych informacji', Math.min(1, polished.length), 1, improve),
+      badge('consistency', 'Równa jakość', '3 publiczne wydarzenia z oceną co najmniej 90/100 i kompletem kluczowych informacji', polished.length, 3, improve),
     ] },
     { title: 'Społeczność', badges: [
       badge('firstSave', 'Pierwsza obserwacja', '1 obserwacja wydarzenia', data.saved_events, 1, promote),
@@ -78,8 +90,9 @@ export function achievements(data: Account) {
   const earned = badges.filter(item => item.earned).length;
   const level = levels.filter(row => row.minimum <= earned).length;
   // Start with publication, then favour the closest actionable milestone.
+  const progress = (item: Badge) => item.id === 'quality' ? Math.min(1, score(candidate) / 90) : item.value / item.goal;
   const next = !published.length ? badges[0] : badges.filter(item => !item.earned && item.action)
-    .sort((a, b) => b.value / b.goal - a.value / a.goal)[0];
+    .sort((a, b) => progress(b) - progress(a))[0];
   return { groups, earned, total: badges.length, level, next, nextLevel: levels[level] };
 }
 
