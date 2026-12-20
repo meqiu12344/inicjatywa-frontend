@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowDown, ArrowUpRight, Check, CheckCircle2, ChevronDown, CircleDashed, LockKeyhole } from 'lucide-react';
+import { ArrowUp, ArrowUpRight, Check, CheckCircle2, ChevronDown, CircleDashed, LockKeyhole } from 'lucide-react';
 import { count, type Quality, type QualityCheck, type Report } from './report';
 
 const profileTips: Record<string, [string, string]> = {
@@ -124,6 +124,7 @@ export function QualitySummary({ data, showEvents }: { data: Report; showEvents:
   const average = Math.min(missing ? 99.9 : 100, Math.round(mean * 10) / 10);
   return (
     <section aria-label="Jakość informacji" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+      <h2 className="mb-4 text-lg font-bold tracking-tight text-slate-950 sm:text-xl">Jakość informacji</h2>
       <div className={'grid items-start gap-4 ' + (scores.length && profiles.length ? 'lg:grid-cols-2' : '')}>
         {profiles.length > 0 && <div className="min-w-0 space-y-4">{profiles.map(p => p.quality && (
           <ProfileCard key={p.id} profile={p} quality={p.quality} open={p.id === expanded}
@@ -138,7 +139,7 @@ export function QualitySummary({ data, showEvents }: { data: Report; showEvents:
               <span className="block text-xs text-slate-600">Do uzupełnienia · {count(missing)} z {count(scores.length)}</span>
               <span className="mt-1 block font-semibold text-primary-700">{missing ? 'Pokaż wydarzenia do uzupełnienia' : 'Sprawdź wyniki wydarzeń'}</span>
             </span>
-            <ArrowDown size={18} aria-hidden className="shrink-0 text-primary-700" />
+            <ArrowUp size={18} aria-hidden className="shrink-0 text-primary-700" />
           </a>
         )}
       </div>

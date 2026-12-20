@@ -1,17 +1,19 @@
 import { useId, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, Eye, Heart, Ticket, UserRoundCheck } from 'lucide-react';
+import { ArrowDown, ArrowDownRight, ArrowUp, ArrowUpRight, Eye, Heart, Ticket, UserRoundCheck } from 'lucide-react';
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { count, dates, dayLabel, metrics, type Metric, type Report } from './report';
 
-export function Change({ value, previous }: { value: number; previous: number }) {
+export function Change({ value, previous, dark = false }: { value: number; previous: number; dark?: boolean }) {
   const change = value - previous;
   const Icon = change > 0 ? ArrowUpRight : ArrowDownRight;
-  const style = change === 0 ? 'text-slate-500' : change > 0 ? 'text-emerald-700' : 'text-rose-700';
+  const style = dark
+    ? (!change ? 'text-sky-100' : change > 0 ? 'text-teal-200' : 'text-rose-200')
+    : (!change ? 'text-slate-500' : change > 0 ? 'text-emerald-700' : 'text-rose-700');
   const percent = previous && Math.abs(change * 100 / previous);
   const label = !change ? 'Bez zmian' : !previous ? '+' + count(value) :
     (percent < 0.1 ? '<0,1' : percent.toLocaleString('pl-PL', { maximumFractionDigits: 1 })) + '%';
   return (
-    <span className={'inline-flex items-center gap-0.5 whitespace-nowrap text-xs font-semibold ' + style}
+    <span className={'inline-flex items-center gap-0.5 text-xs font-semibold [overflow-wrap:anywhere] ' + style}
       title={'Poprzedni okres · ' + count(previous)}>
       {change !== 0 && <><Icon size={15} aria-hidden /><span className="sr-only">{change > 0 ? 'Wzrost ' : 'Spadek '}</span></>}
       {label}
@@ -20,27 +22,73 @@ export function Change({ value, previous }: { value: number; previous: number })
 }
 
 const highlights = [
-  ['views', Eye, 'bg-sky-50 text-sky-700'],
-  ['ticket_clicks', Ticket, 'bg-amber-50 text-amber-800'],
-  ['registrations', UserRoundCheck, 'bg-emerald-50 text-emerald-700'],
-  ['saves', Heart, 'bg-rose-50 text-rose-700'],
+  ['views', Eye, 'Wyświetlenia', 'text-sky-300'],
+  ['ticket_clicks', Ticket, 'Kliknięcia w bilety', 'text-amber-300'],
+  ['registrations', UserRoundCheck, 'Rejestracje', 'text-teal-300'],
+  ['saves', Heart, 'Nowe obserwacje', 'text-rose-300'],
 ] as const;
+
+function Sparkline({ days, metric }: { days: Report['daily']; metric: Metric }) {
+  const values = days.map(day => day[metric]);
+  const max = Math.max(...values);
+  if (!max || values.length < 2) return null;
+  const points = values.map((value, i) => (i * 90 / (values.length - 1)) + ',' + (30 - value * 26 / max)).join(' ');
+  return (
+    <svg aria-hidden viewBox="0 0 96 34" className="ml-auto hidden w-[34%] max-w-24 shrink xl:block">
+      <polygon points={'0,32 ' + points + ' 90,32'} fill="currentColor" opacity=".1" />
+      <polyline points={points} fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.8" />
+      <circle cx="90" cy={30 - values[values.length - 1] * 26 / max} r="3" fill="currentColor" />
+    </svg>
+  );
+}
+
+function jumpTo(id: string) {
+  const target = document.getElementById(id);
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: 'start' });
+}
 
 export function Highlights({ data, metric, select }: ChartProps) {
   return (
-    <div role="group" aria-label="Wybierz wskaźnik na wykresie" className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
-      {highlights.map(([key, Icon, style]) => (
-        <button key={key} type="button" aria-pressed={metric === key} onClick={() => select(key)}
-          className="flex min-w-0 flex-col items-start rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:border-primary-400 aria-pressed:border-primary-600 aria-pressed:ring-1 aria-pressed:ring-primary-600 sm:p-5">
-          <span className="flex w-full flex-wrap items-center justify-between gap-1">
-            <span className={'inline-flex size-9 items-center justify-center rounded-xl ' + style}><Icon size={19} aria-hidden /></span>
-            <Change value={data.current[key]} previous={data.previous[key]} />
-          </span>
-          <span className="mt-3 text-2xl font-bold tracking-tight tabular-nums text-slate-950 sm:text-3xl">{count(data.current[key])}</span>
-          <span className="mt-1 text-xs font-medium text-slate-600 sm:text-sm">{metrics[key]}</span>
+    <section aria-label="Podsumowanie wyników" id="podsumowanie" tabIndex={-1}
+      className="scroll-mt-28 overflow-hidden rounded-2xl bg-gradient-to-br from-[#082444] via-[#08385b] to-[#055568] text-white shadow-sm">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 sm:px-6 sm:py-3">
+        <div className="text-[11px] leading-5 text-sky-100 sm:text-xs">
+          <p className="text-xs font-semibold text-white sm:text-sm">
+            {dates(data.daily)} · do {data.as_of.slice(11, 16)} <span className="hidden sm:inline">czasu polskiego</span>
+          </p>
+          <p><span className="hidden sm:inline">Porównanie z okresem · </span><span className="sm:hidden">Wcześniej · </span>{dates(data.previous_daily)}
+            {data.previous_as_of && <> · do {data.previous_as_of.slice(11, 16)}</>}
+          </p>
+        </div>
+        <button type="button" onClick={() => jumpTo('wyniki-wydarzen')} aria-label="Przejdź do wyników wydarzeń"
+          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-2 text-xs font-semibold hover:bg-white/20 sm:px-4 sm:text-sm">
+          <span>Wyniki<span className="hidden sm:inline"> wydarzeń</span></span><ArrowDown size={16} aria-hidden />
         </button>
-      ))}
-    </div>
+      </div>
+      <div role="group" aria-label="Wybierz wskaźnik na wykresie" className="grid grid-cols-2 sm:grid-cols-4">
+        {highlights.map(([key, Icon, title, color]) => (
+          <button key={key} type="button" aria-pressed={metric === key} aria-controls="aktywnosc"
+            title={metrics[key] + ' · Pokaż wykres'}
+            onClick={() => { select(key); jumpTo('aktywnosc'); }}
+            className="group relative flex min-w-0 flex-col border-t border-white/15 p-3 text-left transition-colors even:border-l hover:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white aria-pressed:bg-white/[0.08] sm:border-l sm:p-4 sm:first:border-l-0 lg:px-6 lg:py-5">
+            <span className="flex items-center gap-1.5 text-[11px] font-medium text-sky-50 min-[375px]:text-xs lg:gap-2 lg:text-sm">
+              <Icon size={18} aria-hidden className={'size-4 shrink-0 lg:size-5 ' + color} />
+              <span className="xl:hidden">{title}</span><span className="hidden xl:inline">{metrics[key]}</span>
+            </span>
+            <span className={'mt-1 flex w-full items-center gap-2 sm:mt-2 ' + color}>
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="text-2xl font-bold leading-tight tracking-tight text-white tabular-nums [overflow-wrap:anywhere] lg:text-[2rem]">{count(data.current[key])}</span>
+                <Change value={data.current[key]} previous={data.previous[key]} dark />
+              </span>
+              <Sparkline days={data.daily} metric={key} />
+            </span>
+            <span className={'absolute inset-x-3 bottom-0 hidden h-[3px] rounded-t bg-current group-aria-pressed:block sm:inset-x-5 ' + color} />
+            <span className="sr-only">Pokaż wykres</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -58,9 +106,9 @@ export function Trend({ data, metric, select }: ChartProps) {
   const present = data.current[metric];
   const past = data.previous[metric];
   return (
-    <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+    <section id="aktywnosc" aria-label="Wykres aktywności" tabIndex={-1} className="min-w-0 scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-bold text-slate-900">Aktywność dzień po dniu</h2>
+        <h2 className="text-lg font-bold tracking-tight text-slate-950 sm:text-xl">Aktywność dzień po dniu</h2>
         <select data-guide="chart" aria-label="Wskaźnik na wykresie" value={metric} onChange={event => select(event.target.value as Metric)}
           className="min-h-10 max-w-full rounded-xl border border-slate-200 bg-white px-2 text-sm text-slate-800">
           {Object.entries(metrics).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -106,6 +154,10 @@ export function Trend({ data, metric, select }: ChartProps) {
           </ResponsiveContainer>
         )}
       </div>
+      <button type="button" className="float-right mt-3 inline-flex min-h-9 items-center gap-1 text-xs font-semibold text-sky-800 hover:underline"
+        onClick={() => jumpTo('podsumowanie')}>
+        <ArrowUp size={14} aria-hidden />Do góry
+      </button>
       <details className="mt-3 text-xs text-slate-600">
         <summary className="cursor-pointer py-2 font-semibold text-primary-700">Dane dzienne w tabeli</summary>
         <div className="max-h-60 overflow-auto">

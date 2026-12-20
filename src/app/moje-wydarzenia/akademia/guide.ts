@@ -19,7 +19,7 @@ const fields: Partial<Record<LessonId, string[]>> = {
   zapisy: ['tickets', 'price'],
 };
 
-function topic(item: Recommendation): LessonId | undefined {
+export function topic(item: Recommendation): LessonId | undefined {
   if (item.kind === 'create') return 'zaproszenie';
   if (item.kind === 'profile') return 'profil';
   return (['zaproszenie', 'termin', 'plakat', 'zapisy'] as const).find(id => fields[id]?.includes(item.field));

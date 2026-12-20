@@ -15,7 +15,7 @@ const symbols = {
 
 function LevelMedal({ level }: { level: number }) {
   return (
-    <svg viewBox="0 0 96 104" className="w-16 shrink-0 drop-shadow-md sm:w-20" aria-hidden>
+    <svg viewBox="0 0 96 104" className="w-12 shrink-0 drop-shadow-sm sm:w-14" aria-hidden>
       <defs>
         <linearGradient id="ik-gold" x1="0" x2="1" y1="0" y2="1">
           <stop stopColor="#f5a62c" /><stop offset=".35" stopColor="#ffedac" />
@@ -38,27 +38,25 @@ function LevelMedal({ level }: { level: number }) {
 function Milestone({ badge, selected }: { badge: Badge; selected: boolean }) {
   const Icon = symbols[badge.id];
   const { earned, value, goal } = badge;
-  const color = earned ? 'bg-emerald-600' : selected ? 'bg-primary-600' : 'bg-slate-400';
+  const color = earned ? 'bg-amber-500' : selected ? 'bg-sky-700' : 'bg-slate-400';
   return (
     <li data-badge={badge.id} data-earned={earned}
-      className={'flex min-w-0 items-start gap-3 rounded-xl border p-3 sm:p-4 ' +
-        (earned ? 'border-emerald-200 bg-emerald-50/50' : selected ? 'border-primary-300 bg-primary-50/60' : 'border-slate-200')}>
-      <span className={'relative mt-0.5 grid size-11 shrink-0 place-items-center rounded-full border-[3px] ring-1 ' +
-        (earned ? 'border-amber-100 bg-[#124763] text-amber-200 ring-amber-400' : selected
-          ? 'border-white bg-primary-100 text-primary-800 ring-primary-200' : 'border-white bg-slate-100 text-slate-500 ring-slate-200')}>
-        <Icon size={22} strokeWidth={1.9} aria-hidden />
-        {earned && <Check size={18} strokeWidth={3} className="absolute -bottom-1.5 -right-1.5 rounded-full bg-emerald-700 p-0.5 text-white ring-2 ring-white" aria-hidden />}
+      className="flex min-w-0 items-start gap-3 py-3 last:pb-0">
+      <span className={'relative grid size-9 shrink-0 place-items-center rounded-full ' +
+        (earned ? 'bg-amber-100 text-amber-800' : selected ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-500')}>
+        <Icon size={18} aria-hidden />
+        {earned && <Check size={15} strokeWidth={3} className="absolute -bottom-0.5 -right-0.5 rounded-full bg-amber-800 p-0.5 text-white ring-2 ring-white" aria-hidden />}
       </span>
-      <div className="flex min-w-0 flex-1 flex-col self-stretch">
-        <h4 className="font-bold leading-5 text-slate-950">{badge.title}</h4>
-        <p className="mt-1 flex-1 text-sm leading-5 text-slate-600">{badge.rule}</p>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-1 text-xs font-semibold">
-          <span className={earned ? 'text-emerald-800' : selected ? 'text-primary-800' : 'text-slate-600'}>
+      <div className="min-w-0 flex-1">
+        <h4 className="text-sm font-bold text-slate-950">{badge.title}</h4>
+        <p className="mt-0.5 text-sm leading-5 text-slate-600">{badge.rule}</p>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-1 text-xs font-medium">
+          <span className={earned ? 'text-amber-800' : selected ? 'font-semibold text-sky-800' : 'text-slate-600'}>
             {earned ? 'Zdobyta' : selected ? 'Następny cel' : 'Do zdobycia'}
           </span>
-          <span className="tabular-nums text-slate-700">{count(Math.min(value, goal))} z {goal}</span>
+          <span className="tabular-nums text-slate-600">{count(Math.min(value, goal))} z {goal}</span>
         </div>
-        <div aria-hidden className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-200">
+        <div aria-hidden className="mt-1.5 h-1 overflow-hidden rounded-full bg-slate-100">
           <div className={'h-full rounded-full ' + color} style={{ width: Math.min(100, 100 * value / goal) + '%' }} />
         </div>
       </div>
@@ -93,76 +91,73 @@ export function Achievements({ data, open, setOpen }: {
 
   return (
     <section ref={panel} id="odznaki" aria-label="Odznaki i rozwój"
-      className="scroll-mt-28 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
-      <div className="relative isolate overflow-hidden bg-gradient-to-br from-[#082640] via-[#0c405e] to-[#0d626b] text-white">
-        <svg viewBox="0 0 550 240" preserveAspectRatio="xMaxYMid slice"
-          className="pointer-events-none absolute inset-y-0 right-0 -z-10 h-full w-1/2 opacity-15" aria-hidden>
-          {Array.from({ length: 14 }, (_, i) =>
-            <path key={i} d="M-50 250 C 180 215 160 60 360 128 S 570 20 605 0" transform={'translate(0 ' + (i * 10 - 80) + ')'}
-              fill="none" stroke="#abecf7" />)}
-        </svg>
-        <div className="grid items-center gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:px-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_auto] lg:gap-8">
-          <div className="flex items-center gap-3 sm:gap-4">
-            <LevelMedal level={level} />
-            <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-sky-100">Odznaki i rozwój</h2>
-              <p className="mt-1 text-xl font-bold leading-tight tracking-tight">{levels[level - 1].name}</p>
-              <p className="mt-1 text-sm font-semibold text-amber-200">Poziom {level} z {levels.length}</p>
-            </div>
+      className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm [overflow-wrap:anywhere] sm:p-6">
+      <div className="grid items-center gap-4 sm:grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_auto] lg:gap-8">
+        <div className="flex items-center gap-3 sm:gap-4">
+          <LevelMedal level={level} />
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold tracking-tight text-slate-950 sm:text-xl">Odznaki i rozwój</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              <strong className="font-semibold text-amber-800">Poziom {level} z {levels.length}</strong>
+              <span className="mx-1.5 text-slate-400" aria-hidden>·</span>
+              {levels[level - 1].name}
+            </p>
           </div>
-          <div className="sm:col-span-2 sm:row-start-2 lg:col-span-1 lg:col-start-2 lg:row-start-1">
-            <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm">
-              <span className="font-bold">Odznaki · {earned} z {total}</span>
-              <span className="text-sky-100">{nextLevel ? 'Kolejny poziom od ' + nextLevel.minimum + ' odznak' : 'Najwyższy poziom'}</span>
-            </div>
-            <div className="my-2 flex gap-1" aria-hidden>
-              {Array.from({ length: total }, (_, i) => <span key={i}
-                className={'h-2 flex-1 rounded-full ' + (i < earned ? 'bg-amber-300' : 'bg-white/25')} />)}
-            </div>
-            <p className="text-sm text-sky-100">{next ? <>Następny cel · <strong className="text-white">{next.title}</strong></>
-              : earned === total ? 'Gratulacje! Masz wszystkie odznaki.' : 'Pozostałe odznaki wymagają profilu organizatora.'}</p>
-          </div>
-          <button type="button" aria-expanded={open} data-guide="badges" aria-controls="kolekcja-odznak" onClick={toggle}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-primary-900 hover:bg-sky-50 focus-visible:outline focus-visible:outline-offset-4 focus-visible:outline-amber-300">
-            {open ? 'Zwiń odznaki' : 'Zobacz odznaki'}
-            <ChevronDown size={17} aria-hidden className={open ? 'rotate-180' : ''} />
-          </button>
         </div>
+        <div className="sm:col-span-2 sm:row-start-2 lg:col-span-1 lg:col-start-2 lg:row-start-1">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+            <span className="text-sm font-semibold tabular-nums text-slate-950">Odznaki · {earned} z {total}</span>
+            <span className="text-xs text-slate-600">{nextLevel ? 'Kolejny poziom od ' + nextLevel.minimum + ' odznak' : 'Najwyższy poziom'}</span>
+          </div>
+          <div className="my-2 flex gap-1" aria-hidden>
+            {Array.from({ length: total }, (_, i) => <span key={i}
+              className={'h-1.5 flex-1 rounded-full ' + (i < earned ? 'bg-amber-500' : 'bg-slate-200')} />)}
+          </div>
+          <p className="text-sm text-slate-600">{next ? <>Następny cel · <strong className="font-semibold text-slate-950">{next.title}</strong></>
+            : earned === total ? 'Gratulacje! Masz wszystkie odznaki.' : 'Pozostałe odznaki wymagają profilu organizatora.'}</p>
+        </div>
+        <button type="button" aria-expanded={open} data-guide="badges" aria-controls="kolekcja-odznak" onClick={toggle}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-sky-800 hover:border-sky-200 hover:bg-sky-50 focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-sky-700">
+          {open ? 'Zwiń odznaki' : 'Zobacz odznaki'}
+          <ChevronDown size={17} aria-hidden className={open ? 'rotate-180' : ''} />
+        </button>
       </div>
-      <div id="kolekcja-odznak" hidden={!open} className="space-y-5 p-4 sm:p-6">
-        {next?.action && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-primary-50 p-4">
+      <div id="kolekcja-odznak" hidden={!open} className="mt-5 space-y-5 border-t border-slate-200 pt-5">
+        {next?.action && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-50 p-4">
           <div className="min-w-0 flex-1 basis-64">
-            <h3 className="flex items-center gap-2 font-bold text-primary-950">
-              <Target size={19} aria-hidden className="shrink-0 text-primary-700" />
+            <h3 className="flex items-center gap-2 font-bold text-slate-950">
+              <Target size={19} aria-hidden className="shrink-0 text-sky-700" />
               {next.title} · {count(next.value)} z {next.goal}
             </h3>
-            <p className="mt-1 text-sm leading-6 text-slate-700 [overflow-wrap:anywhere]">{next.action.hint}</p>
+            <p className="mt-1 text-sm leading-6 text-slate-700">{next.action.hint}</p>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <Link href={next.action.href} prefetch={false}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800">
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-sky-800 px-4 text-sm font-semibold text-white hover:bg-sky-900">
               {next.action.label}<ArrowUpRight size={16} aria-hidden />
             </Link>
             <Link href={lessonHref(badgeLesson[next.id])} prefetch={false}
-              className="inline-flex min-h-11 items-center text-sm font-bold text-primary-800 hover:underline">
+              className="inline-flex min-h-11 items-center text-sm font-semibold text-sky-800 hover:underline">
               Zobacz lekcję w Akademii
             </Link>
           </div>
         </div>}
-        {groups.map(group => <div key={group.title}>
-          <h3 className="mb-2 flex flex-wrap items-baseline gap-2 text-base font-bold text-slate-900">
-            {group.title}
-            <span className="text-xs font-medium text-slate-600">{group.badges.filter(b => b.earned).length} z {group.badges.length}</span>
-          </h3>
-          <ul className="grid gap-3 md:grid-cols-3">
-            {group.badges.map(badge => <Milestone key={badge.id} badge={badge} selected={badge.id === next?.id} />)}
-          </ul>
-        </div>)}
+        <div className="grid gap-5 lg:grid-cols-3 lg:gap-0 lg:divide-x lg:divide-slate-200">
+          {groups.map(group => <div key={group.title} className="min-w-0 lg:px-5 lg:first:pl-0 lg:last:pr-0">
+            <h3 className="flex flex-wrap items-baseline justify-between gap-2 font-bold text-slate-950">
+              {group.title}
+              <span className="text-xs font-medium text-slate-600">{group.badges.filter(b => b.earned).length} z {group.badges.length}</span>
+            </h3>
+            <ul className="divide-y divide-slate-100">
+              {group.badges.map(badge => <Milestone key={badge.id} badge={badge} selected={badge.id === next?.id} />)}
+            </ul>
+          </div>)}
+        </div>
         <div className="border-t border-slate-200 pt-4 text-sm leading-relaxed text-slate-600">
           <p className="flex items-start gap-2"><LockKeyhole size={16} aria-hidden className="mt-1 shrink-0" />
             Odznaki są prywatne. Nie wpływają na ranking ani na widoczność wydarzeń.</p>
           <details className="mt-1">
-            <summary className="cursor-pointer py-2 font-semibold text-primary-800">Jak liczymy postęp?</summary>
+            <summary className="cursor-pointer py-2 font-semibold text-sky-800">Jak liczymy postęp?</summary>
             <ul className="list-disc space-y-1 pl-5">
               <li>Każda odznaka liczy się raz. Poziomy 2, 3 i 4 osiągasz po zdobyciu odpowiednio {levels.slice(1).map(l => l.minimum).join(', ')} odznak.</li>
               <li>Liczy się aktualny stan konta, niezależnie od okresu statystyk. Ukrycie wydarzenia, zmiana oceny lub wycofanie obserwacji może obniżyć wynik i poziom.</li>

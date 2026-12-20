@@ -182,8 +182,8 @@ export function OrganizerGuide({ section, owner }: Props) {
   }, []);
 
   return <>
-    <button type="button" aria-haspopup="dialog" className={styles.trigger} onClick={() => setMode('start')}>
-      <Compass size={18} aria-hidden /> Przewodnik organizatora
+    <button type="button" aria-haspopup="dialog" aria-label="Przewodnik organizatora" className={styles.trigger} onClick={() => setMode('start')}>
+      <Compass size={18} aria-hidden /> <span>Przewodnik<span className={section === 'dashboard' ? 'hidden sm:inline' : undefined}> organizatora</span></span>
     </button>
     {mode && <Tour key={owner} section={section} start={mode === 'kroki'} close={() => setMode(undefined)} />}
   </>;

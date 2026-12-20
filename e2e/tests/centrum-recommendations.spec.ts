@@ -39,7 +39,9 @@ test.describe('Rekomendacje organizatora', () => {
     const index = items.findIndex(item => item.kind === 'event');
     expect(index).toBeGreaterThanOrEqual(0);
     const { id, field } = items[index];
-    const link = panel.getByRole('listitem').nth(index).getByRole('link');
+    const item = panel.getByRole('listitem').nth(index);
+    await expect(item.locator('a[href*="/akademia?lekcja="]')).toBeVisible();
+    const link = item.locator('a[href*="uzupelnij="]');
     const href = '/moje-wydarzenia/' + id + '/edytuj?uzupelnij=' + field;
     await expect(link).toHaveAttribute('href', href);
     await link.click();
@@ -72,6 +74,8 @@ test.describe('Rekomendacje organizatora', () => {
     await page.goto(dashboard);
     const panel = page.getByRole('region', region);
     const items = panel.getByRole('listitem');
+    await expect(items).toHaveCount(1);
+    await panel.getByRole('button', { name: /Pokaż pozostałe/ }).click();
     await expect(items).toHaveCount(2);
     await expect(items.nth(0)).toContainText('Sprawdź link do biletów');
     await expect(items.nth(0)).toContainText('31 razy');

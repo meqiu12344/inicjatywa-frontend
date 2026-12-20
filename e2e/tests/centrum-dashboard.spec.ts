@@ -32,6 +32,86 @@ test('Gość widzi logowanie bez pobierania prywatnych statystyk', async ({ page
 test.describe('Konto organizatora', () => {
   test.use({ storageState: storageStateFor('organizer') });
 
+  test('Na telefonie wyniki i skróty prowadzą do wykresu, listy i rozwoju', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(route);
+    const main = page.getByRole('main');
+    const summary = main.getByRole('region', { name: 'Podsumowanie wyników' });
+    const results = summary.getByRole('button', { name: 'Przejdź do wyników wydarzeń' });
+    await expect(results).toBeInViewport();
+    const figures = summary.getByRole('group').getByRole('button');
+    await expect(figures).toHaveCount(4);
+    await expect(figures.last()).toBeInViewport();
+    const chart = main.getByRole('combobox', { name: 'Wskaźnik na wykresie', exact: true });
+    for (const [index, value] of ['views', 'ticket_clicks', 'registrations', 'saves'].entries()) {
+      await figures.nth(index).click();
+      await expect(chart).toBeInViewport();
+      await expect(chart).toHaveValue(value);
+      await expect(figures.nth(index)).toHaveAttribute('aria-pressed', 'true');
+      await main.getByRole('button', { name: 'Do góry', exact: true }).click();
+      await expect(results).toBeInViewport();
+    }
+    await results.click();
+    await expect(main.getByPlaceholder('Szukaj wydarzenia')).toBeInViewport();
+    const tools = main.getByRole('navigation', { name: 'Narzędzia organizatora' });
+    await expect(tools.getByRole('link', { name: 'Akademia organizatora' })).toHaveAttribute('href', '/moje-wydarzenia/akademia');
+    await expect(tools.getByRole('link', { name: 'Centrum promocji' })).toHaveAttribute('href', '/moje-wydarzenia/promocja');
+    await tools.getByRole('link', { name: 'Jakość i odznaki' }).click();
+    await expect(main.getByRole('heading', { name: 'Jakość informacji' })).toBeInViewport();
+    await expectHealthyPage(page);
+  });
+
+  test('Na wąskim ekranie duże liczby i długi okres mieszczą się na pulpicie', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.route(url => url.pathname === endpoint, async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch();
+      const json = await response.json();
+      json.current.views = 12345678;
+      json.previous.views = 1;
+      json.current.registrations = 234567;
+      json.previous.registrations = 0;
+      await route.fulfill({ response, json });
+    });
+    await page.goto(route + '?days=90');
+    const summary = page.getByRole('region', { name: 'Podsumowanie wyników' });
+    await expect(summary).toContainText('12 345 678');
+    await expect(page.getByLabel('Okres analizy')).toHaveValue('90');
+    for (const width of [320, 390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 850 });
+      await expect.poll(() => summary.getByRole('button').evaluateAll(elements =>
+        elements.every(el => el.scrollWidth <= el.clientWidth + 1) && document.documentElement.scrollWidth <= window.innerWidth
+      )).toBe(true);
+    }
+    await expectHealthyPage(page);
+  });
+
+  test('Nowe konto ma drogę do pierwszego wydarzenia i lekcji bez pustych filtrów', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.route(url => url.pathname === endpoint, async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch();
+      const json = await response.json();
+      Object.assign(json, { events: [], event_count: 0, public_count: 0, upcoming_count: 0, saved_events: 0 });
+      Object.assign(json.recommendations, {
+        active_count: 0, traffic_ready: false,
+        items: [{ kind: 'create', id: null, reason: 'first_event', field: null }],
+      });
+      for (const row of [json.current, json.previous, json.device_breakdown, ...json.daily, ...json.previous_daily]) {
+        for (const key of Object.keys(row)) if (key !== 'date') row[key] = 0;
+      }
+      await route.fulfill({ response, json });
+    });
+    await page.goto(route);
+    const panel = page.getByRole('region', { name: 'Rekomendacje dla Ciebie' });
+    await expect(panel.getByRole('link', { name: 'Utwórz wydarzenie' })).toHaveAttribute('href', '/wydarzenia/dodaj');
+    await expect(panel.getByRole('link', { name: /Zobacz lekcję/ })).toHaveAttribute('href', '/moje-wydarzenia/akademia?lekcja=zaproszenie');
+    await expect(page.getByPlaceholder('Szukaj wydarzenia')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Pobierz CSV' })).toBeDisabled();
+    await expect(page.getByText('Brak aktywności w tym okresie')).toBeVisible();
+    await expectHealthyPage(page);
+  });
+
   test('Pulpit zwraca własne dane, zmienia okres, wyszukuje wydarzenie i pobiera CSV', async ({ page, seed }) => {
     const initial = dashboardResponse(page, 30);
     await page.goto(route);
