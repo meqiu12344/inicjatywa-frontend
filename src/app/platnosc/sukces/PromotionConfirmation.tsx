@@ -38,12 +38,14 @@ export default function PromotionConfirmation({ promotionId, sessionId }: {
 
   const active = data?.status === 'active';
   const pending = data?.status === 'pending';
+  const inactive = data?.status === 'inactive' && data.payment_status === 'paid';
   const loading = validId && !data && !error;
   const waiting = pending && !pollingExpired;
   const Icon = loading || waiting ? Loader2 : active ? CheckCircle : AlertCircle;
   const title = loading ? 'Potwierdzanie zakupu promocji…'
     : active ? `Promocja ${data.level_display} została aktywowana`
     : pending ? 'Czekamy na potwierdzenie płatności'
+    : inactive ? 'Płatność przyjęta, promocja nie jest aktywna'
     : data?.payment_status === 'paid' ? `Zakup promocji ${data.level_display} potwierdzony`
     : 'Nie udało się potwierdzić aktywacji promocji';
 
@@ -56,6 +58,7 @@ export default function PromotionConfirmation({ promotionId, sessionId }: {
         <div role="status" aria-live="polite">
           <h1 id="promotion-heading" className="text-2xl font-bold text-gray-900 mb-3">{title}</h1>
           {active && <p className="text-gray-600 mb-6">Dziękujemy za zakup. Promocja została zapisana i jest już aktywna w IK.</p>}
+          {inactive && <p className="text-gray-600 mb-6">Nie opłacaj promocji ponownie. Jeśli pakiet powinien być aktywny, skontaktuj się z obsługą portalu i podaj numer promocji {data.promotion_id}.</p>}
           {pending && <p className="text-gray-600 mb-6">Potwierdzenie ze Stripe może potrwać chwilę. Nie musisz ponownie kupować promocji. {waiting && 'Status odświeży się automatycznie.'}</p>}
           {(!validId || error) && <p className="text-gray-600 mb-6">{!validId
             ? 'Brak identyfikatora zakupionej promocji. Sprawdź zakup w panelu Moje wydarzenia.'
@@ -67,7 +70,7 @@ export default function PromotionConfirmation({ promotionId, sessionId }: {
             <div><dt className="text-sm text-gray-500">Wydarzenie</dt><dd className="font-semibold text-gray-900 break-words">{data.event_title}</dd></div>
             <div><dt className="text-sm text-gray-500">Pakiet promocji</dt><dd className="font-semibold text-gray-900">{data.level_display}</dd></div>
             <div><dt className="text-sm text-gray-500">Status promocji</dt><dd className={`font-semibold ${active ? 'text-green-700' : 'text-gray-900'}`}>{data.status_display}</dd></div>
-            {data.payment_status === 'paid' && <>
+            {data.payment_status === 'paid' && !inactive && <>
               <div><dt className="text-sm text-gray-500">Okres promocji OD</dt><dd className="text-gray-900"><time dateTime={data.start_date}>{formatDate(data.start_date)}</time></dd></div>
               <div><dt className="text-sm text-gray-500">Okres promocji DO</dt><dd className="text-gray-900"><time dateTime={data.end_date}>{formatDate(data.end_date)}</time></dd></div>
             </>}

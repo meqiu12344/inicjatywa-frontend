@@ -7,10 +7,12 @@ import {
   TrendingUp, Eye, MousePointer, Users, Calendar
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { promotionLogin, withPromotionPlan } from '@/lib/promotionSelection';
 
 const plans = [
   {
     level: 'bronze',
+    popular: false,
     name: 'Bronze',
     price: 29,
     days: 7,
@@ -39,6 +41,7 @@ const plans = [
   },
   {
     level: 'gold',
+    popular: false,
     name: 'Gold',
     price: 99,
     days: 30,
@@ -53,7 +56,7 @@ const plans = [
       'Statystyki promocji (wyświetlenia, kliknięcia, CTR)',
     ],
   },
-];
+] as const;
 
 const benefits = [
   {
@@ -85,7 +88,7 @@ const faqs = [
   },
   {
     question: 'Czy mogę zmienić plan promocji?',
-    answer: 'Tak! Możesz ulepszać swój plan w dowolnym momencie (np. z Bronze na Silver lub Gold). Zapłacisz jedynie różnicę w cenie. Opcja upgrade jest dostępna na stronie promocji Twojego wydarzenia.',
+    answer: 'Tak. Jeśli do końca wydarzenia wystarczy czasu na pełną promocję, możesz wybrać wyższy pakiet i dopłacić różnicę w cenie.',
   },
   {
     question: 'Jakie metody płatności są dostępne?',
@@ -170,18 +173,19 @@ export default function PromocjaPage() {
       </section>
 
       {/* Pricing Section */}
-      <section className="py-16 px-4 bg-gray-50">
+      <section id="pakiety" className="scroll-mt-28 py-16 px-4 bg-gray-50">
         <div className="max-w-5xl mx-auto">
           <h2 className="text-3xl font-bold text-center text-gray-900 mb-4">
             Wybierz plan promocji
           </h2>
           <p className="text-center text-gray-600 mb-12">
-            Każdy plan zwiększa widoczność Twojego wydarzenia
+            Wybierz pakiet, a potem wydarzenie. Przed płatnością sprawdzimy, czy wystarczy czasu na całą promocję.
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             {plans.map((plan) => {
               const Icon = plan.icon;
+              const next = withPromotionPlan('/moje-wydarzenia', plan.level);
               return (
                 <div
                   key={plan.level}
@@ -224,7 +228,7 @@ export default function PromocjaPage() {
                   </ul>
 
                   <Link
-                    href={isAuthenticated ? '/moje-wydarzenia' : '/logowanie?redirect=/moje-wydarzenia'}
+                    href={isAuthenticated ? next : promotionLogin(next)}
                     className={`block w-full py-3 text-center rounded-xl font-semibold transition-colors ${
                       plan.popular
                         ? 'bg-indigo-600 text-white hover:bg-indigo-700'

@@ -1,7 +1,9 @@
-import { storageStateFor } from '../support/env';
+import { E2E, storageStateFor } from '../support/env';
 import { expect, test } from '../support/fixtures';
 
 const FAKE_CHECKOUT = 'https://checkout.stripe.com/c/pay/cs_test_e2e_promocja';
+
+test.skip(!E2E.isLocal, 'Promocję testujemy tylko na lokalnych wydarzeniach i z atrapą płatności.');
 
 test.describe('Promocja wydarzenia', () => {
   test.use({ storageState: storageStateFor('organizer') });
@@ -19,7 +21,8 @@ test.describe('Promocja wydarzenia', () => {
     await page.route('https://checkout.stripe.com/**', (route) =>
       route.fulfill({ contentType: 'text/html', body: '<h1>Stripe Checkout (atrapa E2E)</h1>' }));
 
-    await page.goto(`/moje-wydarzenia/${seed.events.retreat.id}/promuj`);
+    // Rekolekcje kończą się za 9 dni. Wybieramy wydarzenie, na którym zmieści się całe 14 dni.
+    await page.goto(`/moje-wydarzenia/${seed.events.pilgrimage.id}/promuj`);
     await expect(page.getByRole('heading', { level: 1, name: 'Promuj wydarzenie' })).toBeVisible();
     const buy = page.getByRole('button', { name: /Wybierz plan|Kup promocję/ });
     await expect(buy).toBeDisabled();
@@ -33,11 +36,18 @@ test.describe('Promocja wydarzenia', () => {
   });
 
   test('błąd po stronie płatności pokazuje komunikat zamiast przekierowania', async ({ page, seed }) => {
-    // Prawdziwe API z kluczem-atrapą Stripe: utworzenie sesji płatności się nie uda.
+    const failure = 'Nie udało się przejść do płatności. Spróbuj ponownie za chwilę.';
+    let requestedLevel: string | undefined;
+    await page.route('**/api/events/*/promote/', async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      requestedLevel = route.request().postDataJSON()?.level;
+      await route.fulfill({ status: 400, json: { error: failure } });
+    });
     await page.goto(`/moje-wydarzenia/${seed.events.pilgrimage.id}/promuj`);
     await page.getByRole('heading', { level: 3, name: 'Bronze' }).click();
     await page.getByRole('button', { name: /Kup promocję Bronze/ }).click();
-    await expect(page.getByRole('status').filter({ hasText: /płatno|promocj|Stripe/i }).first()).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: failure }).first()).toBeVisible();
+    expect(requestedLevel).toBe('bronze');
     await expect(page).toHaveURL(new RegExp(`/moje-wydarzenia/${seed.events.pilgrimage.id}/promuj$`));
   });
 

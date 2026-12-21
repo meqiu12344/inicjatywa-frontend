@@ -1,95 +1,30 @@
 'use client';
 
-import { use, useState, useEffect } from 'react';
+import { use, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { notFound, useRouter, useSearchParams } from 'next/navigation';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { 
   Sparkles, Crown, Medal, Star, Check, ArrowLeft, ArrowRight,
-  TrendingUp, Eye, MousePointer, Users, Calendar, AlertTriangle,
-  Info, Shield, Clock, Loader2, CheckCircle, XCircle, PartyPopper
+  TrendingUp, Eye, MousePointer, Users, AlertTriangle,
+  Info, Shield, Clock, CheckCircle, XCircle, PartyPopper
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { getErrorMessage } from '@/lib/api/client';
 import { useEvent } from '@/hooks/useEvents';
-import { apiClient, getErrorMessage } from '@/lib/api/client';
-import { clsx } from 'clsx';
-import toast from 'react-hot-toast';
+import { promotionLevel, promotionLogin, withPromotionPlan } from '@/lib/promotionSelection';
+import { PromotionOptions, useEventPromotion, levelColors } from '@/components/events/PromotionOptions';
 import { canPromote, getStatusLabel } from '@/lib/eventUtils';
 
 interface PromoteEventPageProps {
   params: Promise<{ slug: string }>;
 }
 
-interface PromotionData {
-  event_id: number;
-  event_title: string;
-  is_promoted: boolean;
-  active_promotion: {
-    level: string;
-    end_date: string;
-    days_remaining: number;
-  } | null;
-  plans: {
-    level: string;
-    name: string;
-    price: number;
-    days: number;
-    features: string[];
-  }[];
-  upgrade_options: {
-    level: string;
-    name: string;
-    price_difference: number;
-    new_days: number;
-  }[] | null;
-}
-
 const levelIcons = {
   bronze: Medal,
   silver: Star,
   gold: Crown,
-};
-
-const levelColors = {
-  bronze: 'from-amber-600 to-amber-700',
-  silver: 'from-gray-400 to-gray-500',
-  gold: 'from-yellow-400 to-yellow-600',
-};
-
-const planConfig: Record<string, { icon: typeof Medal; color: string; popular?: boolean; features: string[] }> = {
-  bronze: {
-    icon: Medal,
-    color: 'from-amber-600 to-amber-700',
-    features: [
-      'Widoczność w sekcji promowanych na stronie głównej',
-      'Odznaka Bronze przy wydarzeniu',
-      'Statystyki promocji (wyświetlenia, kliknięcia, CTR)',
-    ],
-  },
-  silver: {
-    icon: Star,
-    color: 'from-gray-400 to-gray-500',
-    popular: true,
-    features: [
-      'Widoczność w sekcji promowanych na stronie głównej',
-      'Priorytetowa pozycja w wynikach wyszukiwania',
-      'Odznaka Silver przy wydarzeniu',
-      'Statystyki promocji (wyświetlenia, kliknięcia, CTR)',
-    ],
-  },
-  gold: {
-    icon: Crown,
-    color: 'from-yellow-400 to-yellow-600',
-    features: [
-      'Najwyższa pozycja w wynikach wyszukiwania',
-      'Baner na stronie głównej',
-      'Widoczność w sekcji promowanych',
-      'Wyróżnienie w cotygodniowym newsletterze',
-      'Odznaka Gold przy wydarzeniu',
-      'Statystyki promocji (wyświetlenia, kliknięcia, CTR)',
-    ],
-  },
 };
 
 const benefits = [
@@ -127,7 +62,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
   
   const { data: event, isLoading: eventLoading, error: eventError } = useEvent(slug);
   const { isAuthenticated, user, isOrganizer, isLoading: authLoading } = useAuth();
-  const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
+  const requested = promotionLevel(searchParams.get('plan'));
 
   // Refetch data after payment success
   useEffect(() => {
@@ -138,49 +73,10 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
     }
   }, [status, slug, queryClient]);
 
-  // Fetch promotion data from API
-  const { data: promoData, isLoading: promoLoading, refetch: refetchPromo } = useQuery<PromotionData>({
-    queryKey: ['event-promotion', event?.id],
-    queryFn: async () => {
-      const response = await apiClient.get(`/events/${event?.id}/promote/`);
-      return response.data;
-    },
-    enabled: isAuthenticated && !!event?.id,
-  });
-
-  // Mutation for creating promotion
-  const promoteMutation = useMutation({
-    mutationFn: async (level: string) => {
-      const response = await apiClient.post(`/events/${event?.id}/promote/`, { level });
-      return response.data;
-    },
-    onSuccess: (data) => {
-      if (data.checkout_url) {
-        toast.success('Przekierowanie do płatności...');
-        window.location.href = data.checkout_url;
-      }
-    },
-    onError: (error: any) => {
-      toast.error(getErrorMessage(error, 'Nie udało się rozpocząć płatności za promocję.'));
-    },
-  });
-
-  // Mutation for upgrading promotion
-  const upgradeMutation = useMutation({
-    mutationFn: async (level: string) => {
-      const response = await apiClient.post(`/events/${event?.id}/upgrade-promotion/`, { level });
-      return response.data;
-    },
-    onSuccess: (data) => {
-      if (data.checkout_url) {
-        toast.success('Przekierowanie do płatności za upgrade...');
-        window.location.href = data.checkout_url;
-      }
-    },
-    onError: (error: any) => {
-      toast.error(getErrorMessage(error, 'Nie udało się rozpocząć płatności za ulepszenie promocji.'));
-    },
-  });
+  const isOwner = user && (user.is_staff || user.id === event?.user?.id);
+  const canPromoteEvent = isOwner && (isOrganizer || user?.is_staff);
+  const { data: promoData, isLoading: promoLoading, refetch: refetchPromo, isFetching, error } =
+    useEventPromotion(event?.id, isAuthenticated && canPromoteEvent ? user?.id : undefined);
 
   const isLoading = eventLoading || promoLoading || authLoading;
 
@@ -196,12 +92,8 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
     notFound();
   }
 
-  // Check permissions
-  const isOwner = user && (user.is_staff || user.id === event.user.id);
-  const canPromoteEvent = isOwner && (isOrganizer || user?.is_staff);
-  
   // Show success message after payment
-  if (status === 'success') {
+  if (status === 'success' && promoData?.active_promotion && promoData.active_promotion.level === level) {
     const levelName = level === 'gold' ? 'Gold' : level === 'silver' ? 'Silver' : 'Bronze';
     const LevelIcon = level === 'gold' ? Crown : level === 'silver' ? Star : Medal;
     const levelColor = levelColors[level as keyof typeof levelColors] || 'from-indigo-500 to-purple-600';
@@ -303,7 +195,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
               Płatność została anulowana. Możesz spróbować ponownie wybierając pakiet poniżej.
             </p>
             <button
-              onClick={() => router.replace(`/wydarzenia/${slug}/promuj`)}
+              onClick={() => router.replace(withPromotionPlan(`/wydarzenia/${encodeURIComponent(slug)}/promuj`, requested))}
               className="btn-primary inline-flex items-center gap-2"
             >
               Spróbuj ponownie
@@ -324,6 +216,8 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
             <p className="text-lg text-slate-600 mb-8">
               Tylko właściciel wydarzenia może promować to wydarzenie.
             </p>
+            {!isAuthenticated && <Link href={promotionLogin(withPromotionPlan(`/wydarzenia/${encodeURIComponent(slug)}/promuj`, requested))}
+              className="mb-4 block text-indigo-700 hover:underline">Zaloguj się</Link>}
             <Link
               href={`/wydarzenia/${slug}`}
               className="btn-primary inline-flex items-center gap-2"
@@ -404,6 +298,17 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
     );
   }
 
+  if (error || !promoData) return (
+    <div className="container-custom space-y-4 py-16 text-center">
+      <h1 className="text-xl font-bold text-slate-950">Nie udało się pobrać statusu promocji</h1>
+      {error && <p className="text-slate-700">{getErrorMessage(error)}</p>}
+      <button type="button" onClick={() => void refetchPromo()} className="text-indigo-700 hover:underline">Spróbuj ponownie</button>
+    </div>
+  );
+
+  const options = <PromotionOptions key={event.id} requested={requested}
+    data={promoData} refresh={refetchPromo} refreshing={isFetching} />;
+
   // Show active promotion info
   if (promoData?.is_promoted && promoData.active_promotion) {
     const Icon = levelIcons[promoData.active_promotion.level as keyof typeof levelIcons] || Star;
@@ -478,74 +383,11 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
             </Link>
           </div>
 
-          {/* Upgrade Options */}
-          {promoData.upgrade_options && promoData.upgrade_options.length > 0 && (
-            <div className="max-w-4xl mt-8">
-              <h2 className="text-2xl font-bold text-slate-900 mb-6 flex items-center gap-2">
-                <Sparkles className="w-6 h-6 text-yellow-500" />
-                Ulepsz swój pakiet
-              </h2>
-              <div className="grid md:grid-cols-2 gap-6">
-                {promoData.upgrade_options.map((option) => {
-                  const UpgradeIcon = levelIcons[option.level as keyof typeof levelIcons] || Star;
-                  const upgradeColor = levelColors[option.level as keyof typeof levelColors] || 'from-indigo-500 to-purple-600';
-                  const config = planConfig[option.level];
-                  return (
-                    <div
-                      key={option.level}
-                      className="bg-white rounded-xl border-2 border-slate-200 hover:border-indigo-300 hover:shadow-lg transition-all p-6"
-                    >
-                      <div className="flex items-center gap-3 mb-4">
-                        <div className={`w-12 h-12 bg-gradient-to-r ${upgradeColor} rounded-xl flex items-center justify-center`}>
-                          <UpgradeIcon className="w-6 h-6 text-black" />
-                        </div>
-                        <div>
-                          <h3 className="font-bold text-slate-900">Upgrade do {option.name}</h3>
-                          <p className="text-slate-500 text-sm">{option.new_days} dni promocji</p>
-                        </div>
-                      </div>
-                      {config && (
-                        <ul className="space-y-2 mb-4">
-                          {config.features.map((feature, idx) => (
-                            <li key={idx} className="flex items-center gap-2 text-sm text-slate-600">
-                              <Check className="w-4 h-4 text-emerald-500 flex-shrink-0" />
-                              {feature}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-2xl font-bold text-slate-900">+{option.price_difference}</span>
-                          <span className="text-slate-500 ml-1">PLN</span>
-                        </div>
-                        <button
-                          onClick={() => upgradeMutation.mutate(option.level)}
-                          disabled={upgradeMutation.isPending}
-                          className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold transition-colors disabled:opacity-50"
-                        >
-                          {upgradeMutation.isPending ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            'Ulepsz'
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          <div className="max-w-4xl mt-8">{options}</div>
         </div>
       </div>
     );
   }
-
-  const handlePromote = (planLevel: string) => {
-    setSelectedPlan(planLevel);
-    promoteMutation.mutate(planLevel);
-  };
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
@@ -575,9 +417,9 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
             <div className="flex-1">
               <div className="flex items-center gap-3 mb-4">
                 <Sparkles className="w-8 h-8" />
-                <h1 className="text-4xl font-bold">Promuj swoje wydarzenie</h1>
+                <h1 className="text-2xl font-bold sm:text-4xl">Promuj swoje wydarzenie</h1>
               </div>
-              <p className="text-xl text-white/90 mb-2">{event.title}</p>
+              <p className="text-xl text-white/90 mb-2 [overflow-wrap:anywhere]">{event.title}</p>
               <p className="text-white/80">
                 Zwiększ widoczność swojego wydarzenia i dotrzyj do szerszej społeczności katolickiej w Polsce
               </p>
@@ -610,82 +452,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
           </p>
         </div>
 
-        <div className="grid md:grid-cols-3 gap-8 max-w-6xl mx-auto mb-20">
-          {(promoData?.plans ?? []).map((apiPlan) => {
-            const config = planConfig[apiPlan.level] ?? planConfig.bronze;
-            const PlanIcon = config.icon;
-            return (
-            <div
-              key={apiPlan.level}
-              className={clsx(
-                'relative bg-white rounded-2xl border-2 transition-all duration-300',
-                config.popular 
-                  ? 'border-indigo-600 shadow-xl scale-105' 
-                  : 'border-slate-200 hover:border-indigo-300 hover:shadow-lg'
-              )}
-            >
-              {config.popular && (
-                <div className="absolute -top-4 left-1/2 -translate-x-1/2">
-                  <span className="bg-indigo-600 text-white px-4 py-1 rounded-full text-sm font-semibold">
-                    Najpopularniejszy
-                  </span>
-                </div>
-              )}
-
-              <div className="p-8">
-                <div className={clsx(
-                  'inline-flex items-center gap-2 px-4 py-2 rounded-xl text-black font-semibold mb-6',
-                  `bg-gradient-to-r ${config.color}`
-                )}>
-                  <PlanIcon className="w-5 h-5" />
-                  {apiPlan.name}
-                </div>
-
-                <div className="mb-6">
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-5xl font-bold text-slate-900">{apiPlan.price}</span>
-                    <span className="text-slate-600">PLN</span>
-                  </div>
-                  <p className="text-slate-600 mt-2">{apiPlan.days} dni promocji</p>
-                </div>
-
-                <ul className="space-y-4 mb-8">
-                  {config.features.map((feature, idx) => (
-                    <li key={idx} className="flex items-start gap-3">
-                      <Check className="w-5 h-5 text-emerald-500 flex-shrink-0 mt-0.5" />
-                      <span className="text-slate-700">{feature}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                <button
-                  onClick={() => handlePromote(apiPlan.level)}
-                  disabled={promoteMutation.isPending}
-                  className={clsx(
-                    'w-full py-3 px-6 rounded-xl font-semibold transition-all duration-200',
-                    config.popular
-                      ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg hover:shadow-xl'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-900',
-                    promoteMutation.isPending && selectedPlan === apiPlan.level && 'opacity-50 cursor-not-allowed'
-                  )}
-                >
-                  {promoteMutation.isPending && selectedPlan === apiPlan.level ? (
-                    <span className="flex items-center justify-center gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Przetwarzanie...
-                    </span>
-                  ) : (
-                    <span className="flex items-center justify-center gap-2">
-                      Wybierz pakiet
-                      <ArrowRight className="w-4 h-4" />
-                    </span>
-                  )}
-                </button>
-              </div>
-            </div>
-            );
-          })}
-        </div>
+        <div className="max-w-6xl mx-auto mb-20">{options}</div>
 
         {/* Benefits Section */}
         <div className="max-w-6xl mx-auto">

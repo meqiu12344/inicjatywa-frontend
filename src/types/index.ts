@@ -269,6 +269,7 @@ export interface EventListItem extends RecurrenceInfo {
 
 export interface EventFilters {
   search?: string;
+  promoted?: boolean;
   // Stare linki (?categories=ID) — backend tłumaczy je na nowe pola.
   category?: number;
   categories?: number[];

@@ -52,7 +52,7 @@ interface PromotionPurchase {
   amount: string;
   purchased_at: string;
   expires_at: string;
-  status: 'active' | 'expired' | 'pending' | 'failed' | 'refunded';
+  status: 'active' | 'expired' | 'pending' | 'failed' | 'refunded' | 'inactive' | 'scheduled';
 }
 
 interface OrganizerRequest {
@@ -88,6 +88,8 @@ export default function ProfilePage() {
     expired: { label: 'Wygasła', className: 'bg-slate-600 text-slate-300' },
     pending: { label: 'Oczekuje na płatność', className: 'bg-amber-500/20 text-amber-400' },
     failed: { label: 'Płatność nieudana', className: 'bg-red-500/20 text-red-400' },
+    inactive: { label: 'Opłacona, nieaktywna', className: 'bg-amber-500/20 text-amber-300' },
+    scheduled: { label: 'Zaplanowana', className: 'bg-blue-500/20 text-blue-400' },
     refunded: { label: 'Zwrócona', className: 'bg-blue-500/20 text-blue-400' },
   };
 

@@ -83,6 +83,7 @@ export function searchFiltersFromParams(parameters: SearchParameters): EventFilt
   };
   return {
     search: get('q') || undefined,
+    promoted: get('promoted')?.toLowerCase() === 'true' || undefined,
     ...searchLocationFilters(readSearchLocation({ get })),
     ...choiceToFilters(readChoiceFromParams({ get })),
     categories: readLegacyCategories({ get }),

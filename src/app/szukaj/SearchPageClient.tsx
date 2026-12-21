@@ -119,6 +119,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     (searchParams.get('event_type') as EventType) || ''
   );
   const [onlineOnly, setOnlineOnly] = useState(initialLocation.onlineOnly);
+  const [promotedOnly, setPromotedOnly] = useState(searchParams.get('promoted')?.toLowerCase() === 'true');
   // Forma uczestnictwa jest niezależna od kategorii (charakteru) wydarzenia.
   const [participation, setParticipation] = useState<LocationType[]>(
     readParticipation(searchParams.get('participation'))
@@ -187,6 +188,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
   // Build filters object
   const filters: EventFilters = useMemo(() => ({
     search: debouncedQuery || undefined,
+    promoted: promotedOnly || undefined,
     ...searchLocationFilters(locationFilters),
     ...choiceToFilters(classification),
     categories: legacyCategories.length > 0 ? legacyCategories : undefined,
@@ -197,7 +199,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     ordering: ordering,
     page: page,
     page_size: 12,
-  }), [debouncedQuery, locationFilters, classification, legacyCategories, participation, dateFrom, dateTo, eventType, ordering, page]);
+  }), [debouncedQuery, promotedOnly, locationFilters, classification, legacyCategories, participation, dateFrom, dateTo, eventType, ordering, page]);
 
   // Search events
   const { data: searchResults, isLoading, isFetching, refetch } = useQuery({
@@ -206,7 +208,8 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     // Po zmianie miejsca pokaż ładowanie zamiast wydarzeń z poprzedniego regionu.
     placeholderData: (previousData, previousQuery) => {
       const previousFilters = previousQuery?.queryKey[1] as EventFilters | undefined;
-      return previousFilters && searchPlaceKey(previousFilters) === searchPlaceKey(filters) ? previousData : undefined;
+      return previousFilters && previousFilters.promoted === filters.promoted &&
+        searchPlaceKey(previousFilters) === searchPlaceKey(filters) ? previousData : undefined;
     },
     // Wyników dla poprzedniego województwa nie traktujemy jako świeżych danych nowego filtra.
     initialData: searchFiltersKey(filters) === initialResultsKey ? initialResults : undefined,
@@ -236,6 +239,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
   useEffect(() => {
     const params = new URLSearchParams();
     if (query) params.set('q', query);
+    if (promotedOnly) params.set('promoted', 'true');
     writeSearchLocation(params, locationFilters);
     writeChoiceToParams(params, classification);
     if (legacyCategories.length > 0) params.set('categories', legacyCategories.join(','));
@@ -250,7 +254,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
 
     const newUrl = params.toString() ? `${pathname}?${params.toString()}` : pathname;
     router.replace(newUrl, { scroll: false });
-  }, [query, locationFilters, classification, legacyCategories, participation, dateFrom, dateTo, datePreset, eventType, ordering, page, viewMode, pathname, router]);
+  }, [query, promotedOnly, locationFilters, classification, legacyCategories, participation, dateFrom, dateTo, datePreset, eventType, ordering, page, viewMode, pathname, router]);
 
   const toggleNationwideOnly = () => {
     setNationwideOnly(!nationwideOnly);
@@ -314,12 +318,13 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     setDatePreset('');
     setEventType('');
     setOnlineOnly(false);
+    setPromotedOnly(false);
     setOrdering('start_date');
     setPage(1);
   }, []);
 
   const hasActiveFilters = query || selectedCity || selectedRegion || useRadius || hasChoice(classification) || legacyCategories.length > 0 ||  
-    participation.length > 0 || dateFrom || dateTo || eventType || onlineOnly || nationwideOnly;
+    participation.length > 0 || dateFrom || dateTo || eventType || onlineOnly || nationwideOnly || promotedOnly;
 
   const filteredCities = citiesData || [];
 
@@ -487,7 +492,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
               Więcej filtrów
               {hasActiveFilters && (
                 <span className="w-5 h-5 rounded-full bg-primary-600 text-white text-xs flex items-center justify-center">
-                  {[query, !useRadius && selectedCity, selectedRegion, useRadius, hasChoice(classification) || legacyCategories.length > 0, participation.length > 0, dateFrom || dateTo, eventType, onlineOnly, nationwideOnly, hasPlaceFilter && includeNationwide].filter(Boolean).length}
+                  {[query, !useRadius && selectedCity, selectedRegion, useRadius, hasChoice(classification) || legacyCategories.length > 0, participation.length > 0, dateFrom || dateTo, eventType, onlineOnly, nationwideOnly, promotedOnly, hasPlaceFilter && includeNationwide].filter(Boolean).length}
                 </span>
               )}
             </button>
@@ -618,6 +623,12 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                     </label>
                   ))}
                 </div>
+                <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 border-t border-slate-200 pt-2 text-sm text-slate-700">
+                  <input type="checkbox" checked={promotedOnly}
+                    onChange={event => { setPromotedOnly(event.target.checked); setPage(1); }}
+                    className="size-4 rounded accent-primary-700" />
+                  Tylko promowane
+                </label>
               </div>
 
               {/* Date Range */}
@@ -822,6 +833,13 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
         {/* Active Filters Tags */}
         {hasActiveFilters && (
           <div className="flex flex-wrap gap-2 mb-6">
+            {promotedOnly && (
+              <button type="button" onClick={() => { setPromotedOnly(false); setPage(1); }}
+                aria-label="Usuń filtr Tylko promowane"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-amber-700">
+                Tylko promowane <X className="size-4" aria-hidden />
+              </button>
+            )}
             {nationwideOnly && <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary-50 text-primary-700 rounded-full text-sm font-medium">
               Ogólnopolskie / wiele lokalizacji
               <button onClick={toggleNationwideOnly} aria-label="Usuń filtr ogólnopolskie"><X className="w-4 h-4" /></button>

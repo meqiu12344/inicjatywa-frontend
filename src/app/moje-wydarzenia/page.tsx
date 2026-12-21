@@ -1,7 +1,7 @@
 'use client';
 
 import { OrganizerGuide } from '@/components/organizer/OrganizerGuide';
-import { useState, useEffect, useMemo } from 'react';
+import { Suspense, useState, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import { pl } from 'date-fns/locale';
@@ -13,7 +13,8 @@ import {
   ChevronDown, BarChart3, ImagePlus, Settings, ScanLine, Newspaper, Award, GraduationCap
 } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { promotionLevel, promotionLogin, promotionNames, withPromotionPlan } from '@/lib/promotionSelection';
 import { eventsApi } from '@/lib/api/events';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
@@ -40,12 +41,18 @@ function MaterialAction({ event, owner }: { event: EventListItem; owner: number 
 }
 
 export default function MyEventsPage() {
+  return <Suspense fallback={null}><MyEventsContent /></Suspense>;
+}
+
+function MyEventsContent() {
+  const params = useSearchParams();
+  const plan = promotionLevel(params.get('plan'));
   const router = useRouter();
   const { isAuthenticated, user, isOrganizer } = useAuthStore();
   const hydrated = useHydration();
   const queryClient = useQueryClient();
   
-  const [activeTab, setActiveTab] = useState<TabType>('all');
+  const [activeTab, setActiveTab] = useState<TabType>(plan ? 'public' : 'all');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
@@ -56,9 +63,9 @@ export default function MyEventsPage() {
     if (hydrated && !isAuthenticated) {
       const entry = new URLSearchParams(window.location.search).get('przewodnik');
       const guide = entry === 'start' || entry === 'kroki' ? '?przewodnik=' + entry : '';
-      router.push('/logowanie?redirect=/moje-wydarzenia' + encodeURIComponent(guide));
+      router.push(promotionLogin(plan ? withPromotionPlan('/moje-wydarzenia', plan) : '/moje-wydarzenia' + guide));
     }
-  }, [hydrated, isAuthenticated, router]);
+  }, [hydrated, isAuthenticated, router, plan]);
 
   // Reset page when tab or search changes
   useEffect(() => {
@@ -240,6 +247,26 @@ export default function MyEventsPage() {
             )}
           </div>
         </div>
+
+        {plan && (
+          <section aria-label="Wybrana promocja" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-amber-400/10 p-4">
+            <div className="min-w-0 flex-1 basis-64">
+              <h2 className="flex items-center gap-2 font-bold text-amber-200">
+                <Megaphone size={18} aria-hidden /> Wybrany pakiet {promotionNames[plan]}
+              </h2>
+              <p className="mt-1 text-sm leading-6 text-slate-100">
+                {isOrganizer() || user?.is_staff
+                  ? 'Wybierz „Promuj” przy opublikowanym wydarzeniu. Jeśli promocja już trwa, wybierz „Zmień plan”.'
+                  : 'Do promowania wydarzeń potrzebujesz zatwierdzonego konta organizatora.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3 text-sm font-semibold text-amber-200">
+              {!isOrganizer() && !user?.is_staff && <Link href="/zostan-organizatorem" className="inline-flex min-h-11 items-center hover:underline">Zostań organizatorem</Link>}
+              <Link href="/promocja#pakiety" className="inline-flex min-h-11 items-center hover:underline">Zmień pakiet</Link>
+              <Link href="/moje-wydarzenia" onClick={() => setActiveTab('all')} className="inline-flex min-h-11 items-center hover:underline">Anuluj wybór</Link>
+            </div>
+          </section>
+        )}
 
         {/* Tabs & Search Card */}
         <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 mb-6 overflow-hidden">
@@ -466,9 +493,9 @@ export default function MyEventsPage() {
                       
                       {isOrganizer() && user?.id && <MaterialAction event={event} owner={user.id} />}
                       {/* Promote button - for public events */}
-                      {event.status === 'public' && !event.is_promoted && (
+                      {getOrganizerStatus(event).code === 'public' && !event.is_promoted && (
                         <Link
-                          href={`/moje-wydarzenia/${event.id}/promuj`}
+                          href={withPromotionPlan(`/moje-wydarzenia/${event.id}/promuj`, plan)}
                           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded-lg transition-colors"
                         >
                           <Megaphone className="w-4 h-4" />
@@ -477,7 +504,7 @@ export default function MyEventsPage() {
                       )}
                       {event.status === 'public' && event.is_promoted && (
                         <Link
-                          href={`/moje-wydarzenia/${event.id}/promuj`}
+                          href={withPromotionPlan(`/moje-wydarzenia/${event.id}/promuj`, plan)}
                           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-yellow-400 bg-yellow-500/10 hover:bg-yellow-500/20 border border-yellow-500/30 rounded-lg transition-colors"
                         >
                           <Star className="w-4 h-4" />

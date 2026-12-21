@@ -41,12 +41,12 @@ function PaymentCancelContent() {
         </div>
         
         <h1 className="text-2xl font-bold text-gray-900 mb-2">
-          Płatność anulowana
+          {isPromotion ? 'Przerwano płatność za promocję' : 'Płatność anulowana'}
         </h1>
         
         <p className="text-gray-600 mb-6">
           {isPromotion
-            ? 'Zakup promocji nie został ukończony. Twoje wydarzenie pozostaje zapisane. Możesz wrócić do panelu wydarzenia.'
+            ? 'Twoje wydarzenie pozostaje zapisane. W panelu sprawdzisz status zakupu i wrócisz do rozpoczętej płatności, jeśli jest jeszcze dostępna.'
             : 'Płatność została anulowana. Szkic wydarzenia został usunięty. Możesz wrócić do formularza i spróbować ponownie.'}
         </p>
 
@@ -59,7 +59,7 @@ function PaymentCancelContent() {
         <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6 text-left">
           <p className="text-sm text-yellow-800">
             {isPromotion
-              ? 'Jeśli płatność została pobrana, sprawdź status promocji w panelu przed ponownym zakupem.'
+              ? 'Jeśli pieniądze zostały pobrane, nie płać ponownie. Poczekaj na potwierdzenie i odśwież status promocji.'
               : 'Jeśli chcesz dokończyć dodawanie wydarzenia, możesz wrócić do formularza i ponowić proces płatności.'}
           </p>
         </div>

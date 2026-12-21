@@ -179,6 +179,40 @@ function searchView(query = '', initialOverrides = {}, classificationState = {})
   };
 }
 
+test('promoted search preserves the same filter while hydrating, paging and narrowing a region', async () => {
+  const view = searchView('promoted=true&page=2&q=Spotkanie&ordering=-start_date');
+  const filters = view.options.queryKey[1];
+  assert.equal(filters.promoted, true);
+  assert.equal(filters.page, 2);
+  assert.equal(view.options.initialData, emptyResults);
+  assert.equal(view.options.placeholderData(emptyResults, { queryKey: ['search', { page: 2 }] }), undefined);
+  assert.ok(view.html.includes('aria-label="Usuń filtr Tylko promowane"'));
+  const params = new URL(view.url, 'https://example.com').searchParams;
+  assert.equal(params.get('promoted'), 'true');
+  assert.equal(params.get('page'), '2');
+  await view.options.queryFn();
+  assert.equal(view.apiCalls[0].promoted, true);
+  view.selectRegion('Pomorskie');
+  assert.equal(view.options.queryKey[1].page, 1);
+  assert.equal(view.options.queryKey[1].promoted, true);
+  assert.equal(view.options.queryKey[1].ordering, '-start_date');
+  assert.equal(view.options.queryKey[1].search, 'Spotkanie');
+});
+
+test('removing the promoted chip keeps the other filters and clear-all also removes promoted', () => {
+  const view = searchView('promoted=true&page=2&region=Pomorskie');
+  view.click('Tylko promowane');
+  assert.equal(view.options.queryKey[1].promoted, undefined);
+  assert.equal(view.options.queryKey[1].page, 1);
+  assert.equal(view.options.queryKey[1].region, 'Pomorskie');
+  assert.equal(view.url, '/szukaj?region=Pomorskie');
+  const promoted = searchView('promoted=true');
+  promoted.click('Wyczyść filtry');
+  assert.equal(promoted.url, '/szukaj');
+  assert.equal(promoted.options.queryKey[1].promoted, undefined);
+  assert.equal(apiQuery('promoted=false').has('promoted'), false);
+});
+
 test('region UI explains exclusion and only offers nationwide inclusion as an unselected option', () => {
   const view = searchView('region=Dolnośląskie');
   assert.ok(view.html.includes('Wydarzenia ogólnopolskie są pomijane'));
