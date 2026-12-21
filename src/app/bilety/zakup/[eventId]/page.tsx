@@ -5,17 +5,16 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Ticket, Calendar, MapPin } from 'lucide-react';
-import { format, parseISO } from 'date-fns';
-import { pl } from 'date-fns/locale';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 import { formatPln, pluralPl } from '@/lib/utils/polish';
 import {
   basketKey, basketTotal, checkoutBlock, minimumOrderMessage, paymentNotice, selectionLimit, ticketLimit,
-  TICKET_SALES_ENABLED, type SaleTicket, type TicketCatalog,
+  currentTicketTerms, warsawTime, TICKET_SALES_ENABLED, type SaleTicket, type TicketCatalog,
 } from '@/lib/ticketSales';
 import { SalesPaused } from '../SalesPaused';
+import { PurchaseTerms } from '../../PurchaseTerms';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -68,13 +67,13 @@ export default function EventTicketsPage({ params }: Props) {
     if (tt.sales_start) {
       const start = Date.parse(tt.sales_start);
       if (!Number.isNaN(start) && now < start) {
-        return `Sprzedaż startuje: ${format(new Date(start), 'd MMMM yyyy, HH:mm', { locale: pl })}`;
+        return `Początek sprzedaży · ${warsawTime(new Date(start).toISOString())} (czas polski)`;
       }
     }
     if (tt.sales_end) {
       const end = Date.parse(tt.sales_end);
       if (!Number.isNaN(end) && now > end) {
-        return `Sprzedaż zakończona: ${format(new Date(end), 'd MMMM yyyy, HH:mm', { locale: pl })}`;
+        return `Koniec sprzedaży · ${warsawTime(new Date(end).toISOString())} (czas polski)`;
       }
     }
     return 'Sprzedaż niedostępna';
@@ -144,7 +143,7 @@ export default function EventTicketsPage({ params }: Props) {
                   <div className="flex items-center gap-2">
                     <Calendar className="w-4 h-4 text-indigo-500" />
                     <span>
-                      {format(parseISO(data.event.start_date), 'd MMMM yyyy, HH:mm', { locale: pl })}
+                      {warsawTime(data.event.start_date) ? `${warsawTime(data.event.start_date)} (czas polski)` : 'Sprawdź termin w szczegółach wydarzenia'}
                     </span>
                   </div>
                   {data.event.location && (
@@ -159,6 +158,9 @@ export default function EventTicketsPage({ params }: Props) {
               </div>
 
               <div className="space-y-4">
+                {data.checkout_mode === 'stripe_live' && currentTicketTerms(data.purchase_terms) && (
+                  <PurchaseTerms terms={data.purchase_terms} compact />
+                )}
                 {data.remaining_capacity != null && (
                   <p aria-live="polite" className="text-sm text-gray-700">
                     Wybrano {count} {pluralPl(count, ['bilet', 'bilety', 'biletów'])}. Wspólny limit dla wszystkich rodzajów biletów wynosi {data.remaining_capacity}.

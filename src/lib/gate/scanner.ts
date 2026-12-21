@@ -39,6 +39,9 @@ export interface GateScanOutcome {
 }
 
 export interface GateManifest {
+  gate_name: string;
+  entry_opens_at: string;
+  entry_closes_at: string | null;
   event_id: number;
   event_title: string;
   generated_at: string;
@@ -74,6 +77,10 @@ export function clearDeviceToken(eventId: number): void {
   localStorage.removeItem(manifestKey(eventId));
 }
 
+function revoke(eventId: number, token: string) {
+  if (getDeviceToken(eventId) === token) clearDeviceToken(eventId);
+}
+
 // ── base64url helpers (zgodne z backendem) ────────────────
 function b64urlToBytes(data: string): Uint8Array {
   const pad = '='.repeat((4 - (data.length % 4)) % 4);
@@ -100,7 +107,7 @@ export async function fetchManifest(eventId: number, token: string): Promise<Gat
     headers: { 'X-Gate-Token': token },
     timeout: 15_000,
   }).catch((error: { response?: { status?: number } }) => {
-    if (error.response?.status === 401 || error.response?.status === 403) localStorage.removeItem(manifestKey(eventId));
+    if (error.response?.status === 401 || error.response?.status === 403) revoke(eventId, token);
     throw error;
   });
   const manifest = res.data as GateManifest;
@@ -127,6 +134,9 @@ export function getCachedManifest(eventId: number): GateManifest | null {
   if (!raw) return null;
   try {
     const manifest = JSON.parse(raw) as GateManifest;
+    const age = Date.now() - Date.parse(manifest.generated_at);
+    if (!(age >= 0 && age < 30 * 60_000 && manifest.entry_closes_at &&
+        Date.parse(manifest.entry_opens_at) < Date.parse(manifest.entry_closes_at))) return null;
     return manifest.event_id === eventId && manifest.signing_enabled === true && manifest.public_key &&
       Array.isArray(manifest.valid_hashes) ? manifest : null;
   } catch {
@@ -244,7 +254,7 @@ export async function scan(
       const e = err as { response?: { status?: number; data?: GateScanOutcome } };
       if (e.response) {
         const outcome = e.response.data;
-        if (e.response.status === 401 || e.response.status === 403) localStorage.removeItem(manifestKey(eventId));
+        if (e.response.status === 401 || e.response.status === 403) revoke(eventId, token);
         if (outcome?.is_duplicate && outcome.ticket?.tid) rememberUse(eventId, outcome.ticket.tid);
         return { result: outcome?.result || 'invalid', admit: false, is_duplicate: !!outcome?.is_duplicate,
           message: outcome?.message || 'Nie udało się potwierdzić biletu.', ticket: outcome?.ticket, offline: false };
@@ -259,6 +269,12 @@ export async function scan(
     return { result: 'invalid', admit: false, is_duplicate: false, offline: true, message: 'Brak podpisanej listy biletów. Połącz się z internetem i zsynchronizuj bramkę.' };
   }
 
+  const at = Date.parse(scannedAt);
+  if (!manifest.entry_closes_at || at < Date.parse(manifest.entry_opens_at)
+      || Date.now() >= Date.parse(manifest.entry_closes_at)) {
+    return { result: 'invalid', admit: false, is_duplicate: false, offline: true,
+      message: 'Wejście poza godzinami ważności biletu.' };
+  }
   const verified = await verifyOffline(code, manifest).catch(() => null);
   if (!verified) {
     return { result: 'invalid', admit: false, is_duplicate: false, offline: true, message: 'Nie udało się potwierdzić kodu QR offline. Sprawdź bilet online.' };
@@ -321,7 +337,7 @@ async function flush(eventId: number): Promise<SyncResult | null> {
     }
   } catch (error: unknown) {
     const status = (error as { response?: { status?: number } }).response?.status;
-    if (status === 401 || status === 403) localStorage.removeItem(manifestKey(eventId));
+    if (status === 401 || status === 403) revoke(eventId, token);
     // Zapisane partie są już rozliczone, resztę prześlemy z tymi samymi identyfikatorami.
   }
   return summary.synced > 0 ? summary : null;

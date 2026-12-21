@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'Inicjatywa Katolicka — Skaner biletów',
     short_name: 'Skaner biletów',
     description: 'Skaner biletów na bramki — działa również offline.',
-    start_url: '/bilety/moje',
+    start_url: '/bilety/skaner',
     display: 'standalone',
     background_color: '#111827',
     theme_color: '#111827',

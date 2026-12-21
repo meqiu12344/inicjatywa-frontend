@@ -479,7 +479,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
             <div className="card p-6">
               <div className="flex flex-wrap gap-3">
                 {/* Platform tickets */}
-                {event.event_type === 'platform' && !isClosed && !(isOngoing && !event.is_permanent) && ticketAction()}
+                {event.event_type === 'platform' && !isClosed && ticketAction()}
 
                 {/* External tickets */}
                 {event.ticket_url && externalSale?.available && !isClosed && (
@@ -1057,7 +1057,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
 
               {/* Quick action buttons */}
               <div className="mt-6 pt-6 border-t border-slate-200 space-y-3">
-                {event.event_type === 'platform' && !isClosed && !(isOngoing && !event.is_permanent) && ticketAction(true)}
+                {event.event_type === 'platform' && !isClosed && ticketAction(true)}
 
                 {event.can_register && !event.is_registered && !event.is_fully_booked && !isClosed && !['paid', 'platform'].includes(event.event_type) && !(isOngoing && !event.is_permanent) && (
                   <button

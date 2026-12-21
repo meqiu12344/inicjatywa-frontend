@@ -23,6 +23,20 @@ export const TICKET_LIVE_ENABLED = liveOrigin && process.env.NEXT_PUBLIC_TICKET_
 export const TICKET_SALES_ENABLED = TICKET_TEST_ENABLED || TICKET_LIVE_ENABLED;
 // Prawidłowa domena pozwala tylko zapytać o zaproszenie. Uprawnienie nadaje serwer.
 export const TICKET_PILOT_ORIGIN = liveOrigin && process.env.NEXT_PUBLIC_TICKET_SALES_ENABLED !== 'true';
+
+export type TicketEligibility = {
+  can_configure_tickets?: boolean;
+  has_signups?: boolean;
+  checkout_mode: TicketCatalog['checkout_mode'];
+};
+
+// Uprawnienie dotyczy jednej pary właściciel–wydarzenie. Nie otwiera zakupu.
+export function canConfigureTickets(eligibility?: TicketEligibility) {
+  if (!eligibility || eligibility.has_signups) return false;
+  if (TICKET_TEST_ENABLED) return eligibility.can_configure_tickets !== false && supportsTicketMode(eligibility.checkout_mode);
+  return TICKET_PILOT_ORIGIN && eligibility.can_configure_tickets === true
+    && (eligibility.checkout_mode === 'disabled' || eligibility.checkout_mode === 'stripe_live');
+}
 export const MIN_NEW_TICKET_PRICE = 2;
 export const TICKET_SALES_DISABLED_MESSAGE = 'Zakup biletów jest tymczasowo wyłączony do czasu weryfikacji tej funkcji.';
 
@@ -45,6 +59,7 @@ export interface SaleTicket {
 }
 
 export interface TicketCatalog {
+  purchase_terms?: TicketPurchaseTerms | null;
   event: {
     id: number;
     title: string;
@@ -57,6 +72,39 @@ export interface TicketCatalog {
   checkout_enabled: boolean;
   checkout_message?: string;
   checkout_mode: 'simulation' | 'stripe_test' | 'stripe_live' | 'disabled';
+}
+
+export interface TicketPurchaseTerms {
+  version: string;
+  revision: string;
+  title: string;
+  starts_at: string;
+  accepted_at?: string;
+  refund_before: string | null;
+  refund_open: boolean;
+  support: string;
+  sections: { heading: string; text: string }[];
+  seller: {
+    name: string;
+    kind: 'private' | 'business';
+    registration: string;
+    phone: string;
+    email: string;
+    address: string;
+    complaints_address: string;
+    withdrawal: string;
+  };
+}
+
+export function currentTicketTerms(terms?: TicketPurchaseTerms | null): terms is TicketPurchaseTerms {
+  const seller = terms?.seller;
+  return !!terms && !!seller && !!terms.version && /^[a-f0-9]{64}$/.test(terms.revision)
+    && !!terms.title && !!terms.support && Number.isFinite(offsetTime(terms.starts_at))
+    && typeof terms.refund_open === 'boolean' && (!terms.refund_open || offsetTime(terms.refund_before) > Date.now())
+    && !!seller.name && !!seller.email && !!seller.address && !!seller.phone && !!seller.withdrawal
+    && (seller.kind === 'private' || (seller.kind === 'business' && !!seller.registration))
+    && Array.isArray(terms.sections) && terms.sections.length > 0
+    && terms.sections.every(section => !!section?.heading && !!section.text);
 }
 
 export interface OrganizerPayouts {

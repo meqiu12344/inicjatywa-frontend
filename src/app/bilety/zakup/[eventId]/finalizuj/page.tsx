@@ -11,9 +11,11 @@ import { useAuthStore, useHydration } from '@/stores/authStore';
 import { formatPln } from '@/lib/utils/polish';
 import {
   basketKey, basketTotal, checkoutBlock, checkoutDestination, checkoutQuote, minimumOrderMessage, paymentNotice, validBasket,
-  TICKET_SALES_ENABLED, type TicketBasket, type TicketCatalog,
+  currentTicketTerms, TICKET_SALES_ENABLED, type TicketBasket, type TicketCatalog,
 } from '@/lib/ticketSales';
 import { SalesPaused } from '../../SalesPaused';
+import { PurchaseTerms } from '../../../PurchaseTerms';
+import { useTicketDeadlines } from '../../../useTicketDeadlines';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -39,6 +41,7 @@ function CheckoutForm({ params }: Props) {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [priceChanged, setPriceChanged] = useState(false);
+  const [acceptedKey, setAcceptedKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [redirected, setRedirected] = useState(false);
 
@@ -87,6 +90,21 @@ function CheckoutForm({ params }: Props) {
   }, [hydrated, isAuthenticated, storageKey, router, selectionUrl]);
 
   const items = data && validBasket(basket, data) ? basket.items : [];
+  const live = data?.checkout_mode === 'stripe_live';
+  const terms = live ? data.purchase_terms : null;
+  useTicketDeadlines(terms?.refund_before);
+  const termsKey = currentTicketTerms(terms) && storageKey && basket
+    ? JSON.stringify([storageKey, basket.checkout_key, terms.revision]) : null;
+  const accepted = !!termsKey && acceptedKey === termsKey;
+  useEffect(() => {
+    setAcceptedKey(null);
+  }, [termsKey]);
+  const windowExpired = terms?.refund_open && !termsKey && !!basket && !!storageKey;
+  useEffect(() => {
+    if (windowExpired) {
+      void queryClient.invalidateQueries({ queryKey: ['ticket-catalog', Number(resolvedParams.eventId)] });
+    }
+  }, [windowExpired, queryClient, resolvedParams.eventId]);
   const total = basketTotal(items);
   const blocked = data && (checkoutBlock(data, profile?.email_verified === true)
     || (items.length > 0 && minimumOrderMessage(data.checkout_mode, total)));
@@ -113,6 +131,7 @@ function CheckoutForm({ params }: Props) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !data || blocked || priceChanged || !validBasket(basket, data) || isFetching || isError || isSubmitting) return;
+    if (live && (!accepted || !currentTicketTerms(terms))) return;
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
@@ -120,6 +139,7 @@ function CheckoutForm({ params }: Props) {
         ...formData,
         email: user.email,
         ...checkoutQuote(basket),
+        ...(live && terms && accepted ? { accept_terms: true, terms_revision: terms.revision } : {}),
       });
       const { order_number, checkout_url } = response.data;
       const destination = checkoutDestination(data.checkout_mode, order_number, checkout_url);
@@ -130,6 +150,13 @@ function CheckoutForm({ params }: Props) {
       }
       window.location.assign(destination);
     } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 409 && error.response.data?.code === 'terms_changed') {
+        setAcceptedKey(null);
+        setErrorMessage(error.response.data.message || 'Sprawdź ponownie warunki zakupu.');
+        setIsSubmitting(false);
+        void queryClient.invalidateQueries({ queryKey: ['ticket-catalog', Number(resolvedParams.eventId)] });
+        return;
+      }
       if (isAxiosError(error) && error.response?.status === 409 && error.response.data?.code === 'price_changed') {
         setPriceChanged(true);
         setBasket(null);
@@ -150,7 +177,7 @@ function CheckoutForm({ params }: Props) {
   return (
     <div className="min-h-screen bg-gray-50 py-12 px-4">
       <div className="max-w-4xl mx-auto">
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8">
+        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 sm:p-8">
           <div className="flex items-center gap-3 mb-6">
             <CreditCard className="w-8 h-8 text-indigo-600" />
             <h1 className="text-3xl font-bold text-gray-900">Finalizacja zakupu</h1>
@@ -202,6 +229,12 @@ function CheckoutForm({ params }: Props) {
                 </label>
               </div>
 
+              {live && (terms && termsKey
+                ? <PurchaseTerms terms={terms} />
+                : <p role="alert" className="text-sm text-red-700">
+                    {isFetching ? 'Sprawdzamy warunki zakupu…' : 'Nie udało się potwierdzić aktualnych warunków zakupu. Odśwież stronę.'}
+                  </p>)}
+
               <div className="border rounded-lg p-4">
                 <div className="font-semibold text-gray-900 mb-2">Podsumowanie</div>
                 <ul className="space-y-2 text-sm text-gray-700">
@@ -219,18 +252,29 @@ function CheckoutForm({ params }: Props) {
                 <div className="mt-4 font-semibold text-gray-900">Razem: {formatPln(total)}</div>
               </div>
 
+              {live && termsKey && terms && (
+                <label className="flex items-start gap-3 text-sm leading-6 text-slate-800">
+                  <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-indigo-700" required checked={accepted}
+                    onChange={event => {
+                      setAcceptedKey(event.target.checked ? termsKey : null);
+                      setErrorMessage(null);
+                    }} />
+                  <span>Akceptuję warunki zakupu biletów w wersji {terms.version} u sprzedawcy {terms.seller.name}, w tym podane zasady zwrotu.</span>
+                </label>
+              )}
+
               {errorMessage && (
                 <div role="alert" className="text-red-600 text-sm">{errorMessage}</div>
               )}
 
               <button
                 type="submit"
-                disabled={isSubmitting || isFetching || !user?.email}
-                className="btn-primary"
+                disabled={isSubmitting || isFetching || !user?.email || (live && !accepted)}
+                className="btn-primary w-full sm:w-auto whitespace-normal"
               >
                 {isSubmitting ? 'Przekierowanie…' : data.checkout_mode === 'simulation'
                   ? 'Przejdź do symulacji płatności' : data.checkout_mode === 'stripe_test'
-                    ? 'Przejdź do płatności testowej Stripe' : 'Przejdź do płatności Stripe'}
+                    ? 'Przejdź do płatności testowej Stripe' : `Kupuję i płacę ${formatPln(total)}`}
               </button>
             </form>
           )}

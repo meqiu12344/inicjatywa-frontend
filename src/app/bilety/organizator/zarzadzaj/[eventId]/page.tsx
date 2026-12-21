@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { SettlementPanel, type SettlementSummary } from '../../Settlement';
 import { TicketCheck, AlertTriangle, Ticket, Plus, Trash2, Pencil, X, Check, ScanLine, DoorOpen } from 'lucide-react';
 import { use } from 'react';
 import { useEffect, useMemo, useState } from 'react';
@@ -8,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
-import { MIN_NEW_TICKET_PRICE, supportsTicketMode, TICKET_TEST_ENABLED, type TicketCatalog } from '@/lib/ticketSales';
+import { MIN_NEW_TICKET_PRICE, canConfigureTickets, TICKET_TEST_ENABLED, type TicketCatalog } from '@/lib/ticketSales';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -30,9 +31,11 @@ interface TicketType {
 }
 
 interface TicketTypesResponse {
+  settlement?: SettlementSummary;
   ticket_types: TicketType[];
   remaining_capacity: number | null;
   checkout_mode: TicketCatalog['checkout_mode'];
+  can_configure_tickets?: boolean;
   stripe_connected: boolean;
   can_manage_payouts: boolean;
 }
@@ -106,7 +109,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
     staleTime: 0,
   });
 
-  const canEdit = !!data && supportsTicketMode(data.checkout_mode);
+  const canEdit = canConfigureTickets(data);
 
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -301,8 +304,13 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
             </div>
           )}
 
-          {!isLoading && !isError && (
+          {!isLoading && !isError && data && (
             <>
+              {canEdit && data?.checkout_mode === 'disabled' && (
+                <p className="mb-4 rounded-lg bg-sky-50 p-4 text-sm text-sky-950">
+                  Przygotowujesz ofertę pilotażową. Możesz ustawić ceny i pule. Zakup biletów pozostaje wyłączony.
+                </p>
+              )}
               {!canEdit ? (
                 <p className="mb-6 rounded-lg bg-amber-50 p-4 text-sm text-amber-950">
                   Sprzedaż biletów przez platformę jest wyłączona. Możesz przeglądać dotychczasowe bilety i zamówienia.
@@ -472,6 +480,8 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                   )}
                 </div>
               </div>
+
+              {data?.settlement && <SettlementPanel data={data.settlement} />}
 
               {ticketTypes.length === 0 ? (
                 <div className="text-gray-600">Brak typów biletów dla tego wydarzenia.</div>

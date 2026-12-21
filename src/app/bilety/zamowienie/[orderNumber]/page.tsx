@@ -10,11 +10,14 @@ import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 import { canRefundOrder, isAwaitingPayment, isRefundPending, latePaymentState, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
 import { LatePaymentNotice } from '../../LatePaymentNotice';
+import { PurchaseTerms } from '../../PurchaseTerms';
+import type { TicketPurchaseTerms } from '@/lib/ticketSales';
 import { PendingOrderActions } from '../../PendingOrderActions';
 import { useTicketDeadlines } from '../../useTicketDeadlines';
 import { formatPln } from '@/lib/utils/polish';
 
 interface OrderDetail extends ExistingPayment, RefundEligibility {
+  purchase_terms?: TicketPurchaseTerms | null;
   total: string;
   created_at: string;
   event: { title: string; slug: string; start_date: string };
@@ -132,6 +135,14 @@ export default function OrderDetailsPage({ params }: Props) {
               
               <div className="text-sm text-gray-600">Suma: {formatPln(data.total)}</div>
               <div className="text-sm text-gray-600">Wydarzenie: {data.event.title}</div>
+              {data.purchase_terms?.accepted_at && (
+                <details>
+                  <summary className="cursor-pointer py-2 text-sm font-medium text-indigo-700 underline">
+                    Sprzedawca i warunki z chwili zamówienia
+                  </summary>
+                  <PurchaseTerms terms={data.purchase_terms} />
+                </details>
+              )}
               {canRefundOrder(data) && (
                 <p className="text-sm">Zgłoś zwrot przed {warsawTime(data.refund_deadline)} (czas polski).</p>
               )}

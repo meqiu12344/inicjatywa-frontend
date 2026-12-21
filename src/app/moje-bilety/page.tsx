@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
+import { entryEnded, entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO, isFuture } from 'date-fns';
 import { pl } from 'date-fns/locale';
@@ -38,7 +39,7 @@ interface UserTicket extends RefundEligibility {
   qr_code?: string | null;
   order_number: string;
   order_status?: 'pending' | 'processing' | 'paid' | 'cancelled' | 'refunded' | 'partially_refunded' | 'failed';
-  status: 'valid' | 'used' | 'cancelled' | 'refund_pending' | 'refunded';
+  status: 'valid' | 'used' | 'expired' | 'cancelled' | 'refund_pending' | 'refunded';
   purchase_date: string;
   used_at: string | null;
   quantity?: number;
@@ -47,7 +48,7 @@ interface UserTicket extends RefundEligibility {
     name: string;
     price: number;
   };
-  event: {
+  event: EntryWindow & {
     id: number;
     title: string;
     slug: string;
@@ -96,7 +97,9 @@ type FullTabType = TabType | PendingTabType;
 const TICKETS_PER_PAGE = 6;
 
 function belongsInUpcoming(ticket: UserTicket) {
-  return isFuture(parseISO(ticket.event.start_date)) && (ticket.status === 'valid' || isRefundPending(ticket));
+  const active = ticket.event.entry_closes_at === undefined
+    ? isFuture(parseISO(ticket.event.start_date)) : !entryEnded(ticket.event);
+  return active && (ticket.status === 'valid' || isRefundPending(ticket));
 }
 
 export default function MyTicketsPage() {
@@ -159,7 +162,7 @@ export default function MyTicketsPage() {
     previousOrders.current = numbers;
   }, [pendingOrders, queryClient]);
 
-  const selectedTicket = isError ? undefined : tickets?.find(ticket => ticket.ticket_code === selectedCode && !!ticketQrPayload(ticket));
+  const selectedTicket = isError ? undefined : tickets?.find(ticket => ticket.ticket_code === selectedCode && !entryEnded(ticket.event) && !!ticketQrPayload(ticket));
   const qrPayload = ticketQrPayload(selectedTicket);
   // Generate QR code when ticket is selected
   useEffect(() => {
@@ -182,7 +185,7 @@ export default function MyTicketsPage() {
   // Download ticket as image
   const handleDownloadTicket = useCallback(async (ticket: UserTicket) => {
     try {
-      const payload = ticketQrPayload(ticket);
+      const payload = entryEnded(ticket.event) ? null : ticketQrPayload(ticket);
       if (!payload) return;
       const qrUrl = await QRCode.toDataURL(payload, {
         width: 400,
@@ -246,7 +249,7 @@ export default function MyTicketsPage() {
       qrImage.onload = () => {
         const current = queryClient.getQueryData<UserTicket[]>(['my-tickets', user?.id])
           ?.find(item => item.ticket_code === ticket.ticket_code);
-        if (ticketQrPayload(current) !== payload) return;
+        if (!current || entryEnded(current.event) || ticketQrPayload(current) !== payload) return;
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(150, 220, 300, 300);
         ctx.drawImage(qrImage, 160, 230, 280, 280);
@@ -311,13 +314,10 @@ export default function MyTicketsPage() {
     (visiblePage - 1) * TICKETS_PER_PAGE,
     visiblePage * TICKETS_PER_PAGE
   );
-  useTicketDeadlines(...paginatedTickets.map(ticket => ticket.refund_deadline));
+  useTicketDeadlines(...allTickets.flatMap(ticket => [ticket.refund_deadline, ticket.event.entry_closes_at]));
 
-  const counts = useMemo(() => {
-    const upcoming = allTickets.filter(belongsInUpcoming).length;
-    const past = allTickets.length - upcoming;
-    return { upcoming, past, all: allTickets.length, pending: allPendingOrders.length };
-  }, [allPendingOrders.length, allTickets]);
+  const upcoming = allTickets.filter(belongsInUpcoming).length;
+  const counts = { upcoming, past: allTickets.length - upcoming, all: allTickets.length, pending: allPendingOrders.length };
 
   const getOrderStatusConfig = (status: PendingOrder['status']) => {
     switch (status) {
@@ -336,6 +336,8 @@ export default function MyTicketsPage() {
 
   const getStatusConfig = (status: UserTicket['status']) => {
     switch (status) {
+      case 'expired':
+        return { text: 'Wygasły', className: 'bg-gray-500/20 text-gray-400 border border-gray-500/30', icon: Clock };
       case 'valid':
         return {
           text: 'Aktywny',
@@ -412,7 +414,7 @@ export default function MyTicketsPage() {
         <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 mb-6 overflow-hidden">
           <nav aria-label="Widok biletów" className="grid grid-cols-2 md:grid-cols-4">
             {[
-              { id: 'upcoming', label: 'Nadchodzące', count: counts.upcoming },
+              { id: 'upcoming', label: 'Nadchodzące i trwające', count: counts.upcoming },
               { id: 'pending', label: 'Oczekujące', count: counts.pending },
               { id: 'past', label: 'Historia', count: counts.past },
               { id: 'all', label: 'Wszystkie', count: counts.all },
@@ -596,7 +598,7 @@ export default function MyTicketsPage() {
               {paginatedTickets.map((ticket) => {
                 const eventDate = parseISO(ticket.event.start_date);
                 const isUpcoming = belongsInUpcoming(ticket);
-                const statusConfig = getStatusConfig(ticket.status);
+                const statusConfig = getStatusConfig(ticket.status === 'valid' && entryEnded(ticket.event) ? 'expired' : ticket.status);
                 const StatusIcon = statusConfig.icon;
 
                 return (
@@ -668,6 +670,7 @@ export default function MyTicketsPage() {
                         <Link className="hover:underline" href={`/bilety/${ticket.ticket_code}`}>Szczegóły biletu</Link>
                         <Link className="hover:underline" href={`/bilety/zamowienie/${ticket.order_number}`}>Szczegóły zamówienia</Link>
                       </div>
+                      {isUpcoming && <p className="text-sm text-slate-300">{entryWindowLabel(ticket.event)}</p>}
                       {ticket.status === 'used' && warsawTime(ticket.used_at) && (
                         <p className="mt-2 text-sm text-gray-300">Wejście {warsawTime(ticket.used_at)} (czas polski)</p>
                       )}
@@ -679,7 +682,7 @@ export default function MyTicketsPage() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          {ticketQrPayload(ticket) && (
+                          {!entryEnded(ticket.event) && ticketQrPayload(ticket) && (
                             <>
                               <button
                                 aria-label="Kod QR"
@@ -869,6 +872,7 @@ export default function MyTicketsPage() {
                       {format(parseISO(selectedTicket.event.start_date), 'HH:mm', { locale: pl })}
                     </span>
                   </div>
+                  <p className="text-sm text-slate-300">{entryWindowLabel(selectedTicket.event)}</p>
                   {selectedTicket.event.location && (
                     <div className="flex items-center gap-3 text-gray-300">
                       <div className="p-2 bg-amber-500/20 rounded-lg">

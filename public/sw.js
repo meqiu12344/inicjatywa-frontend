@@ -1,71 +1,60 @@
-/* Service worker dla skanera biletów (PWA).
- * Strategia:
- *  - /api/* oraz nie-GET: zawsze sieć (nigdy nie cache'ujemy odpowiedzi API).
- *  - /media/*: network-first — pliki wgrywane przez użytkownika (logo, avatary)
- *    muszą być świeże po zmianie; stale-while-revalidate pokazywało stare obrazy.
- *  - Nawigacje i statyki same-origin: stale-while-revalidate, by aplikacja
- *    (powłoka skanera) ładowała się również offline.
- */
-const CACHE = 'gate-scanner-v2';
+/* Skaner przechowuje tylko publiczny ekran bramki i jego statyczne zasoby.
+ * Dane wejść, zamówienia, panel i połączenia API nigdy nie trafiają do tego cache. */
+const CACHE = 'gate-scanner-v4';
+const scanner = path => /^\/bilety\/skaner(?:\/[1-9]\d*)?\/?$/.test(path);
+const asset = path => path.startsWith('/_next/static/') && /\.(js|css|woff2?)$/.test(path);
 
-self.addEventListener('install', (event) => {
-  self.skipWaiting();
+self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(k => k.startsWith('gate-scanner-') && k !== CACHE).map(k => caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    (async () => {
-      const keys = await caches.keys();
-      await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
-      await self.clients.claim();
-    })()
-  );
-});
-
-self.addEventListener('fetch', (event) => {
-  const { request } = event;
-  const url = new URL(request.url);
-
-  // Tylko GET tego samego origin; pomijamy API (dane biletów muszą być świeże).
-  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
-
-  // Pliki media (logo/avatary) — network-first: zawsze próbuj sieci, a cache
-  // służy tylko jako fallback offline. Dzięki temu po zmianie logo widać nowe.
-  if (url.pathname.startsWith('/media/')) {
-    event.respondWith(
-      (async () => {
-        const cache = await caches.open(CACHE);
-        try {
-          const response = await fetch(request);
-          if (response && response.status === 200 && response.type === 'basic') {
-            cache.put(request, response.clone());
-          }
-          return response;
-        } catch {
-          return (await cache.match(request)) || Response.error();
-        }
-      })()
-    );
-    return;
+async function fresh(cache, request) {
+  const response = await fetch(request);
+  if (response.status === 200 && !response.redirected && response.type === 'basic') {
+    await cache.put(request, response.clone()).catch(() => undefined);
   }
+  return response;
+}
 
-  event.respondWith(
-    (async () => {
-      const cache = await caches.open(CACHE);
-      const cached = await cache.match(request);
+// Przy pierwszej instalacji zasoby widoku pobrano jeszcze przed aktywacją skanera.
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'gate-ready' || !event.source?.url) return;
+  const page = new URL(event.source.url);
+  if (page.origin !== self.location.origin || !scanner(page.pathname)) return;
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    const urls = new Set([page.pathname, '/bilety/skaner']);
+    for (const value of event.data.resources || []) {
+      const url = new URL(value, page);
+      if (url.origin === page.origin && asset(url.pathname)) urls.add(url.pathname + url.search);
+    }
+    await Promise.allSettled([...urls].map(async url => {
+      if (scanner(new URL(url, page).pathname) || !await cache.match(url)) {
+        await fresh(cache, new Request(new URL(url, page), {credentials: 'omit'}));
+      }
+    }));
+  })());
+});
 
-      const network = fetch(request)
-        .then((response) => {
-          if (response && response.status === 200 && response.type === 'basic') {
-            cache.put(request, response.clone());
-          }
-          return response;
-        })
-        .catch(() => null);
-
-      // stale-while-revalidate: zwróć cache od razu, w tle odśwież.
-      return cached || (await network) || cache.match('/bilety/moje');
-    })()
-  );
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  const navigation = request.mode === 'navigate' && scanner(url.pathname) && !url.search;
+  if (!navigation && !asset(url.pathname)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    if (!navigation) return (await cache.match(request)) || fresh(cache, request);
+    // Przy każdym połączeniu pobierz aktualną wersję ekranu.
+    try {
+      return await fresh(cache, new Request(request.url, {credentials: 'omit'}));
+    } catch {
+      return (await cache.match(request)) || (await cache.match('/bilety/skaner')) || Response.error();
+    }
+  })());
 });

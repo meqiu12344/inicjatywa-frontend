@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { SettlementPanel, type SettlementSummary } from '../Settlement';
 import { Suspense, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -26,7 +27,7 @@ function StripeStatus({ userId }: { userId: number }) {
   const status = useQuery({
     queryKey: ['organizer-payouts', userId],
     queryFn: async () => {
-      const { data } = await apiClient.get<OrganizerPayouts>('/tickets/organizer/payouts/', {
+      const { data } = await apiClient.get<OrganizerPayouts & { settlement?: SettlementSummary }>('/tickets/organizer/payouts/', {
         params: returned || manualRefresh.current ? { refresh: true } : undefined,
       });
       return data;
@@ -143,6 +144,9 @@ function StripeStatus({ userId }: { userId: number }) {
         )}
         {refresh}
       </div>
+      {data.settlement && (state === 'ready' || data.settlement.orders > 0) && (
+        <SettlementPanel data={data.settlement} />
+      )}
     </section>
   );
 }

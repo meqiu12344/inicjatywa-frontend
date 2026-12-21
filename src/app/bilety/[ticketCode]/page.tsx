@@ -11,6 +11,8 @@ import { pl } from 'date-fns/locale';
 import QRCode from 'qrcode';
 import { isRefundPending, ticketQrPayload, warsawTime } from '@/lib/ticketSales';
 import { apiClient } from '@/lib/api/client';
+import { entryEnded, entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
+import { useTicketDeadlines } from '@/app/bilety/useTicketDeadlines';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 
@@ -23,7 +25,7 @@ interface TicketDetail {
   used_at: string | null;
   purchase_date: string;
   ticket_type: { name: string; price: number };
-  event: {
+  event: EntryWindow & {
     title: string;
     slug: string;
     start_date: string;
@@ -67,7 +69,9 @@ export default function TicketViewPage({ params }: Props) {
     gcTime: 0,
     refetchInterval: query => isRefundPending(query.state.data) ? 15000 : false,
   });
-  const qrPayload = isError ? null : ticketQrPayload(data);
+  useTicketDeadlines(data?.event.entry_closes_at);
+  const expired = data && (data.status === 'expired' || entryEnded(data.event));
+  const qrPayload = isError || expired ? null : ticketQrPayload(data);
 
   useEffect(() => {
     setQrDataUrl(null);
@@ -122,6 +126,8 @@ export default function TicketViewPage({ params }: Props) {
                   {data.status === 'used' && warsawTime(data.used_at) && <p>Wejście {warsawTime(data.used_at)} (czas polski)</p>}
                   <p>Ten bilet nie uprawnia już do wejścia na wydarzenie.</p>
                 </div>
+              ) : expired ? (
+                <p role="status">Wydarzenie się zakończyło. Bilet wygasł.</p>
               ) : qrPayload ? (
                 <div className="flex items-center justify-center">
                   {qrDataUrl ? (
@@ -148,6 +154,7 @@ export default function TicketViewPage({ params }: Props) {
               <div className="text-gray-600 flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-indigo-500" />
                 {format(parseISO(data.event.start_date), 'd MMMM yyyy, HH:mm', { locale: pl })}
+                <span className="block text-sm">{entryWindowLabel(data.event)}</span>
               </div>
               {data.event.location && (
                 <div className="text-gray-600 flex items-center gap-2">

@@ -3,10 +3,10 @@
 import { useState, useEffect, useCallback, useRef, use } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { entryWindowLabel } from '@/lib/gate/entryWindow';
 import { ScanLine, CheckCircle, XCircle, Camera, CameraOff, Keyboard, Wifi, WifiOff, Settings, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
-import { useAuthStore } from '@/lib/auth/store';
+import { useAuthStore, useHydration } from '@/lib/auth/store';
 import * as gate from '@/lib/gate/scanner';
 import toast from 'react-hot-toast';
 import { TICKET_FORMS, pluralPl } from '@/lib/utils/polish';
@@ -33,10 +33,7 @@ interface Props {
 export default function TicketScannerPage({ params }: Props) {
   const resolvedParams = use(params);
   const eventId = Number(resolvedParams.eventId);
-  const router = useRouter();
-
-  const [redirected, setRedirected] = useState(false);
-  const user = useAuthStore((state) => state.user);
+  const hydrated = useHydration();
   const isOrganizer = useAuthStore((state) => state.can('isOrganizer'));
 
   const [phase, setPhase] = useState<ScanPhase>('scanning');
@@ -54,7 +51,8 @@ export default function TicketScannerPage({ params }: Props) {
   const [pendingCount, setPendingCount] = useState(0);
   const [showGateSetup, setShowGateSetup] = useState(false);
   const [gateTokenInput, setGateTokenInput] = useState('');
-  const [manifestInfo, setManifestInfo] = useState<{ valid_count: number; generated_at: string } | null>(null);
+  const [manifestInfo, setManifestInfo] = useState<gate.GateManifest | null>(null);
+  const [gateInfo, setGateInfo] = useState<gate.GateManifest | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncWarning, setSyncWarning] = useState('');
 
@@ -67,18 +65,24 @@ export default function TicketScannerPage({ params }: Props) {
     const token = gate.getDeviceToken(eventId);
     setGateToken(token);
     const cached = gate.getCachedManifest(eventId);
-    setManifestInfo(cached ? { valid_count: cached.valid_count, generated_at: cached.generated_at } : null);
+    setManifestInfo(cached);
+    setGateInfo(cached);
     setPendingCount(gate.getQueueLength(eventId));
   }, [eventId]);
 
   // Register the service worker (installable PWA + offline app shell)
   useEffect(() => {
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {
+      navigator.serviceWorker.register('/sw.js').then(async () => {
+        const registration = await navigator.serviceWorker.ready;
+        const resources = performance.getEntriesByType('resource').map(item => item.name)
+          .filter(name => name.startsWith(location.origin + '/_next/static/'));
+        registration.active?.postMessage({ type: 'gate-ready', resources });
+      }).catch(() => {
         /* SW opcjonalny — brak rejestracji nie blokuje skanera */
       });
     }
-  }, []);
+  }, [eventId]);
 
   const syncQueue = useCallback(async () => {
     if (!gate.getDeviceToken(eventId) || !gate.getQueueLength(eventId)) return;
@@ -95,28 +99,52 @@ export default function TicketScannerPage({ params }: Props) {
 
   // Ponów także po otwarciu strony z niewysłaną kolejką.
   useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      if (!gateToken) return;
+      if (!gate.getCachedManifest(eventId)) setManifestInfo(null);
+      if (!navigator.onLine) return;
+      try {
+        await syncQueue();
+        if (!active || gate.getDeviceToken(eventId) !== gateToken) return;
+        const fresh = await gate.fetchManifest(eventId, gateToken);
+        if (active && gate.getDeviceToken(eventId) === gateToken) {
+          setGateInfo(fresh);
+          setManifestInfo(fresh.signing_enabled ? fresh : null);
+        }
+      } catch {
+        // A network failure leaves the signed list usable only while fresh.
+      } finally {
+        if (active && !gate.getDeviceToken(eventId)) {
+          setGateToken(null);
+          setGateInfo(null);
+          setManifestInfo(null);
+          setSyncWarning('Dostęp do bramki wyłączony. Skontaktuj się z organizatorem.');
+        }
+      }
+    };
     const handleOnline = () => {
       setIsOnline(true);
-      void syncQueue();
+      void refresh();
     };
     const handleOffline = () => setIsOnline(false);
     if (navigator.onLine) handleOnline();
     else handleOffline();
-    const timer = window.setInterval(() => {
-      if (navigator.onLine) void syncQueue();
-    }, 60_000);
+    const timer = window.setInterval(() => void refresh(), 60_000);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     return () => {
+      active = false;
       window.clearInterval(timer);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [syncQueue]);
+  }, [eventId, gateToken, syncQueue]);
 
   const showManifest = (manifest: gate.GateManifest) => {
+    setGateInfo(manifest);
     if (manifest.signing_enabled) {
-      setManifestInfo({ valid_count: manifest.valid_count, generated_at: manifest.generated_at });
+      setManifestInfo(manifest);
       toast.success(`Lista biletów offline jest gotowa (${manifest.valid_count}).`);
     } else {
       setManifestInfo(null);
@@ -128,11 +156,18 @@ export default function TicketScannerPage({ params }: Props) {
   const handleSaveGateToken = useCallback(async () => {
     const trimmed = gateTokenInput.trim();
     if (!trimmed || syncing) return;
+    if (gate.getQueueLength(eventId) && gate.getDeviceToken(eventId) !== trimmed) {
+      toast.error('Na tym urządzeniu są niewysłane skany poprzedniej bramki. Zgłoś je organizatorowi.');
+      return;
+    }
     setSyncing(true);
     try {
       const manifest = await gate.fetchManifest(eventId, trimmed);
       gate.setDeviceToken(eventId, trimmed);
       setGateToken(trimmed);
+      setSyncWarning('');
+      setPhase('scanning');
+      setTicketDetails(null);
       showManifest(manifest);
       setShowGateSetup(false);
       setGateTokenInput('');
@@ -166,21 +201,16 @@ export default function TicketScannerPage({ params }: Props) {
     }
     gate.clearDeviceToken(eventId);
     setGateToken(null);
+    setGateInfo(null);
+    setTicketDetails(null);
+    setPhase('scanning');
     setManifestInfo(null);
     setShowGateSetup(false);
   }, [eventId]);
 
-  // Redirect if not organizer
-  useEffect(() => {
-    if (user !== undefined && !isOrganizer && !redirected) {
-      setRedirected(true);
-      toast.error('Musisz być organizatorem aby używać skanera');
-      router.push('/logowanie?redirect=/');
-    }
-  }, [isOrganizer, router, redirected, user]);
-
   const processTicket = useCallback(
     async (code: string) => {
+      if (!isOrganizer && !gate.getDeviceToken(eventId)) return;
       setPhase('loading');
       setErrorMessage('');
       setTicketDetails(null);
@@ -189,6 +219,14 @@ export default function TicketScannerPage({ params }: Props) {
       if (gate.getDeviceToken(eventId)) {
         try {
           const outcome = await gate.scan(eventId, code, { online: navigator.onLine });
+          if (!gate.getDeviceToken(eventId)) {
+            setGateToken(null);
+            setGateInfo(null);
+            setManifestInfo(null);
+            setSyncWarning('Token bramki jest nieważny. Skontaktuj się z organizatorem.');
+            setPhase('scanning');
+            return;
+          }
           setPendingCount(gate.getQueueLength(eventId));
           if (!gate.getCachedManifest(eventId)) setManifestInfo(null);
 
@@ -271,7 +309,7 @@ export default function TicketScannerPage({ params }: Props) {
         setPhase('error');
       }
     },
-    [eventId]
+    [eventId, isOrganizer]
   );
 
   const handleScan = useCallback(
@@ -308,7 +346,7 @@ export default function TicketScannerPage({ params }: Props) {
   };
 
   // Auth loading
-  if (user === undefined) {
+  if (!hydrated) {
     return (
       <div className="min-h-screen bg-gray-900 flex items-center justify-center">
         <div className="text-center">
@@ -319,8 +357,31 @@ export default function TicketScannerPage({ params }: Props) {
     );
   }
 
-  if (!isOrganizer) {
-    return null;
+  if (!Number.isSafeInteger(eventId) || eventId < 1) return <p>Nieprawidłowy numer wydarzenia.</p>;
+
+  if (!isOrganizer && !gateToken) {
+    return (
+      <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
+        <form className="mx-auto max-w-md space-y-5 rounded-2xl bg-gray-900 p-6 ring-1 ring-gray-700"
+          onSubmit={(e) => { e.preventDefault(); void handleSaveGateToken(); }}>
+          <ScanLine className="h-10 w-10 text-indigo-300" />
+          <h1 className="text-2xl font-semibold">Połącz skaner z bramką</h1>
+          <p className="text-gray-300">Wydarzenie #{eventId}. Wklej token przekazany przez organizatora. Nie musisz się logować.</p>
+          {syncWarning && <p role="alert" className="text-amber-300">{syncWarning}</p>}
+          {pendingCount > 0 && <p className="text-amber-300">Niewysłane skany ({pendingCount}) wymagają sprawdzenia z organizatorem.</p>}
+          <label className="block">Token bramki
+            <input type="password" autoComplete="off" value={gateTokenInput}
+              onChange={(e) => setGateTokenInput(e.target.value)}
+              className="mt-2 w-full rounded-lg border border-gray-600 bg-gray-800 p-3" />
+          </label>
+          <button type="submit" disabled={!gateTokenInput.trim() || syncing}
+            className="w-full rounded-lg bg-indigo-600 p-3 font-semibold disabled:opacity-50">
+            {syncing ? 'Łączenie…' : 'Połącz bramkę'}
+          </button>
+          <p className="text-sm text-gray-400">Token zostanie zapisany na tym urządzeniu. Po pracy wyślij skany i odłącz bramkę w ustawieniach skanera.</p>
+        </form>
+      </main>
+    );
   }
 
   const isPaused = phase !== 'scanning';
@@ -372,6 +433,13 @@ export default function TicketScannerPage({ params }: Props) {
         </div>
       </div>
 
+      {gateToken && gateInfo && (
+        <div className="bg-gray-800 px-4 py-2 text-sm text-gray-200">
+          <strong>{gateInfo.event_title} · {gateInfo.gate_name}</strong>
+          <p>{entryWindowLabel(gateInfo)}</p>
+          {manifestInfo && <p>Offline do 30 minut od odświeżenia listy. Wyślij skany jak najszybciej, w ciągu 12 godzin.</p>}
+        </div>
+      )}
       {syncWarning && (
         <div role="alert" className="flex items-center justify-between gap-2 bg-amber-100 px-4 py-3 text-sm text-amber-950">
           {syncWarning}
@@ -587,10 +655,10 @@ export default function TicketScannerPage({ params }: Props) {
       {/* Footer */}
       <div className="bg-gray-900/90 backdrop-blur-sm px-4 py-3 border-t border-gray-700 z-10">
         <Link
-          href="/moje-wydarzenia"
+          href={isOrganizer ? '/moje-wydarzenia' : '/bilety/skaner'}
           className="text-indigo-400 hover:text-indigo-300 text-sm transition-colors"
         >
-          ← Wróć do moich wydarzeń
+          {isOrganizer ? '← Wróć do moich wydarzeń' : '← Wybierz wydarzenie'}
         </Link>
       </div>
     </div>
