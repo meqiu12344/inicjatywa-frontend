@@ -8,14 +8,16 @@ import Link from 'next/link';
 import { Calendar, MapPin, QrCode } from 'lucide-react';
 import { ticketStartLabel } from '@/lib/ticketTime';
 import QRCode from 'qrcode';
-import { isRefundPending, ticketQrPayload, warsawTime } from '@/lib/ticketSales';
+import { isRefundPending, ticketQrPayload, warsawTime, type RefundInfo } from '@/lib/ticketSales';
 import { apiClient } from '@/lib/api/client';
 import { entryEnded, entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
 import { useTicketDeadlines } from '@/app/bilety/useTicketDeadlines';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 
-interface TicketDetail {
+import { RefundNotice } from '../RefundNotice';
+
+interface TicketDetail extends RefundInfo {
   ticket_code: string;
   qr_code?: string | null;
   status: string;
@@ -115,14 +117,10 @@ export default function TicketViewPage({ params }: Props) {
             <div role="alert">Nie udało się pobrać biletu. <button className="underline" onClick={() => refetch()}>Spróbuj ponownie</button></div>
           ) : data && !isError ? (
             <div className="space-y-4">
-              {isRefundPending(data) ? (
-                <div role="status" className="rounded-lg bg-amber-50 p-4 text-amber-950">
-                  <p className="font-semibold">Zwrot w toku</p>
-                  <p>Do czasu zakończenia zwrotu nie możesz użyć biletu.</p>
-                </div>
-              ) : data.status === 'used' || data.status === 'refunded' ? (
+              <RefundNotice value={data} />
+              {isRefundPending(data) ? null : data.status === 'used' || data.status === 'refunded' ? (
                 <div role="status" className="rounded-lg bg-slate-100 p-4 text-slate-800">
-                  <p className="font-semibold">{data.status === 'used' ? 'Bilet wykorzystany' : 'Bilet zwrócony'}</p>
+                  <p className="font-semibold">{data.status === 'used' ? 'Bilet wykorzystany' : 'Bilet unieważniony'}</p>
                   {data.status === 'used' && warsawTime(data.used_at) && <p>Wejście {warsawTime(data.used_at)} (czas polski)</p>}
                   <p>Ten bilet nie uprawnia już do wejścia na wydarzenie.</p>
                 </div>

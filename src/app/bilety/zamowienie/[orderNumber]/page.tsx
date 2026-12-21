@@ -8,8 +8,9 @@ import { FileText } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-import { canRefundOrder, isAwaitingPayment, isRefundPending, latePaymentState, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
+import { canRefundOrder, isAwaitingPayment, isRefundPending, latePaymentState, refundState, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
 import { LatePaymentNotice } from '../../LatePaymentNotice';
+import { RefundNotice } from '../../RefundNotice';
 import { PurchaseTerms } from '../../PurchaseTerms';
 import { ticketStartLabel, type TicketStart } from '@/lib/ticketTime';
 import type { TicketPurchaseTerms } from '@/lib/ticketSales';
@@ -104,13 +105,8 @@ export default function OrderDetailsPage({ params }: Props) {
                 Numer zamówienia: <span className="font-semibold">{data.order_number}</span>
               </div>
               
-              {isRefundPending(data) ? (
-                <div role="status" className="rounded-lg bg-amber-50 p-4 text-amber-950">
-                  <p className="font-semibold">Zwrot w toku</p>
-                  <p>Do czasu zakończenia zwrotu bilety z tego zamówienia są zablokowane.</p>
-                </div>
-              ) : data.status === 'refunded' ? (
-                <p role="status" className="text-sm font-medium text-slate-700">Zamówienie zwrócone</p>
+              {refundState(data) ? (
+                <RefundNotice value={data} />
               ) : isAwaitingPayment(data.status) ? (
                 <div className="space-y-2">
                   <PendingOrderActions order={data} />

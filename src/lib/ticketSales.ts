@@ -267,7 +267,7 @@ export function latePaymentState(order?: LatePayment) {
   return order?.late_payment_resolved ? 'resolved' : null;
 }
 
-export interface ExistingPayment extends LatePayment {
+export interface ExistingPayment extends LatePayment, RefundInfo {
   order_number: string;
   status: string;
   checkout_mode: TicketCatalog['checkout_mode'];
@@ -308,9 +308,28 @@ export function isAwaitingPayment(status?: string) {
   return status === 'pending' || status === 'processing';
 }
 
-export function isRefundPending(value?: { status: string; tickets?: { status: string }[] }) {
+export interface RefundInfo {
+  refund_summary?: {
+    status: 'none' | 'processing' | 'partial' | 'completed' | 'failed' | 'review';
+    amount_cents: number;
+    pending_cents: number;
+  } | null;
+}
+
+export function refundState(value?: RefundInfo & { status: string; tickets?: { status: string }[] }) {
+  if (value?.refund_summary === null) return null;
+  const state = value?.refund_summary?.status;
+  if (state && state !== 'none') return state;
+  if (isRefundPending(value)) return 'processing';
+  if (value?.status === 'refunded') return 'completed';
+  if (value?.status === 'partially_refunded') return 'partial';
+  return null;
+}
+
+export function isRefundPending(value?: RefundInfo & { status: string; tickets?: { status: string }[] }) {
   // Zamówienie pozostaje opłacone do czasu potwierdzenia zwrotu przez Stripe.
-  return value?.status === 'refund_pending' || value?.tickets?.some(ticket => ticket.status === 'refund_pending') === true;
+  return value?.refund_summary?.status === 'processing' || value?.status === 'refund_pending'
+    || value?.tickets?.some(ticket => ticket.status === 'refund_pending') === true;
 }
 
 export function ticketQrPayload(ticket?: { status: string; order_status?: string; qr_code?: string | null }) {
@@ -319,12 +338,13 @@ export function ticketQrPayload(ticket?: { status: string; order_status?: string
   return typeof ticket.qr_code === 'string' && ticket.qr_code.trim() ? ticket.qr_code : null;
 }
 
-export interface RefundEligibility {
+export interface RefundEligibility extends RefundInfo {
   can_refund: boolean;
   refund_deadline: string | null;
 }
 
 export function canRefundOrder(order: RefundEligibility & { status: string; tickets?: { status: string }[] }) {
-  return order.status === 'paid' && order.can_refund === true && offsetTime(order.refund_deadline) > Date.now()
+  const refund = refundState(order);
+  return (!refund || refund === 'failed') && order.status === 'paid' && order.can_refund === true && offsetTime(order.refund_deadline) > Date.now()
     && (!order.tickets || (order.tickets.length > 0 && order.tickets.every(ticket => ticket.status === 'valid')));
 }

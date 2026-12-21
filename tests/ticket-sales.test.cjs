@@ -39,6 +39,22 @@ const order = 'TKT-20261218-ABCDEFG';
 const simulation = '/bilety/zakup/symulacja?order_number=' + order;
 const stripe = 'https://checkout.stripe.com/c/pay/cs_test_example123#test';
 
+test('bank refusal replaces pending and refunded labels, retries need server permission', () => {
+  const { refundState, isRefundPending, canRefundOrder } = sales();
+  const order = { status: 'paid', can_refund: true, refund_deadline: new Date(Date.now() + 86400000).toISOString() };
+  const withStatus = status => ({ ...order, refund_summary: { status, amount_cents: 0, pending_cents: 0 } });
+  assert.equal(isRefundPending(withStatus('processing')), true);
+  assert.equal(isRefundPending(withStatus('failed')), false);
+  assert.equal(canRefundOrder(withStatus('failed')), true);
+  assert.equal(canRefundOrder({ ...withStatus('failed'), can_refund: false }), false);
+  for (const state of ['processing', 'review', 'partial', 'completed']) {
+    assert.equal(refundState({ ...withStatus(state), status: 'refunded' }), state);
+    assert.equal(canRefundOrder(withStatus(state)), false);
+  }
+  assert.equal(refundState({ status: 'refunded', refund_summary: null }), null);
+  assert.equal(refundState({ status: 'paid' }), null);
+});
+
 test('only explicit test builds at approved sites with the flag enabled can simulate sales', () => {
   for (const api of [sales('', 'test'), sales('https://inicjatywakatolicka.pl'), sales('https://test.inicjatywakatolicka.pl.example.org'),
     sales('http://localhost:3000', 'production'), sales('http://localhost:3000', 'test', 'false')]) {

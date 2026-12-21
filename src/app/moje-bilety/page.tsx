@@ -33,6 +33,8 @@ import { LatePaymentNotice } from '@/app/bilety/LatePaymentNotice';
 import { PendingOrderActions } from '@/app/bilety/PendingOrderActions';
 import { useTicketDeadlines } from '@/app/bilety/useTicketDeadlines';
 
+import { RefundNotice } from '@/app/bilety/RefundNotice';
+
 interface UserTicket extends RefundEligibility {
   id: number;
   ticket_code: string;
@@ -355,13 +357,13 @@ export default function MyTicketsPage() {
         };
       case 'refund_pending':
         return {
-          text: 'Zwrot w toku',
+          text: 'Bilet zablokowany',
           className: 'bg-amber-500/20 text-amber-300 border border-amber-500/30',
           icon: Clock,
         };
       case 'refunded':
         return {
-          text: 'Zwrócony',
+          text: 'Unieważniony',
           className: 'bg-amber-500/20 text-amber-400 border border-amber-500/30',
           icon: AlertCircle,
         };
@@ -381,6 +383,7 @@ export default function MyTicketsPage() {
   const canRefund = (ticket: UserTicket) => ticket.status === 'valid' && !!ticket.order_number
     && canRefundOrder({
       status: ticket.order_status || '', can_refund: ticket.can_refund, refund_deadline: ticket.refund_deadline,
+      refund_summary: ticket.refund_summary,
     });
 
   return (
@@ -662,6 +665,7 @@ export default function MyTicketsPage() {
                         </div>
                       </div>
 
+                      <RefundNotice value={ticket} dark />
                       <div className="mt-3 flex flex-wrap gap-3 text-sm text-amber-300">
                         <Link className="hover:underline" href={`/bilety/${ticket.ticket_code}`}>Szczegóły biletu</Link>
                         <Link className="hover:underline" href={`/bilety/zamowienie/${ticket.order_number}`}>Szczegóły zamówienia</Link>

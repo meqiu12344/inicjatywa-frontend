@@ -8,6 +8,7 @@ import { CheckCircle, Clock, AlertCircle } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { isAwaitingPayment, isRefundPending, latePaymentState, TICKET_SALES_ENABLED, TICKET_TEST_ENABLED, type ExistingPayment } from '@/lib/ticketSales';
 import { LatePaymentNotice } from '../LatePaymentNotice';
+import { refundMessage } from '../RefundNotice';
 import { PendingOrderActions } from '../PendingOrderActions';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 
@@ -43,7 +44,8 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
   const status = order.data?.status;
   const late = latePaymentState(order.data);
   const refundPending = isRefundPending(order.data);
-  const paid = !late && !order.isError && !refundPending && status === 'paid';
+  const refund = refundMessage(order.data);
+  const paid = !late && !order.isError && !refund && status === 'paid';
   const waiting = !late && isAwaitingPayment(status);
   const stopped = !late && !order.isError && (status === 'cancelled' || status === 'expired' || status === 'failed');
   const retryUrl = `/bilety/zakup/${cancelled ? 'anulowano' : 'sukces'}?order_number=${number}`;
@@ -65,9 +67,8 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
   } else if (order.isError) {
     title = 'Nie udało się potwierdzić płatności';
     message = 'Sprawdź zamówienie na swoim koncie przed ponowieniem zakupu.';
-  } else if (refundPending) {
-    title = 'Zwrot w toku';
-    message = 'Do czasu zakończenia zwrotu nie możesz użyć biletów z tego zamówienia.';
+  } else if (refund) {
+    ({ title, message } = refund);
   } else if (paid) {
     title = 'Zakup udany!';
     message = TICKET_TEST_ENABLED ? 'Testowa płatność została potwierdzona. Nie pobraliśmy pieniędzy.' : 'Płatność została potwierdzona.';
@@ -79,7 +80,7 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
       : cancelled && order.data?.can_cancel ? 'Zamówienie nadal oczekuje na płatność' : 'Czekamy na potwierdzenie płatności';
     message = cancelled && order.data?.can_cancel ? 'Możesz anulować zamówienie, aby zwolnić rezerwację.' : 'Nie ponawiaj zakupu. Status możesz sprawdzić również w sekcji „Moje bilety”.';
   } else if (status) {
-    title = status === 'refunded' ? 'Zamówienie zwrócone' : 'Płatność niepotwierdzona';
+    title = 'Płatność niepotwierdzona';
     message = 'Sprawdź szczegóły swojego zamówienia.';
   }
 

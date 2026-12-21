@@ -9,8 +9,9 @@ import { RotateCcw } from 'lucide-react';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-import { canRefundOrder, isRefundPending, latePaymentState, warsawTime, type LatePayment, type RefundEligibility } from '@/lib/ticketSales';
+import { canRefundOrder, isRefundPending, latePaymentState, refundState, warsawTime, type LatePayment, type RefundEligibility } from '@/lib/ticketSales';
 import { LatePaymentNotice } from '../../LatePaymentNotice';
+import { RefundNotice } from '../../RefundNotice';
 import { useTicketDeadlines } from '../../useTicketDeadlines';
 import { formatPln, pluralPl, TICKET_FORMS } from '@/lib/utils/polish';
 
@@ -35,7 +36,6 @@ export default function RefundRequestPage({ params }: Props) {
   const client = useQueryClient();
   const [reason, setReason] = useState('customer_request');
   const [confirmed, setConfirmed] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
   const [notes, setNotes] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -63,6 +63,7 @@ export default function RefundRequestPage({ params }: Props) {
   });
 
   useTicketDeadlines(order?.refund_deadline);
+  const refund = refundState(order);
 
   // Show loading while auth is being checked
   if (!hydrated) {
@@ -83,25 +84,26 @@ export default function RefundRequestPage({ params }: Props) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!order || !canRefundOrder(order) || !confirmed || isSubmitting || submitted || isFetching || isError) return;
+    if (!order || !canRefundOrder(order) || !confirmed || isSubmitting || isFetching || isError) return;
     setIsSubmitting(true);
     setMessage(null);
     try {
-      const response = await apiClient.post(`/tickets/refund/${resolvedParams.orderNumber}/`, {
+      await apiClient.post(`/tickets/refund/${resolvedParams.orderNumber}/`, {
         reason,
         notes,
         confirm_full_order: true,
       });
-      setSubmitted(true);
-      setMessage(response.status === 202 ? 'Zwrot w toku' : response.data?.message || 'Zlecono zwrot całego zamówienia.');
-      for (const key of ['my-tickets', 'ticket-detail', 'order-detail', 'ticket-catalog', 'payment-result']) {
+      for (const key of ['my-tickets', 'ticket-detail', 'ticket-catalog', 'payment-result']) {
         client.removeQueries({ queryKey: [key], type: 'inactive' });
         void client.invalidateQueries({ queryKey: [key] });
       }
     } catch (error: any) {
       setMessage(getErrorMessage(error, 'Nie udało się zlecić zwrotu.'));
-      void client.invalidateQueries({ queryKey: ['order-detail', resolvedParams.orderNumber] });
     } finally {
+      // Po 202 stan banku może się jeszcze zmienić. Nie utrwalamy komunikatu
+      // o zleceniu i każda nowa próba wymaga ponownego potwierdzenia.
+      setConfirmed(false);
+      await client.invalidateQueries({ queryKey: ['order-detail', resolvedParams.orderNumber] });
       setIsSubmitting(false);
     }
   };
@@ -121,12 +123,9 @@ export default function RefundRequestPage({ params }: Props) {
             <p role="alert">Nie udało się pobrać danych zamówienia.</p>
           ) : latePaymentState(order) ? (
             <LatePaymentNotice order={order} />
-          ) : isRefundPending(order) ? (
-            <p role="status" className="my-4 rounded-lg bg-amber-50 p-4 text-amber-950">Zwrot w toku</p>
-          ) : order.status === 'refunded' ? (
-            <p role="status" className="my-4">Zamówienie zwrócone</p>
-          ) : !submitted && (
+          ) : (
             <>
+              <RefundNotice value={order} />
               <h2 className="text-xl">{order.event.title}</h2>
               <p className="text-sm text-gray-600">{ticketStartLabel(order.event)}</p>
               <p className="my-2">Zamówienie {order.order_number}</p>
@@ -138,11 +137,13 @@ export default function RefundRequestPage({ params }: Props) {
                   <li key={ticket.ticket_code}>{ticket.ticket_type.name} · {ticket.ticket_code}</li>
                 ))}
               </ul>
-              {warsawTime(order.refund_deadline) && (
+              {canRefundOrder(order) && warsawTime(order.refund_deadline) && (
                 <p className="my-3">Termin zgłoszenia zwrotu upływa {warsawTime(order.refund_deadline)} (czas polski).</p>
               )}
               {!canRefundOrder(order) ? (
-                <p>Zwrot tego zamówienia jest niedostępny. Zwrócić można całe opłacone zamówienie, jeśli wszystkie bilety są ważne i niewykorzystane, a do wydarzenia pozostało ponad 24 godziny.</p>
+                !refund || refund === 'failed' ? (
+                  <p>Zwrot online jest niedostępny. W razie wątpliwości skontaktuj się z obsługą IK i podaj numer zamówienia.</p>
+                ) : null
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-5">
                   <label className="block">
@@ -174,7 +175,7 @@ export default function RefundRequestPage({ params }: Props) {
             </>
           )}
 
-          {message && !isRefundPending(order) && order?.status !== 'refunded' && <p role="status" className="my-4">{message}</p>}
+          {message && (!refund || refund === 'failed') && <p role="alert" className="my-4">{message}</p>}
 
           <div className="mt-6">
             <Link href="/moje-bilety" className="text-indigo-600 hover:underline">

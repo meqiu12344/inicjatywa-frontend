@@ -549,7 +549,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="text-xs px-2 py-1 rounded-full bg-slate-100 text-slate-700">
-                            {{ valid: 'Ważny', used: 'Wykorzystany', cancelled: 'Anulowany', refund_pending: 'Zwrot w toku', refunded: 'Zwrócony' }[ticket.status as string] || ticket.status}
+                            {{ valid: 'Ważny', used: 'Wykorzystany', cancelled: 'Anulowany', refund_pending: 'Bilet zablokowany', refunded: 'Unieważniony' }[ticket.status as string] || ticket.status}
                           </span>
                           <Link
                             href={isRefundPending(ticket) ? `/bilety/zamowienie/${ticket.order_number}` : `/bilety/${ticket.ticket_code}`}

@@ -59,10 +59,13 @@ const formatDateTime = (value: string) => {
 
 const ticketLabel: Record<string, string> = {
   valid: 'Ważny', used: 'Wykorzystany', cancelled: 'Anulowany',
-  refunded: 'Zwrócony', refund_pending: 'Zwrot w toku', expired: 'Wygasły',
+  refunded: 'Unieważniony', refund_pending: 'Zwrot w toku', expired: 'Wygasły',
 };
 
 function paymentStatus(order: TicketOrder) {
+  if ((order.settlement?.lost_dispute_cents ?? 0) > 0) return 'dispute_lost';
+  if (order.settlement?.disputed) return 'dispute_open';
+  if (order.status === 'refunded' && order.settlement && order.settlement.refunded_cents !== order.settlement.gross_cents) return 'refund_review';
   if (order.settlement?.in_progress || isRefundPending(order)) return 'refund_pending';
   const amounts = order.settlement;
   if (amounts && amounts.refunded_cents > 0 && amounts.refunded_cents < amounts.gross_cents) return 'partially_refunded';
@@ -70,6 +73,9 @@ function paymentStatus(order: TicketOrder) {
 }
 
 const statusLabel: Record<string, string> = {
+  dispute_lost: 'Przegrany spór',
+  dispute_open: 'Otwarty spór',
+  refund_review: 'Zwrot do wyjaśnienia',
   refund_pending: 'Zwrot w toku',
   pending: 'Oczekujące',
   processing: 'Przetwarzane',
@@ -83,6 +89,9 @@ const statusLabel: Record<string, string> = {
 
 const statusClass: Record<string, string> = {
   refund_pending: 'bg-amber-50 text-amber-900',
+  dispute_lost: 'bg-red-50 text-red-900',
+  dispute_open: 'bg-amber-50 text-amber-900',
+  refund_review: 'bg-amber-50 text-amber-900',
   pending: 'bg-amber-100 text-amber-700',
   paid: 'bg-emerald-100 text-emerald-700',
   failed: 'bg-red-100 text-red-700',
