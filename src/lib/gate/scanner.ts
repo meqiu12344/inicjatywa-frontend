@@ -105,6 +105,7 @@ function decodeJsonPayload(messageB64: string): Record<string, unknown> | null {
 
 // ── Manifest (pre-sync) ───────────────────────────────────
 const LIST_LIFETIME = 30 * 60_000;
+const MAX_CLOCK_WAIT_MS = 2_000;
 
 /** Recheck on tab resume even when the OS paused timers and missed network events. */
 export function watchGateConnection(onChange: (online: boolean) => void): () => void {
@@ -160,6 +161,12 @@ export async function fetchManifest(eventId: number, token: string): Promise<Gat
   });
   const manifest = res.data as GateManifest;
   if (manifest.event_id !== eventId) throw new Error('Token bramki nie pasuje do tego wydarzenia.');
+  // Zegar telefonu potrafi być o ułamek sekundy za serwerem. Poczekaj na czas
+  // wystawienia listy, zanim sprawdzisz jej ważność. Nie przesuwaj terminu końcowego.
+  const wait = Date.parse(manifest.generated_at) - Date.now();
+  if (manifest.signing_enabled && wait > 0 && wait <= MAX_CLOCK_WAIT_MS) {
+    await new Promise<void>(resolve => window.setTimeout(resolve, wait + 1));
+  }
   const ready = manifest.signing_enabled === true && fresh(manifest) && !!manifest.public_key && Array.isArray(manifest.valid_hashes)
     && !!(await importPublicKey(manifest.public_key));
   if (latestFetch.get(eventId) !== request || getDeviceToken(eventId) !== previous) {
