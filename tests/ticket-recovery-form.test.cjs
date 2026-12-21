@@ -1,0 +1,83 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+const { JSDOM } = require('jsdom');
+
+test('formularz po utracie odpowiedzi najpierw sprawdza zamówienie, również po odświeżeniu i zajęciu ostatniego miejsca', async () => {
+  const dom = new JSDOM('<div id="root"></div>', { url: 'https://test.inicjatywakatolicka.pl/' });
+  const { window } = dom;
+  const { document, sessionStorage } = window;
+  Object.assign(globalThis, { window, document, IS_REACT_ACT_ENVIRONMENT: true });
+  const React = require('react');
+  const { createRoot } = require('react-dom/client');
+  const env = {
+    NEXT_PUBLIC_APP_ENV: 'test', NEXT_PUBLIC_TICKET_SALES_ENABLED: 'true',
+    NEXT_PUBLIC_SITE_URL: window.location.origin, NEXT_PUBLIC_API_BASE_URL: 'https://api-test.inicjatywakatolicka.pl',
+  };
+  function load(file, imports = {}) {
+    const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { fileName: file, compilerOptions: {
+      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
+    } }).outputText;
+    const exports = {};
+    vm.runInNewContext(code, { exports, process: { env }, URL, window, document, sessionStorage,
+      require: name => imports[name] ?? require(name) });
+    return exports;
+  }
+  const sales = load('src/lib/ticketSales.ts', { '@/lib/env': load('src/lib/env.ts') });
+  const account = { user: { id: 8, email: 'user@example.invalid', first_name: 'Jan', last_name: 'IK' },
+    isAuthenticated: true, profile: { email_verified: true } };
+  const catalog = { event: { id: 4, title: 'Test' }, checkout_mode: 'stripe_test', checkout_enabled: true,
+    ticket_types: [{ id: 2, price: '10.00', name: 'Normalny', is_on_sale: true, is_sold_out: false,
+      max_per_order: 2, quantity_available: 1 }] };
+  const router = { replace: url => { throw Error('Nieoczekiwany powrót do ' + url); } };
+  const calls = [];
+  let action = 'wait';
+  const next = '885a82ff-250c-552f-b487-e25a29585a0a';
+  const apiClient = { post: async (url, data) => {
+    calls.push([url, data.checkout_key]);
+    if (url.endsWith('recover/')) return { data: { action, checkout_key: next } };
+    throw Error('offline');
+  } };
+  const Checkout = load('src/app/bilety/zakup/[eventId]/finalizuj/page.tsx', {
+    react: { ...React, use: params => params }, 'next/navigation': { useRouter: () => router },
+    'next/link': props => React.createElement('a', props),
+    '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: async () => {} }) },
+    '../../../useTicketCatalog': { useTicketCatalog: () => ({ data: catalog }) },
+    '@/lib/api/client': { apiClient, getErrorMessage: () => 'Brak sieci' },
+    '@/stores/authStore': { useAuthStore: Object.assign(() => account, { getState: () => account }), useHydration: () => true },
+    '@/lib/ticketSales': sales, '@/lib/ticketTime': { ticketStartLabel: () => 'Termin' },
+    '@/lib/utils/polish': { formatPln: String }, '../../SalesPaused': {}, '../../../PurchaseTerms': {},
+    '../../../useTicketDeadlines': { useTicketDeadlines() {} },
+  }).default;
+  const key = sales.basketKey('4', account.user.id);
+  const original = '07dd92db-1267-46a2-b092-6687bfc661f5';
+  sessionStorage.setItem(key, JSON.stringify({ checkout_key: original, items: [{ ticket_type_id: 2, quantity: 1, price:'10.00' }] }));
+  const node = document.getElementById('root');
+  const root = createRoot(node);
+  const render = key => React.act(async () => root.render(React.createElement(Checkout, { key, params: {eventId:'4'} })));
+  const click = () => React.act(async () => node.querySelector('button').click());
+  try {
+    await render('first');
+    await click();
+    assert.equal(JSON.parse(sessionStorage.getItem(key)).attempted, true);
+    catalog.remaining_capacity = 0;
+    await render('reload');
+    assert.match(node.textContent, /Sprawdź i wznów/);
+    await click();
+    assert.match(node.textContent, /Nie płać ponownie/);
+    assert.equal(JSON.parse(sessionStorage.getItem(key)).checkout_key, original);
+    catalog.remaining_capacity = 1;
+    action = 'retry';
+    await click();
+    assert.equal(JSON.parse(sessionStorage.getItem(key)).checkout_key, next);
+    assert.equal(calls.length, 3);
+    await click();
+    const url = '/tickets/event/4/checkout/';
+    assert.deepEqual(calls, [[url, original], [url+'recover/', original], [url+'recover/', original], [url, next]]);
+  } finally {
+    await React.act(async () => root.unmount());
+    window.close();
+  }
+});

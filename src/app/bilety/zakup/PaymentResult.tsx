@@ -18,21 +18,23 @@ type Order = ExistingPayment & {
 };
 
 function PaymentStatus({ cancelled }: { cancelled: boolean }) {
-  const number = useSearchParams().get('order_number') || '';
+  const numbers = useSearchParams().getAll('order_number');
+  const number = numbers.length === 1 ? numbers[0] : '';
   const { isAuthenticated: authenticated, user } = useAuthStore();
   const hydrated = useHydration();
   const client = useQueryClient();
-  const validNumber = /^TKT-[a-zA-Z0-9-]+$/.test(number);
+  const validNumber = /^TKT-[a-zA-Z0-9-]{1,60}$/.test(number);
+  const allowed = hydrated && authenticated && !!user?.id && validNumber;
   const url = `/tickets/order/${number}/`;
 
   const order = useQuery({
     queryKey: ['payment-result', number, user?.id],
-    queryFn: async () => {
-      const response = await apiClient.get<Order>(url);
+    queryFn: async context => {
+      const response = await apiClient.get<Order>(url, { params: { buyer: 1 }, signal: context?.signal });
       if (response.data.order_number !== number) throw new Error('Nieprawidłowy numer zamówienia.');
       return response.data;
     },
-    enabled: hydrated && authenticated && validNumber,
+    enabled: allowed,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -41,10 +43,13 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
       : isRefundPending(query.state.data) ? 15000
       : isAwaitingPayment(query.state.data?.status) && query.state.dataUpdateCount < 15 ? 3000 : false,
   });
-  const status = order.data?.status;
-  const late = latePaymentState(order.data);
-  const refundPending = isRefundPending(order.data);
-  const refund = refundMessage(order.data);
+  // A disabled query can still contain a previous result. Never show that result
+  // after logout, an access denial, or a switch to another order.
+  const data = allowed && !order.isError && order.data?.order_number === number ? order.data : undefined;
+  const status = data?.status;
+  const late = latePaymentState(data);
+  const refundPending = isRefundPending(data);
+  const refund = refundMessage(data);
   const paid = !late && !order.isError && !refund && status === 'paid';
   const waiting = !late && isAwaitingPayment(status);
   const stopped = !late && !order.isError && (status === 'cancelled' || status === 'expired' || status === 'failed');
@@ -66,7 +71,7 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
     message = 'Użyj konta, na którym złożono zamówienie.';
   } else if (order.isError) {
     title = 'Nie udało się potwierdzić płatności';
-    message = 'Sprawdź zamówienie na swoim koncie przed ponowieniem zakupu.';
+    message = 'Upewnij się, że używasz konta z zakupu. Sprawdź „Moje bilety” przed ponowieniem zamówienia.';
   } else if (refund) {
     ({ title, message } = refund);
   } else if (paid) {
@@ -76,9 +81,9 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
     title = status === 'failed' ? 'Płatność odrzucona' : status === 'expired' ? 'Zamówienie wygasło' : 'Zakup anulowany';
     message = 'Jeśli pieniądze zostały pobrane, nie płać ponownie. Sprawdź status w sekcji „Moje bilety”.';
   } else if (waiting) {
-    title = order.data?.payment_review && !order.data.can_cancel ? 'Płatność wymaga wyjaśnienia'
-      : cancelled && order.data?.can_cancel ? 'Zamówienie nadal oczekuje na płatność' : 'Czekamy na potwierdzenie płatności';
-    message = cancelled && order.data?.can_cancel ? 'Możesz anulować zamówienie, aby zwolnić rezerwację.' : 'Nie ponawiaj zakupu. Status możesz sprawdzić również w sekcji „Moje bilety”.';
+    title = data?.payment_review && !data.can_cancel ? 'Płatność wymaga wyjaśnienia'
+      : cancelled && data?.can_cancel ? 'Zamówienie nadal oczekuje na płatność' : 'Czekamy na potwierdzenie płatności';
+    message = cancelled && data?.can_cancel ? 'Możesz anulować zamówienie, aby zwolnić rezerwację.' : 'Nie ponawiaj zakupu. Status możesz sprawdzić również w sekcji „Moje bilety”.';
   } else if (status) {
     title = 'Płatność niepotwierdzona';
     message = 'Sprawdź szczegóły swojego zamówienia.';
@@ -89,29 +94,29 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 py-12 px-4 flex items-center justify-center">
       <div className="min-w-0 max-w-lg bg-slate-800 border border-slate-700 rounded-2xl p-8 text-center text-slate-200">
         <Icon className={`w-12 h-12 mx-auto mb-6 ${paid ? 'text-green-400' : 'text-amber-400'}`} />
-        {late && order.data ? (
-          <LatePaymentNotice order={order.data} variant="result" />
+        {late && data ? (
+          <LatePaymentNotice order={data} variant="result" />
         ) : (
           <div role="status">
             <h1 className="text-2xl font-bold text-white mb-3">{title}</h1>
             <p>{message}</p>
-            {order.data && <p className="mt-4 text-sm">{order.data.event.title} · {order.data.order_number}</p>}
+            {data && <p className="mt-4 text-sm">{data.event.title} · {data.order_number}</p>}
           </div>
         )}
-        {cancelled && waiting && order.data && !order.isError && (!order.data.payment_review || order.data.can_cancel) && (
-          <PendingOrderActions order={order.data} dark />
+        {cancelled && waiting && data && (!data.payment_review || data.can_cancel) && (
+          <PendingOrderActions order={data} dark />
         )}
         <div className="mt-6 flex flex-wrap items-center justify-center gap-4">
           {hydrated && !authenticated && validNumber && (
             <Link href={`/logowanie?redirect=${encodeURIComponent(retryUrl)}`} className="btn-primary">Zaloguj się</Link>
           )}
-          {stopped && TICKET_SALES_ENABLED && order.data && (
-            <Link className="btn-primary" href={`/bilety/zakup/${order.data.event.id}`}>Wybierz bilety</Link>
+          {stopped && TICKET_SALES_ENABLED && data && (
+            <Link className="btn-primary" href={`/bilety/zakup/${data.event.id}`}>Wybierz bilety</Link>
           )}
-          {(late === 'open' || waiting || refundPending || order.isError) && (
+          {allowed && (late === 'open' || waiting || refundPending || order.isError) && (
             <button type="button" className="underline" disabled={order.isFetching} onClick={() => order.refetch()}>Odśwież status</button>
           )}
-          {order.data && <Link className="underline" href={`/bilety/zamowienie/${number}`}>Szczegóły zamówienia</Link>}
+          {data && <Link className="underline" href={`/bilety/zamowienie/${number}`}>Szczegóły zamówienia</Link>}
           <Link className="btn bg-amber-400 text-slate-900 hover:bg-amber-300" href="/moje-bilety">Moje bilety</Link>
         </div>
       </div>

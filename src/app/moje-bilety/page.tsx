@@ -34,6 +34,7 @@ import { PendingOrderActions } from '@/app/bilety/PendingOrderActions';
 import { useTicketDeadlines } from '@/app/bilety/useTicketDeadlines';
 
 import { RefundNotice } from '@/app/bilety/RefundNotice';
+import { TicketSync, ticketSyncOptions, useTicketSync } from '@/app/bilety/TicketSync';
 
 interface UserTicket extends RefundEligibility {
   id: number;
@@ -113,7 +114,7 @@ export default function MyTicketsPage() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<FullTabType>('upcoming');
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
-  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [qr, setQr] = useState<{ payload: string; url: string } | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   // Redirect if not authenticated
   useEffect(() => {
@@ -128,29 +129,29 @@ export default function MyTicketsPage() {
   }, [activeTab]);
 
   // Fetch user tickets
-  const { data: tickets, isLoading, isError, refetch } = useQuery({
+  const enabled = hydrated && isAuthenticated && !!user;
+  const wallet = useQuery<UserTicket[]>({
+    ...ticketSyncOptions,
     queryKey: ['my-tickets', user?.id],
-    staleTime: 0,
-    gcTime: 0,
     refetchInterval: query => query.state.data?.some(isRefundPending) ? 15000 : false,
-    queryFn: async () => {
-      const response = await apiClient.get('/tickets/my/?history=1');
-      return response.data as UserTicket[];
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.get<UserTicket[]>('/tickets/my/?history=1', { signal, timeout: 15000 });
+      return data;
     },
-    enabled: hydrated && isAuthenticated && !!user,
+    enabled,
   });
+  const { data: tickets, isLoading, isError, refetch } = wallet;
+  const sync = useTicketSync(wallet, enabled);
 
   // Fetch pending orders
   const { data: pendingOrders, isLoading: isPendingLoading, isError: pendingError, refetch: refetchPending } = useQuery({
     queryKey: ['my-pending-orders', user?.id],
-    queryFn: async () => {
-      const response = await apiClient.get('/tickets/my/pending-orders/');
+    queryFn: async ({ signal }) => {
+      const response = await apiClient.get('/tickets/my/pending-orders/', { signal });
       return response.data as PendingOrder[];
     },
-    enabled: hydrated && isAuthenticated && !!user,
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnWindowFocus: true,
+    enabled,
+    ...ticketSyncOptions,
     refetchInterval: query => query.state.data?.some(o => isAwaitingPayment(o.status)) ? 15000
       : query.state.data?.some(o => latePaymentState(o) === 'open') ? 60000 : false,
   });
@@ -166,11 +167,12 @@ export default function MyTicketsPage() {
     previousOrders.current = numbers;
   }, [pendingOrders, queryClient]);
 
-  const selectedTicket = isError ? undefined : tickets?.find(ticket => ticket.ticket_code === selectedCode && !entryEnded(ticket.event) && !!ticketQrPayload(ticket));
-  const qrPayload = ticketQrPayload(selectedTicket);
+  const selectedTicket = isError ? undefined : tickets?.find(ticket => ticket.ticket_code === selectedCode);
+  const qrPayload = sync.current && selectedTicket && !entryEnded(selectedTicket.event) && !isRefundPending(selectedTicket)
+    ? ticketQrPayload(selectedTicket) : null;
   // Generate QR code when ticket is selected
   useEffect(() => {
-    setQrDataUrl(null);
+    setQr(null);
     if (!qrPayload) return;
     let active = true;
     QRCode.toDataURL(qrPayload, {
@@ -181,16 +183,36 @@ export default function MyTicketsPage() {
         light: '#ffffff',
       },
     })
-      .then(url => { if (active) setQrDataUrl(url); })
-      .catch(() => { if (active) setQrDataUrl(null); });
+      .then(url => { if (active) setQr({ payload: qrPayload, url }); })
+      .catch(() => { if (active) setQr(null); });
     return () => { active = false; };
   }, [qrPayload]);
+
+  // Przed pokazaniem lub zapisaniem kodu sprawdź tylko wybrany bilet.
+  const checkQr = useCallback(async (ticket: UserTicket) => {
+    try {
+      if (!navigator.onLine || !user?.id) return null;
+      const { data } = await apiClient.get<UserTicket>(`/tickets/ticket/${encodeURIComponent(ticket.ticket_code)}/`, { timeout: 15000 });
+      const payload = entryEnded(data.event) || isRefundPending(data) ? null : ticketQrPayload(data);
+      if (!payload || data.ticket_code !== ticket.ticket_code || payload !== ticketQrPayload(ticket)) {
+        toast.error('Status biletu się zmienił. Sprawdź aktualne dane.');
+        void refetch();
+        return null;
+      }
+      if (document.hidden || !navigator.onLine || !queryClient.getQueryData(['my-tickets', user.id])) return null;
+      return payload;
+    } catch {
+      void refetch();
+      toast.error('Nie udało się potwierdzić ważności biletu. Spróbuj ponownie.');
+      return null;
+    }
+  }, [queryClient, user?.id, refetch]);
 
   // Download ticket as image
   const handleDownloadTicket = useCallback(async (ticket: UserTicket) => {
     try {
-      const payload = entryEnded(ticket.event) ? null : ticketQrPayload(ticket);
-      if (!payload) return;
+      const payload = await checkQr(ticket);
+      if (!payload || !user?.id) return;
       const qrUrl = await QRCode.toDataURL(payload, {
         width: 400,
         margin: 4,
@@ -246,9 +268,11 @@ export default function MyTicketsPage() {
       // QR Code
       const qrImage = new Image();
       qrImage.onload = () => {
-        const current = queryClient.getQueryData<UserTicket[]>(['my-tickets', user?.id])
+        const state = queryClient.getQueryState<UserTicket[]>(['my-tickets', user.id]);
+        if (!navigator.onLine || document.hidden || state?.fetchStatus !== 'idle' || state.status !== 'success') return;
+        const current = state.data
           ?.find(item => item.ticket_code === ticket.ticket_code);
-        if (!current || entryEnded(current.event) || ticketQrPayload(current) !== payload) return;
+        if (!current || entryEnded(current.event) || isRefundPending(current) || ticketQrPayload(current) !== payload) return;
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(150, 220, 300, 300);
         ctx.drawImage(qrImage, 160, 230, 280, 280);
@@ -283,11 +307,10 @@ export default function MyTicketsPage() {
         link.click();
       };
       qrImage.src = qrUrl;
-    } catch (error) {
-      console.error('Error downloading ticket:', error);
+    } catch {
       toast.error('Nie udało się pobrać biletu. Spróbuj ponownie.');
     }
-  }, [queryClient, user?.id]);
+  }, [queryClient, user?.id, checkQr]);
 
   const allTickets = tickets || [];
   const allPendingOrders = pendingOrders || [];
@@ -380,7 +403,7 @@ export default function MyTicketsPage() {
     return null;
   }
 
-  const canRefund = (ticket: UserTicket) => ticket.status === 'valid' && !!ticket.order_number
+  const canRefund = (ticket: UserTicket) => sync.current && ticket.status === 'valid' && !!ticket.order_number
     && canRefundOrder({
       status: ticket.order_status || '', can_refund: ticket.can_refund, refund_deadline: ticket.refund_deadline,
       refund_summary: ticket.refund_summary,
@@ -402,6 +425,7 @@ export default function MyTicketsPage() {
           </p>
         </div>
 
+        {activeTab !== 'pending' && <TicketSync sync={sync} dark />}
         {activeTab !== 'pending' && latePayments.length > 0 && (
           <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
             {latePayments.map(order => (
@@ -449,7 +473,9 @@ export default function MyTicketsPage() {
         </div>
 
         {/* Tickets List */}
-        {(activeTab === 'pending' ? pendingError : isError) ? (
+        {sync.offline && (activeTab === 'pending' || !tickets) ? (
+          <p role="status" className="text-slate-300">Połącz się z internetem, aby sprawdzić aktualną listę.</p>
+        ) : (activeTab === 'pending' ? pendingError : isError) ? (
           <div role="alert" className="rounded-2xl border border-red-400/40 p-6 text-red-100">
             <p>{activeTab === 'pending' ? 'Nie udało się pobrać oczekujących zamówień.' : 'Nie udało się pobrać biletów.'}</p>
             <button type="button" className="mt-3 font-semibold underline"
@@ -678,17 +704,17 @@ export default function MyTicketsPage() {
                       <div className="mt-4 pt-4 border-t border-gray-700/50 flex flex-wrap items-center justify-between gap-3">
                         <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ${statusConfig.className}`}>
                           <StatusIcon className="w-3.5 h-3.5" />
-                          {statusConfig.text}
+                          {sync.offline && ticket.status === 'valid' ? 'Do sprawdzenia' : statusConfig.text}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          {!entryEnded(ticket.event) && ticketQrPayload(ticket) && (
+                          {sync.current && !isRefundPending(ticket) && !entryEnded(ticket.event) && ticketQrPayload(ticket) && (
                             <>
                               <button
                                 aria-label="Kod QR"
-                                onClick={(e) => {
+                                onClick={async (e) => {
                                   e.stopPropagation();
-                                  setSelectedCode(ticket.ticket_code);
+                                  if (await checkQr(ticket)) setSelectedCode(ticket.ticket_code);
                                 }}
                                 className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 rounded-lg text-sm font-medium transition-colors"
                               >
@@ -813,6 +839,7 @@ export default function MyTicketsPage() {
                 <h2 className="text-lg font-semibold text-white">Kod QR biletu</h2>
                 <button
                   onClick={() => setSelectedCode(null)}
+                  aria-label="Zamknij podgląd biletu"
                   className="p-2 hover:bg-gray-700 rounded-full text-gray-400 hover:text-white transition-colors"
                 >
                   <X className="w-5 h-5" />
@@ -821,28 +848,34 @@ export default function MyTicketsPage() {
 
               {/* QR Code Section */}
               <div className="p-6 bg-gradient-to-b from-amber-500/10 to-transparent flex flex-col items-center">
-                <div className="bg-white p-4 rounded-2xl shadow-xl">
-                  {qrDataUrl ? (
-                    <img src={qrDataUrl} alt="QR Code" className="w-56 h-56" />
-                  ) : (
-                    <div className="w-56 h-56 flex flex-col items-center justify-center bg-gray-100 rounded-xl text-center px-4">
-                      <QrCode className="w-16 h-16 text-gray-400 mb-3" />
-                      <div className="text-xs text-gray-500">Generowanie kodu...</div>
+                <TicketSync sync={sync} dark />
+                {qrPayload ? (
+                  <>
+                    <div className="bg-white p-4 rounded-2xl shadow-xl">
+                      {qr?.payload === qrPayload ? (
+                        <img src={qr.url} alt="Kod QR biletu" className="w-56 h-56" />
+                      ) : (
+                        <div className="w-56 h-56 flex flex-col items-center justify-center bg-gray-100 rounded-xl text-center px-4">
+                          <QrCode className="w-16 h-16 text-gray-400 mb-3" />
+                          <div className="text-xs text-gray-500">Generowanie kodu...</div>
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-
-                {/* Ticket Code */}
-                <div className="mt-4 text-center">
-                  <p className="text-gray-400 text-sm mb-1">Kod biletu</p>
-                  <p className="text-amber-400 font-mono font-bold text-lg tracking-wider">
-                    {selectedTicket.ticket_code}
-                  </p>
-                </div>
-
-                <p className="text-gray-500 text-sm mt-4 text-center">
-                  Pokaż ten kod przy wejściu na wydarzenie
-                </p>
+                    <div className="mt-4 text-center">
+                      <p className="text-gray-400 text-sm mb-1">Kod biletu</p>
+                      <p className="text-amber-400 font-mono font-bold text-lg tracking-wider">
+                        {selectedTicket.ticket_code}
+                      </p>
+                    </div>
+                    <p className="text-slate-300 text-sm mt-4 text-center">Pokaż ten kod przy wejściu na wydarzenie</p>
+                  </>
+                ) : sync.current ? (
+                  <div className="text-center text-slate-200" role="status">
+                    <RefundNotice value={selectedTicket} dark />
+                    {selectedTicket.status === 'used' ? 'Bilet wykorzystany' :
+                      entryEnded(selectedTicket.event) ? 'Bilet wygasł' : 'Kod QR jest niedostępny.'}
+                  </div>
+                ) : null}
               </div>
 
               {/* Event Info */}
@@ -893,20 +926,21 @@ export default function MyTicketsPage() {
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-400">Status</span>
                     <span className={`font-medium ${getStatusConfig(selectedTicket.status).className} px-2 py-0.5 rounded-full text-xs`}>
-                      {getStatusConfig(selectedTicket.status).text}
+                      {!sync.current ? 'Do sprawdzenia' : entryEnded(selectedTicket.event) && selectedTicket.status === 'valid'
+                        ? 'Wygasły' : getStatusConfig(selectedTicket.status).text}
                     </span>
                   </div>
                 </div>
 
                 {/* Action Buttons */}
                 <div className="flex flex-col sm:flex-row gap-3 pt-4">
-                  <button
+                  {qrPayload && <button
                     onClick={() => handleDownloadTicket(selectedTicket)}
                     className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-amber-500 hover:bg-amber-600 text-gray-900 font-semibold rounded-xl transition-colors"
                   >
                     <Download className="w-5 h-5" />
                     Pobierz bilet
-                  </button>
+                  </button>}
                   {canRefund(selectedTicket) && (
                     <Link
                       href={`/bilety/zwrot/${selectedTicket.order_number}`}

@@ -1,5 +1,5 @@
 'use client';
-import { checkoutBlock, isRefundPending, TICKET_SALES_ENABLED, ticketLimit } from '@/lib/ticketSales';
+import { checkoutBlock, TICKET_SALES_ENABLED, ticketLimit } from '@/lib/ticketSales';
 import { useTicketCatalog } from '@/app/bilety/useTicketCatalog';
 
 import { FIELD_LABELS, searchHref } from '@/lib/classification';
@@ -138,16 +138,20 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
 
   const { data: catalog, isError: catalogFailed } = useTicketCatalog(event?.id, event?.event_type === 'platform');
 
-  const { data: myTickets } = useQuery({
-    queryKey: ['my-tickets', user?.id, event?.id],
-    queryFn: async () => {
-      const response = await apiClient.get('/tickets/my/');
-      return response.data || [];
+  const { data: ticketSummary, isError: summaryFailed } = useQuery({
+    queryKey: ['my-tickets', user?.id, event?.id, 'summary'],
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.get<{ active: number; blocked: number }>(
+        `/tickets/my/event/${event?.id}/summary/`, { signal },
+      );
+      return data;
     },
-    enabled: isAuthenticated && !!user && !!event?.id,
+    enabled: isAuthenticated && !!user && !!event?.id && event.event_type === 'platform',
     staleTime: 0,
     gcTime: 0,
-    refetchInterval: query => query.state.data?.some(isRefundPending) ? 15000 : false,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchInterval: query => query.state.data?.blocked ? 15000 : false,
   });
 
   const availableTickets = catalog?.ticket_types.filter(tt => ticketLimit(tt) > 0) ?? [];
@@ -172,7 +176,6 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
     )
   );
 
-  const myTicketsForEvent = (myTickets || []).filter((ticket: any) => ticket?.event?.id === event?.id);
 
   useEffect(() => {
     setShareUrl(window.location.href);
@@ -534,32 +537,20 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                 )}
               </div>
 
-              {isAuthenticated && myTicketsForEvent.length > 0 && (
+              {isAuthenticated && portalTickets && !summaryFailed && ticketSummary && ticketSummary.active + ticketSummary.blocked > 0 && (
                 <div className="mt-6 border-t border-slate-200 pt-5">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-700 mb-3">
                     <Ticket className="w-4 h-4" />
                     Twoje bilety na to wydarzenie
                   </div>
-                  <div className="space-y-2">
-                    {myTicketsForEvent.map((ticket: any) => (
-                      <div key={ticket.ticket_code} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-100 p-3">
-                        <div>
-                          <div className="text-sm font-medium text-slate-900">{ticket.ticket_type?.name || 'Bilet'}</div>
-                          {!isRefundPending(ticket) && <div className="text-xs text-slate-500">Kod: {ticket.ticket_code}</div>}
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <span className="text-xs px-2 py-1 rounded-full bg-slate-100 text-slate-700">
-                            {{ valid: 'Ważny', used: 'Wykorzystany', cancelled: 'Anulowany', refund_pending: 'Bilet zablokowany', refunded: 'Unieważniony' }[ticket.status as string] || ticket.status}
-                          </span>
-                          <Link
-                            href={isRefundPending(ticket) ? `/bilety/zamowienie/${ticket.order_number}` : `/bilety/${ticket.ticket_code}`}
-                            className="text-sm text-indigo-600 hover:underline"
-                          >
-                            {isRefundPending(ticket) ? 'Zobacz zamówienie' : 'Zobacz bilet'}
-                          </Link>
-                        </div>
-                      </div>
-                    ))}
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-100 p-3 text-sm">
+                    <div className="space-y-1">
+                      {ticketSummary.active > 0 && <p>Ważne bilety · <strong>{ticketSummary.active}</strong></p>}
+                      {ticketSummary.blocked > 0 && <p className="text-amber-800">Zablokowane podczas zwrotu · {ticketSummary.blocked}</p>}
+                    </div>
+                    <Link href="/moje-bilety" prefetch={false} className="font-medium text-indigo-600 hover:underline">
+                      Otwórz moje bilety
+                    </Link>
                   </div>
                 </div>
               )}

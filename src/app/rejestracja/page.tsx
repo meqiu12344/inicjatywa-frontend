@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm, Controller } from 'react-hook-form';
 import {
   Eye,
@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import ReCAPTCHA from 'react-google-recaptcha';
 import { useAuth } from '@/hooks/useAuth';
+import { authHref, authReturnPath, isPaymentReturn } from '@/lib/auth/returnPath';
 import { clsx } from 'clsx';
 import toast from 'react-hot-toast';
 
@@ -68,6 +69,14 @@ interface RegisterFormData {
 }
 
 export default function RegisterPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-slate-900" />}>
+      <RegisterContent />
+    </Suspense>
+  );
+}
+
+function RegisterContent() {
   const router = useRouter();
   const { register: registerUser, isRegistering, isAuthenticated, isLoading } = useAuth();
   const recaptchaSiteKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY;
@@ -80,16 +89,10 @@ export default function RegisterPage() {
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
-  const [isAddEventRedirect, setIsAddEventRedirect] = useState(false);
+  const redirectUrl = authReturnPath(useSearchParams());
+  const isAddEventRedirect = redirectUrl === '/wydarzenia/dodaj';
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recaptchaRef = useRef<ReCAPTCHA | null>(null);
-
-  useEffect(() => {
-    const searchParams = new URLSearchParams(window.location.search);
-    const rawRedirect = searchParams.get('redirect') || searchParams.get('next') || '/';
-    const redirectUrl = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
-    setIsAddEventRedirect(redirectUrl === '/wydarzenia/dodaj');
-  }, []);
 
   const resetRecaptcha = () => {
     try {
@@ -131,9 +134,9 @@ export default function RegisterPage() {
   // Redirect if already logged in
   useEffect(() => {
     if (isAuthenticated && !isLoading) {
-      router.push('/');
+      router.replace(redirectUrl);
     }
-  }, [isAuthenticated, isLoading, router]);
+  }, [isAuthenticated, isLoading, router, redirectUrl]);
 
   const onRecaptchaChange = useCallback((token: string | null) => {
     setRecaptchaToken(token);
@@ -280,7 +283,7 @@ export default function RegisterPage() {
     registerUser(payload, {
       onSuccess: () => {
         // Komunikat pokazuje strona logowania (?registered=true) — tu byłby drugi, prawie taki sam toast.
-        router.push('/logowanie?registered=true');
+        router.replace(authHref('/logowanie', redirectUrl, true));
       },
       onError: (error: any) => {
         if (isRecaptchaEnabled) resetRecaptcha();
@@ -367,9 +370,11 @@ export default function RegisterPage() {
               {isAddEventRedirect ? 'Stwórz konto, aby dodać wydarzenie' : 'Stwórz konto'}
             </h1>
             <p className="text-slate-400">
-              {isAddEventRedirect
-                ? 'Załóż konto, aby opublikować swoje wydarzenie i dotrzeć do uczestników.'
-                : 'Dołącz do nas i odkrywaj wydarzenia katolickie.'}
+              {isPaymentReturn(redirectUrl)
+                ? 'Zakup jest przypisany do konta, na którym złożono zamówienie. Aby go sprawdzić, zaloguj się na tamto konto.'
+                : isAddEventRedirect
+                  ? 'Załóż konto, aby opublikować swoje wydarzenie i dotrzeć do uczestników.'
+                  : 'Dołącz do nas i odkrywaj wydarzenia katolickie.'}
             </p>
           </div>
 
@@ -878,7 +883,7 @@ export default function RegisterPage() {
             <p className="text-slate-400">
               Masz już konto?{' '}
               <Link
-                href="/logowanie"
+                href={authHref('/logowanie', redirectUrl)}
                 className="text-amber-500 hover:text-amber-400 font-medium transition-colors"
               >
                 Zaloguj się

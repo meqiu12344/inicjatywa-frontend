@@ -34,6 +34,35 @@ function sales(site = 'https://test.inicjatywakatolicka.pl', app = 'test', flag 
 
 const tt = { id: 2, price: '30.00', max_per_order: 3, is_on_sale: true, is_sold_out: false, quantity_available: 5 };
 const catalog = { checkout_enabled: true, checkout_mode: 'simulation', ticket_types: [tt] };
+
+test('utrata odpowiedzi nie zmienia klucza koszyka bez potwierdzonego odrzucenia', () => {
+  const { recoverCheckout } = sales();
+  const basket = { checkout_key: crypto.randomUUID(), attempted: true, items: [{ ticket_type_id: 1, quantity: 1, price: '10.00' }] };
+  const pending = { action: 'wait', order_number: 'TKT-123' };
+  for (const result of [pending, null, {}, { action: 'retry' }, { action: 'retry', checkout_key: 'bad' },
+    { action: 'retry', checkout_key: basket.checkout_key }, { action: 'order', order_number: '//outside/' }]) {
+    assert.equal(recoverCheckout(basket, result).kind, 'wait');
+  }
+  const same = recoverCheckout(basket, { action: 'same_key' });
+  assert.equal(same.kind, 'confirm');
+  assert.equal(same.basket.checkout_key, basket.checkout_key);
+  const key = crypto.randomUUID();
+  const retry = recoverCheckout(basket, { action: 'retry', checkout_key: key });
+  assert.equal(retry.basket.checkout_key, key);
+  assert.equal(retry.basket.items, basket.items);
+  assert.ok(!retry.basket.attempted);
+  assert.equal(basket.attempted, true);
+});
+
+test('powrót po przerwie sprawdza istniejący adres Stripe, tryb i numer zamówienia', () => {
+  const { recoverCheckout } = sales();
+  const entry = { action: 'resume', order_number: 'TKT-777', checkout_mode: 'stripe_test',
+    checkout_url: 'https://checkout.stripe.com/g/pay/cs_test_123#test' };
+  assert.equal(recoverCheckout({}, entry).url, entry.checkout_url);
+  assert.equal(recoverCheckout({}, { ...entry, checkout_mode: 'stripe_live' }).kind, 'wait');
+  assert.equal(recoverCheckout({}, { ...entry, checkout_url: 'https://example.invalid' }).kind, 'wait');
+  assert.equal(recoverCheckout({}, { ...entry, action: 'order' }).url, '/bilety/zamowienie/TKT-777');
+});
 const item = { ticket_type_id: 2, quantity: 3, price: '30.00' };
 const order = 'TKT-20261218-ABCDEFG';
 const simulation = '/bilety/zakup/symulacja?order_number=' + order;

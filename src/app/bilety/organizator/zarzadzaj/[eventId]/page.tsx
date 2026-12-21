@@ -3,16 +3,17 @@
 import Link from 'next/link';
 import { SettlementPanel, type SettlementSummary } from '../../Settlement';
 import { TicketFeePreview } from '../../TicketFeePreview';
+import { TicketInventory, PoolInventory, type Inventory } from './TicketInventory';
 import { Attendance } from '../../Attendance';
 import type { TicketCounts } from '@/types';
 import { TicketCheck, AlertTriangle, Ticket, Plus, Trash2, Pencil, X, Check, ScanLine, DoorOpen } from 'lucide-react';
 import { use } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
-import { MIN_NEW_TICKET_PRICE, canConfigureTickets, TICKET_TEST_ENABLED, type TicketCatalog, warsawTime } from '@/lib/ticketSales';
+import { MIN_NEW_TICKET_PRICE, canConfigureTickets, supportsTicketMode, TICKET_TEST_ENABLED, type TicketCatalog, warsawTime } from '@/lib/ticketSales';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -25,7 +26,9 @@ interface TicketType {
   price: number;
   quantity_total: number;
   quantity_sold: number;
-  quantity_available: number;
+  quantity_reserved: number;
+  available_now: number;
+  sales_status: string;
   max_per_order: number;
   is_active: boolean;
   is_hidden: boolean;
@@ -34,6 +37,8 @@ interface TicketType {
 }
 
 interface TicketTypesResponse {
+  inventory: Inventory;
+  checkout_message?: string;
   ticket_counts?: TicketCounts;
   settlement?: SettlementSummary;
   ticket_types: TicketType[];
@@ -101,9 +106,13 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
     },
     enabled: hydrated && isAuthenticated && !!resolvedParams.eventId,
     staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchInterval: query => query.state.data?.checkout_mode === 'disabled' ? false : 60000,
   });
 
   const canEdit = canConfigureTickets(data);
+  const checkout = supportsTicketMode(data?.checkout_mode ?? 'disabled');
 
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -236,18 +245,6 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
   const previousPrice = Number(ticketTypes.find(type => type.id === editingId)?.price);
   const editMinimum = Number(editFormData.price) === previousPrice
     ? Math.min(previousPrice, MIN_NEW_TICKET_PRICE) : MIN_NEW_TICKET_PRICE;
-
-  const totals = useMemo(() => {
-    return ticketTypes.reduce(
-      (acc, type) => {
-        acc.total += type.quantity_total || 0;
-        acc.sold += type.quantity_sold || 0;
-        acc.available += type.quantity_available || 0;
-        return acc;
-      },
-      { total: 0, sold: 0, available: 0 }
-    );
-  }, [ticketTypes]);
 
   if (!hydrated || !isAuthenticated) return null;
 
@@ -464,23 +461,11 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-                <div className="rounded-lg border border-gray-200 p-4">
-                  <div className="text-sm text-gray-500">Suma pul biletów</div>
-                  <div className="text-2xl font-semibold text-gray-900">{totals.total}</div>
-                </div>
-                <div className="rounded-lg border border-gray-200 p-4">
-                  <div className="text-sm text-gray-500">Sprzedane</div>
-                  <div className="text-2xl font-semibold text-gray-900">{totals.sold}</div>
-                </div>
-                <div className="rounded-lg border border-gray-200 p-4">
-                  <div className="text-sm text-gray-500">Dostępne</div>
-                  <div className="text-2xl font-semibold text-gray-900">{Math.min(totals.available, data?.remaining_capacity ?? totals.available)}</div>
-                  {data?.remaining_capacity != null && (
-                    <p className="text-xs text-gray-600">Wszystkie typy biletów mają wspólny limit miejsc.</p>
-                  )}
-                </div>
-              </div>
+              {data.inventory && <TicketInventory
+                inventory={data.inventory} remaining={data.remaining_capacity}
+                checkout={checkout}
+                message={checkout ? data.checkout_message : undefined}
+              />}
 
               {data.ticket_counts && <Attendance counts={data.ticket_counts} />}
               {data?.settlement && <SettlementPanel data={data.settlement} />}
@@ -598,20 +583,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4">
-                            <div>
-                              <div className="text-xs text-gray-500">Pula</div>
-                              <div className="font-medium text-gray-900">{type.quantity_total}</div>
-                            </div>
-                            <div>
-                              <div className="text-xs text-gray-500">Sprzedane</div>
-                              <div className="font-medium text-gray-900">{type.quantity_sold}</div>
-                            </div>
-                            <div>
-                              <div className="text-xs text-gray-500">Dostępne</div>
-                              <div className="font-medium text-gray-900">{type.quantity_available}</div>
-                            </div>
-                          </div>
+                          <PoolInventory pool={type} checkout={checkout} />
 
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4 text-sm text-gray-600">
                             <div className="flex items-center gap-2">

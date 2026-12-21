@@ -12,7 +12,7 @@ import { useAuthStore, useHydration } from '@/stores/authStore';
 import { formatPln } from '@/lib/utils/polish';
 import {
   basketKey, basketTotal, checkoutBlock, checkoutDestination, checkoutQuote, minimumOrderMessage, paymentNotice, validBasket,
-  currentTicketTerms, TICKET_SALES_ENABLED, type TicketBasket,
+  currentTicketTerms, recoverCheckout, TICKET_SALES_ENABLED, type TicketBasket,
 } from '@/lib/ticketSales';
 import { SalesPaused } from '../../SalesPaused';
 import { ticketStartLabel } from '@/lib/ticketTime';
@@ -36,6 +36,8 @@ function CheckoutForm({ params }: Props) {
   const { user, profile, isAuthenticated } = useAuthStore();
   const hydrated = useHydration();
   const [basket, setBasket] = useState<TicketBasket | null>(null);
+  const [basketOwner, setBasketOwner] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     first_name: user?.first_name || '',
     last_name: user?.last_name || '',
@@ -51,7 +53,7 @@ function CheckoutForm({ params }: Props) {
   useEffect(() => {
     if (validEvent && hydrated && !isAuthenticated && !redirected) {
       setRedirected(true);
-      router.push(`/logowanie?redirect=/bilety/zakup/${resolvedParams.eventId}`);
+      router.push(`/logowanie?redirect=/bilety/zakup/${resolvedParams.eventId}/finalizuj`);
     }
   }, [validEvent, hydrated, isAuthenticated, redirected, router, resolvedParams.eventId]);
 
@@ -76,6 +78,7 @@ function CheckoutForm({ params }: Props) {
     try {
       const stored = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
       if (stored) {
+        setBasketOwner(storageKey);
         setBasket(stored);
         return;
       }
@@ -84,6 +87,16 @@ function CheckoutForm({ params }: Props) {
     }
     router.replace(selectionUrl);
   }, [hydrated, isAuthenticated, storageKey, router, selectionUrl]);
+
+  useEffect(() => {
+    // Po powrocie przyciskiem „Wstecz” przeglądarka może przywrócić formularz
+    // w stanie przekierowania. Odczytaj bieżące konto i zapisaną próbę od nowa.
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener('pageshow', restore);
+    return () => window.removeEventListener('pageshow', restore);
+  }, []);
 
   const items = data && validBasket(basket, data) ? basket.items : [];
   const stalePrice = !!data && Array.isArray(basket?.items) && basket.items.some(item => {
@@ -124,14 +137,58 @@ function CheckoutForm({ params }: Props) {
   }
 
   // If not authenticated, show nothing (redirect will happen)
-  if (!isAuthenticated) {
+  if (!isAuthenticated || !storageKey || basketOwner !== storageKey) {
     return null;
   }
+
+  const checkAttempt = async () => {
+    if (!basket?.attempted || isSubmitting) return;
+    setIsSubmitting(true);
+    setErrorMessage(null);
+    try {
+      const { data: reply } = await apiClient.post(`/tickets/event/${resolvedParams.eventId}/checkout/recover/`, {
+        checkout_key: basket.checkout_key,
+      });
+      if (useAuthStore.getState().user?.id !== user?.id) return;
+      const next = recoverCheckout(basket, reply);
+      if (next.kind === 'resume') {
+        window.location.assign(next.url);
+        return;
+      }
+      if (next.kind === 'order') {
+        router.replace(next.url);
+        return;
+      }
+      if (next.kind === 'wait') {
+        setErrorMessage('Nie znamy jeszcze wyniku płatności. Nie płać ponownie. Sprawdź stan za chwilę lub otwórz „Moje bilety”.');
+        return;
+      }
+      sessionStorage.setItem(storageKey, JSON.stringify(next.basket));
+      setAcceptedKey(null);
+      setBasket(next.basket);
+      setNotice('Możesz ponowić próbę. Sprawdź aktualne dane zamówienia przed płatnością.');
+      await queryClient.invalidateQueries({ queryKey: ['ticket-catalog', Number(resolvedParams.eventId)] });
+    } catch {
+      setErrorMessage('Nie udało się potwierdzić stanu zamówienia. Sprawdź połączenie i spróbuj ponownie.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !data || blocked || priceChanged || !validBasket(basket, data) || isFetching || isError || isSubmitting) return;
-    if (live && (!accepted || !currentTicketTerms(terms))) return;
+    if (basket.attempted || (live && (!accepted || !currentTicketTerms(terms)))) return;
+    // Znacznik zapisujemy przed wysłaniem. Odświeżenie karty po utracie
+    // odpowiedzi musi prowadzić do sprawdzenia tej samej próby.
+    const attempt = { ...basket, attempted: true };
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify(attempt));
+    } catch {
+      setErrorMessage('Nie udało się zapisać próby zakupu. Sprawdź ustawienia pamięci przeglądarki.');
+      return;
+    }
+    setNotice(null);
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
@@ -142,14 +199,20 @@ function CheckoutForm({ params }: Props) {
         ...(live && terms && accepted ? { accept_terms: true, terms_revision: terms.revision } : {}),
       });
       const { order_number, checkout_url } = response.data;
+      if (useAuthStore.getState().user?.id !== user.id) {
+        setIsSubmitting(false);
+        return;
+      }
       const destination = checkoutDestination(data.checkout_mode, order_number, checkout_url);
       if (!destination) {
+        setBasket(attempt);
         setErrorMessage('Nie udało się potwierdzić adresu płatności. Sprawdź zamówienie w sekcji „Moje bilety”.');
         setIsSubmitting(false);
         return;
       }
       window.location.assign(destination);
     } catch (error) {
+      setBasket(attempt);
       if (isAxiosError(error) && error.response?.status === 409 && error.response.data?.code === 'terms_changed') {
         setAcceptedKey(null);
         setErrorMessage(error.response.data.message || 'Sprawdź ponownie warunki zakupu.');
@@ -190,7 +253,17 @@ function CheckoutForm({ params }: Props) {
             </div>
           )}
 
-          {priceChanged || stalePrice ? (
+          {notice && <p role="status" className="mb-4 rounded-lg bg-sky-50 p-4 text-sky-900">{notice}</p>}
+          {basket?.attempted ? (
+            <section className="space-y-4 rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-950">
+              <h2 className="text-lg font-semibold">Sprawdź poprzednią próbę zakupu</h2>
+              {errorMessage && <p role="alert">{errorMessage}</p>}
+              <p>Jeśli płatność jest otwarta, wrócisz do niej. Sprawdzenie nie utworzy kolejnego zamówienia.</p>
+              <button type="button" className="btn-primary whitespace-normal" disabled={isSubmitting} onClick={checkAttempt}>
+                {isSubmitting ? 'Sprawdzanie…' : 'Sprawdź i wznów płatność'}
+              </button>
+            </section>
+          ) : priceChanged || stalePrice ? (
             <div className="space-y-4">
               <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900">
                 Cena biletu się zmieniła. Wybierz bilety ponownie i sprawdź nową kwotę przed płatnością.
@@ -284,7 +357,7 @@ function CheckoutForm({ params }: Props) {
           )}
 
           <div className="flex flex-wrap gap-4 mt-6">
-            {!priceChanged && !stalePrice && <Link href={selectionUrl} className="text-indigo-600 hover:underline">← Wróć do wyboru biletów</Link>}
+            {!basket?.attempted && !priceChanged && !stalePrice && <Link href={selectionUrl} className="text-indigo-600 hover:underline">← Wróć do wyboru biletów</Link>}
             <Link href="/moje-bilety" className="text-indigo-600 hover:underline">
               Moje bilety
             </Link>

@@ -200,6 +200,7 @@ export function paymentNotice(mode: TicketCatalog['checkout_mode']) {
 
 export interface TicketBasket {
   checkout_key: string;
+  attempted?: boolean;
   items: { ticket_type_id: number; quantity: number; price: string }[];
 }
 
@@ -252,6 +253,29 @@ export function validBasket(basket: TicketBasket | null, catalog: TicketCatalog)
 
 export function checkoutDestination(mode: TicketCatalog['checkout_mode'], order: string, url: string) {
   return supportsTicketMode(mode) ? checkedDestination(mode, order, url) : null;
+}
+
+export function recoverCheckout(basket: TicketBasket, reply: {
+  action?: string; checkout_key?: string; order_number?: string;
+  checkout_mode?: TicketCatalog['checkout_mode']; checkout_url?: string;
+} | null) {
+  if (reply?.action === 'same_key' && !reply.order_number) {
+    return { kind: 'confirm', basket: { items: basket.items, checkout_key: basket.checkout_key } } as const;
+  }
+  if (reply?.action === 'retry' && !reply.order_number && reply.checkout_key &&
+      /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(reply.checkout_key) &&
+      reply.checkout_key !== basket.checkout_key) {
+    return { kind: 'confirm', basket: { items: basket.items, checkout_key: reply.checkout_key } } as const;
+  }
+  const number = reply?.order_number;
+  if (number && /^TKT-[a-zA-Z0-9-]+$/.test(number)) {
+    if (reply?.action === 'order') return { kind: 'order', url: `/bilety/zamowienie/${number}` } as const;
+    if (reply?.action === 'resume' && reply.checkout_mode && reply.checkout_url) {
+      const url = checkoutDestination(reply.checkout_mode, number, reply.checkout_url);
+      if (url) return { kind: 'resume', url } as const;
+    }
+  }
+  return { kind: 'wait' } as const;
 }
 
 function checkedDestination(mode: TicketCatalog['checkout_mode'], order: string, url: string) {
