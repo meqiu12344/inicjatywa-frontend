@@ -8,7 +8,8 @@ import { RotateCcw } from 'lucide-react';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-import { canRefundOrder, isRefundPending, warsawTime, type RefundEligibility } from '@/lib/ticketSales';
+import { canRefundOrder, isRefundPending, latePaymentState, warsawTime, type LatePayment, type RefundEligibility } from '@/lib/ticketSales';
+import { LatePaymentNotice } from '../../LatePaymentNotice';
 import { useTicketDeadlines } from '../../useTicketDeadlines';
 import { formatPln, pluralPl, TICKET_FORMS } from '@/lib/utils/polish';
 
@@ -16,7 +17,7 @@ interface Props {
   params: Promise<{ orderNumber: string }>;
 }
 
-interface OrderDetail extends RefundEligibility {
+interface OrderDetail extends RefundEligibility, LatePayment {
   order_number: string;
   status: string;
   total: string;
@@ -117,6 +118,8 @@ export default function RefundRequestPage({ params }: Props) {
             <p>Ładowanie zamówienia…</p>
           ) : !order || isError ? (
             <p role="alert">Nie udało się pobrać danych zamówienia.</p>
+          ) : latePaymentState(order) ? (
+            <LatePaymentNotice order={order} />
           ) : isRefundPending(order) ? (
             <p role="status" className="my-4 rounded-lg bg-amber-50 p-4 text-amber-950">Zwrot w toku</p>
           ) : order.status === 'refunded' ? (

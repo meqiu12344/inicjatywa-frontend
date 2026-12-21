@@ -26,8 +26,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
-import { canRefundOrder, isAwaitingPayment, isRefundPending, ticketQrPayload, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
+import { canRefundOrder, isAwaitingPayment, isRefundPending, latePaymentState, ticketQrPayload, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
 import { formatPln } from '@/lib/utils/polish';
+import { LatePaymentNotice } from '@/app/bilety/LatePaymentNotice';
 import { PendingOrderActions } from '@/app/bilety/PendingOrderActions';
 import { useTicketDeadlines } from '@/app/bilety/useTicketDeadlines';
 
@@ -71,7 +72,7 @@ interface PendingOrderTicket {
 }
 
 interface PendingOrder extends ExistingPayment {
-  status: 'pending' | 'processing' | 'paid' | 'cancelled' | 'refunded' | 'partially_refunded' | 'failed';
+  status: 'pending' | 'processing' | 'paid' | 'cancelled' | 'expired' | 'refunded' | 'partially_refunded' | 'failed';
   total: string | number;
   created_at: string;
   event: {
@@ -142,7 +143,9 @@ export default function MyTicketsPage() {
     enabled: hydrated && isAuthenticated && !!user,
     staleTime: 0,
     gcTime: 0,
-    refetchInterval: query => query.state.data?.some(o => isAwaitingPayment(o.status)) ? 15000 : false,
+    refetchOnWindowFocus: true,
+    refetchInterval: query => query.state.data?.some(o => isAwaitingPayment(o.status)) ? 15000
+      : query.state.data?.some(o => latePaymentState(o) === 'open') ? 60000 : false,
   });
 
   // Weryfikacja płatności może usunąć zamówienie z oczekujących już podczas pierwszego pobrania.
@@ -286,6 +289,7 @@ export default function MyTicketsPage() {
 
   const allTickets = tickets || [];
   const allPendingOrders = pendingOrders || [];
+  const latePayments = allPendingOrders.filter(order => latePaymentState(order));
 
   const filteredTickets = allTickets.filter((ticket) => {
     switch (activeTab) {
@@ -396,6 +400,14 @@ export default function MyTicketsPage() {
           </p>
         </div>
 
+        {activeTab !== 'pending' && latePayments.length > 0 && (
+          <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {latePayments.map(order => (
+              <LatePaymentNotice key={order.order_number} order={order} variant="card" />
+            ))}
+          </div>
+        )}
+
         {/* Tabs */}
         <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 mb-6 overflow-hidden">
           <nav aria-label="Widok biletów" className="grid grid-cols-2 md:grid-cols-4">
@@ -463,6 +475,9 @@ export default function MyTicketsPage() {
           ) : allPendingOrders.length > 0 ? (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {allPendingOrders.map((order) => {
+                if (latePaymentState(order)) {
+                  return <LatePaymentNotice key={order.order_number} order={order} variant="card" />;
+                }
                 const statusConfig = getOrderStatusConfig(order.status);
                 const ticketCounts = order.tickets.reduce<Record<string, number>>((acc, t) => {
                   acc[t.ticket_type.name] = (acc[t.ticket_type.name] || 0) + 1;
@@ -756,7 +771,7 @@ export default function MyTicketsPage() {
               </div>
             )}
           </>
-        ) : (
+        ) : latePayments.length > 0 && activeTab !== 'past' ? null : (
           /* Empty State */
           <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 p-12 text-center">
             <div className="w-20 h-20 mx-auto mb-6 rounded-full bg-gray-700/50 flex items-center justify-center">

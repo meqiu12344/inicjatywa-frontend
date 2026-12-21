@@ -317,6 +317,27 @@ test('only an existing approved session can be resumed after a pause on the matc
   assert.equal(sales(prodSite, 'production', 'false', { NEXT_PUBLIC_API_BASE_URL: prodApi }, 'http://localhost').resumeDestination(existing, session), null);
 });
 
+test('confirmed late payments stay separate from ordinary expired reservations and cannot be resumed', () => {
+  for (const api of [sales(prodSite, 'production', 'false', liveConfig, prodSite),
+    sales(prodSite, 'production', 'false', { NEXT_PUBLIC_API_BASE_URL: prodApi }, prodSite)]) {
+    assert.equal(api.latePaymentState(undefined), null);
+    assert.equal(api.latePaymentState({ payment_review: true }), null);
+    for (const status of ['expired', 'failed', 'cancelled', 'pending']) {
+      const base = { status, order_number: order, can_resume: true, checkout_mode: 'stripe_live',
+        expires_at: new Date(Date.now() + 100000).toISOString() };
+      assert.equal(api.latePaymentState(base), null);
+      for (const [flags, state] of [
+        [{ late_payment_review: true }, 'open'],
+        [{ late_payment_resolved: true }, 'resolved'],
+        [{ late_payment_review: true, late_payment_resolved: true }, 'open'],
+      ]) {
+        assert.equal(api.latePaymentState({ ...base, ...flags }), state);
+        assert.equal(api.canResumePayment({ ...base, ...flags }), false);
+      }
+    }
+  }
+});
+
 test('refunds require explicit approval and an unexpired, unambiguous deadline from the server', () => {
   const { canRefundOrder } = sales();
   const orderAt = (hours, status = 'paid') => ({ status, can_refund: true, refund_deadline: new Date(Date.now() + (hours - 24) * 3600000).toISOString() });
