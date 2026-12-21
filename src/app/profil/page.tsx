@@ -1,5 +1,5 @@
 'use client';
-import { TICKET_SALES_ENABLED } from '@/lib/ticketSales';
+import { isPayoutPilot, TICKET_PILOT_ORIGIN, TICKET_SALES_ENABLED, type OrganizerPayouts } from '@/lib/ticketSales';
 
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -141,6 +141,18 @@ export default function ProfilePage() {
     },
     enabled: isAuthenticated && profile?.role === 'organizer',
   });
+
+  const checkPilot = TICKET_PILOT_ORIGIN && !TICKET_SALES_ENABLED && hydrated && isAuthenticated
+    && !!user && profile?.email_verified === true && organizerData?.status === 'approved';
+  const payouts = useQuery({
+    queryKey: ['organizer-payouts', user?.id],
+    queryFn: async () => (await apiClient.get<OrganizerPayouts>('/tickets/organizer/payouts/')).data,
+    enabled: checkPilot,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const showPilot = checkPilot && payouts.isSuccess && !payouts.isFetching && isPayoutPilot(payouts.data);
 
   // Form dla profilu
   const {
@@ -567,13 +579,13 @@ export default function ProfilePage() {
                       Centrum Rozwoju Organizatora
                     </Link>
                   )}
-                  {TICKET_SALES_ENABLED && organizerData.status === 'approved' && (
+                  {(TICKET_SALES_ENABLED || showPilot) && organizerData.status === 'approved' && (
                     <Link
                       href="/bilety/organizator/wyplaty"
                       className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 text-white border border-emerald-500/30 rounded-lg text-sm font-medium transition-colors"
                     >
                       <CreditCard className="w-4 h-4" />
-                      Wypłaty i bilety
+                      {showPilot ? 'Pilotaż wypłat Stripe' : 'Wypłaty i bilety'}
                     </Link>
                   )}
                 </div>

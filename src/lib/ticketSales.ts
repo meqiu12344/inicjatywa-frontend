@@ -21,6 +21,8 @@ const liveOrigin = process.env.NEXT_PUBLIC_APP_ENV === 'production'
 
 export const TICKET_LIVE_ENABLED = liveOrigin && process.env.NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED === 'true';
 export const TICKET_SALES_ENABLED = TICKET_TEST_ENABLED || TICKET_LIVE_ENABLED;
+// Prawidłowa domena pozwala tylko zapytać o zaproszenie. Uprawnienie nadaje serwer.
+export const TICKET_PILOT_ORIGIN = liveOrigin && process.env.NEXT_PUBLIC_TICKET_SALES_ENABLED !== 'true';
 export const MIN_NEW_TICKET_PRICE = 2;
 export const TICKET_SALES_DISABLED_MESSAGE = 'Zakup biletów jest tymczasowo wyłączony do czasu weryfikacji tej funkcji.';
 
@@ -59,6 +61,7 @@ export interface TicketCatalog {
 
 export interface OrganizerPayouts {
   checkout_mode: TicketCatalog['checkout_mode'];
+  connect_mode?: TicketCatalog['checkout_mode'];
   stripe_available: boolean;
   payout_account: {
     connected: boolean;
@@ -69,9 +72,15 @@ export interface OrganizerPayouts {
   } | null;
 }
 
+export function isPayoutPilot(data: OrganizerPayouts) {
+  return TICKET_PILOT_ORIGIN && data.checkout_mode === 'disabled'
+    && data.connect_mode === 'stripe_live' && data.stripe_available === true;
+}
+
 export function payoutState(data: OrganizerPayouts) {
-  if (!supportsTicketMode(data.checkout_mode)) return 'disabled';
-  if (data.checkout_mode === 'simulation') return 'simulation';
+  if (data.checkout_mode === 'simulation') return TICKET_TEST_ENABLED ? 'simulation' : 'disabled';
+  if (!isPayoutPilot(data) && (!supportsTicketMode(data.checkout_mode)
+    || (data.connect_mode !== undefined && data.connect_mode !== data.checkout_mode))) return 'disabled';
   if (data.stripe_available !== true) return 'disabled';
   if (!data.payout_account?.connected) return 'new';
   if (data.payout_account.is_ready) return 'ready';
@@ -83,7 +92,8 @@ export function connectDestination(data: OrganizerPayouts, url: unknown) {
   if (state !== 'new' && state !== 'incomplete' && state !== 'pending') return null;
   if (typeof url !== 'string' || !/^https:\/\/(?:connect|accounts)\.stripe\.com\/(?!\/)/.test(url)
     || /[\\\s]/.test(url)) return null;
-  if (data.checkout_mode === 'stripe_live' && /(?:^|\/)test(?:_|[/?#]|$)/i.test(url)) return null;
+  if ((data.checkout_mode === 'stripe_live' || data.connect_mode === 'stripe_live')
+    && /(?:^|\/)test(?:_|[/?#]|$)/i.test(url)) return null;
   return url;
 }
 

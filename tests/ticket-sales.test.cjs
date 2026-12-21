@@ -61,6 +61,61 @@ const liveConfig = { NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED: 'true', NEXT_PUBLIC_
 const liveCatalog = { ...catalog, checkout_mode: 'stripe_live' };
 const liveSetup = { checkout_mode: 'stripe_live', stripe_available: true, payout_account: null };
 const liveCheckout = 'https://checkout.stripe.com/g/pay/cs_live_123abc#fragment';
+const pilotSetup = { ...liveSetup, checkout_mode: 'disabled', connect_mode: 'stripe_live' };
+const liveConnect = 'https://connect.stripe.com/setup/s/abc';
+
+test('an invited organizer can finish Connect on the production portal while checkout stays closed', () => {
+  const api = sales(prodSite, 'production', 'false', { NEXT_PUBLIC_API_BASE_URL: prodApi }, prodSite);
+  assert.equal(api.isPayoutPilot(pilotSetup), true);
+  assert.equal(api.payoutState(pilotSetup), 'new');
+  assert.equal(api.connectDestination(pilotSetup, liveConnect), liveConnect);
+  const data = { ...pilotSetup, payout_account: { connected: true, is_ready: false, details_submitted: false } };
+  assert.equal(api.payoutState(data), 'incomplete');
+  data.payout_account.details_submitted = true;
+  assert.equal(api.payoutState(data), 'pending');
+  assert.equal(api.connectDestination(data, liveConnect), liveConnect);
+  data.payout_account.is_ready = true;
+  assert.equal(api.payoutState(data), 'ready');
+  assert.equal(api.connectDestination(data, liveConnect), null);
+  assert.equal(api.TICKET_LIVE_ENABLED, false);
+  assert.equal(api.TICKET_SALES_ENABLED, false);
+  assert.equal(api.supportsTicketMode('stripe_live'), false);
+  assert.ok(api.checkoutBlock(liveCatalog, true));
+  assert.equal(api.checkoutDestination('stripe_live', order, liveCheckout), null);
+});
+
+test('closed sales never imply a Connect invitation, and pilot credentials cannot cross environments', () => {
+  const prod = { NEXT_PUBLIC_API_BASE_URL: prodApi };
+  const api = sales(prodSite, 'production', 'false', prod, prodSite);
+  for (const change of [
+    { connect_mode: undefined }, { connect_mode: 'disabled' }, { connect_mode: 'stripe_test' },
+    { stripe_available: false }, { stripe_available: 'true' }, { stripe_available: undefined },
+    { checkout_mode: undefined }, { checkout_mode: 'simulation' }, { checkout_mode: 'stripe_test' },
+    { checkout_mode: 'stripe_live' },
+  ]) {
+    const data = { ...pilotSetup, ...change };
+    assert.equal(api.isPayoutPilot(data), false);
+    assert.equal(api.payoutState(data), 'disabled');
+    assert.equal(api.connectDestination(data, liveConnect), null);
+  }
+  for (const invalid of ['https://connect.stripe.com/setup/s/test', 'https://accounts.stripe.com/test_/abc',
+    'https://connect.stripe.com.example.org/setup/s/abc', liveCheckout, 'http://connect.stripe.com/setup/s/abc']) {
+    assert.equal(api.connectDestination(pilotSetup, invalid), null);
+  }
+  for (const wrongOrigin of [
+    sales(), sales('http://127.0.0.1:3100'), sales(prodSite, 'test', 'false', prod),
+    sales(prodSite, 'production', 'false', prod, 'https://test.inicjatywakatolicka.pl'),
+    sales(prodSite, 'production', 'false', { NEXT_PUBLIC_API_BASE_URL: prodApi + '.example.org' }),
+    sales(prodSite, 'production', 'false', { NEXT_PUBLIC_API_BASE_URL: undefined }),
+    sales(prodSite, 'production', 'true', prod),
+  ]) {
+    assert.equal(wrongOrigin.isPayoutPilot(pilotSetup), false);
+    assert.equal(wrongOrigin.connectDestination(pilotSetup, liveConnect), null);
+  }
+  assert.equal(sales().payoutState({ ...pilotSetup, checkout_mode: 'stripe_test' }), 'disabled');
+  assert.equal(sales(prodSite, 'production', 'false', liveConfig, prodSite)
+    .payoutState({ ...liveSetup, connect_mode: 'disabled' }), 'disabled');
+});
 
 test('production is disabled by default and fails closed on mixed hosts, mode or build flags', () => {
   for (const api of [
