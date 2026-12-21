@@ -210,6 +210,39 @@ test('a checkout cannot proceed with an empty, stale, oversized or duplicate sel
   }
 });
 
+test('checkout sends the accepted quote in grosze including each price even if the total would stay the same', () => {
+  const { checkoutQuote, basketTotal, validBasket } = sales();
+  const basket = { checkout_key: 'confirmed', items: [
+    { ...item, price: '10.29' },
+    { ...item, ticket_type_id: 3, price: '2.01', quantity: 1 },
+  ] };
+  assert.equal(basketTotal(basket.items), 32.88);
+  assert.deepEqual(JSON.parse(JSON.stringify(checkoutQuote(basket))), {
+    checkout_key: 'confirmed', expected_total_cents: 3288, items: [
+      { ticket_type_id: 2, quantity: 3, expected_unit_price_cents: 1029 },
+      { ticket_type_id: 3, quantity: 1, expected_unit_price_cents: 201 },
+    ],
+  });
+  assert.equal(validBasket(basket, { ...catalog, ticket_types: [
+    { ...tt, price: '10.28' }, { ...tt, id: 3, price: '2.04' },
+  ] }), false);
+});
+
+test('multiple ticket types share available seats and a stale basket must fit the current capacity', () => {
+  const { selectionLimit, checkoutBlock, validBasket } = sales();
+  const second = { ...tt, id: 3 };
+  const basket = { checkout_key: 'chosen', items: [item, { ...item, ticket_type_id: 3, quantity: 1 }] };
+  const inventory = { ...catalog, ticket_types: [tt, second] };
+  assert.equal(selectionLimit(second, 4, basket.items), 1);
+  assert.equal(selectionLimit(second, 2, basket.items), 0);
+  assert.equal(selectionLimit(second, null, basket.items), 3);
+  assert.equal(selectionLimit(tt, 4, basket.items), 3);
+  assert.equal(validBasket(basket, { ...inventory, remaining_capacity: 4 }), true);
+  assert.equal(validBasket(basket, { ...inventory, remaining_capacity: null }), true);
+  assert.equal(validBasket(basket, { ...inventory, remaining_capacity: 3 }), false);
+  assert.ok(checkoutBlock({ ...inventory, remaining_capacity: 0 }, true));
+});
+
 test('only paid orders more than 24 hours before the event are eligible for a refund', () => {
   const { canRefundOrder } = sales();
   const orderAt = (hours, status = 'paid') => ({ status, event: { start_date: new Date(Date.now() + hours * 3600000).toISOString() } });

@@ -21,6 +21,7 @@ export const TICKET_LIVE_ENABLED = process.env.NEXT_PUBLIC_APP_ENV === 'producti
   && api === 'https://api.inicjatywakatolicka.pl';
 
 export const TICKET_SALES_ENABLED = TICKET_TEST_ENABLED || TICKET_LIVE_ENABLED;
+export const MIN_NEW_TICKET_PRICE = 2;
 export const TICKET_SALES_DISABLED_MESSAGE = 'Zakup biletów jest tymczasowo wyłączony do czasu weryfikacji tej funkcji.';
 
 export function supportsTicketMode(mode: TicketCatalog['checkout_mode']) {
@@ -50,6 +51,7 @@ export interface TicketCatalog {
     location: { name: string; city: string } | null;
   };
   ticket_types: SaleTicket[];
+  remaining_capacity: number | null;
   checkout_enabled: boolean;
   checkout_message?: string;
   checkout_mode: 'simulation' | 'stripe_test' | 'stripe_live' | 'disabled';
@@ -102,10 +104,18 @@ export function ticketLimit(ticket: SaleTicket) {
     : 0;
 }
 
+// Poszczególne typy mogą korzystać z tej samej puli miejsc.
+export function selectionLimit(ticket: SaleTicket, capacity: TicketCatalog['remaining_capacity'], items: TicketBasket['items']) {
+  const limit = ticketLimit(ticket);
+  if (capacity == null) return limit;
+  const otherCount = items.reduce((sum, item) => item.ticket_type_id === ticket.id ? sum : sum + item.quantity, 0);
+  return Math.max(0, Math.min(limit, capacity - otherCount));
+}
+
 export function checkoutBlock(catalog: TicketCatalog, verified: boolean) {
   if (!TICKET_SALES_ENABLED) return TICKET_SALES_DISABLED_MESSAGE;
   if (!verified) return 'Potwierdź adres e-mail na swoim koncie przed zakupem biletów.';
-  if (catalog.checkout_enabled !== true || !supportsTicketMode(catalog.checkout_mode)
+  if (catalog.checkout_enabled !== true || !supportsTicketMode(catalog.checkout_mode) || catalog.remaining_capacity === 0
     || !catalog.ticket_types.some(ticket => ticketLimit(ticket) > 0)) {
     return catalog.checkout_message || 'Sprzedaż biletów na to wydarzenie nie jest teraz dostępna.';
   }
@@ -124,8 +134,26 @@ export interface TicketBasket {
   items: { ticket_type_id: number; quantity: number; price: string }[];
 }
 
+function cents(price: string) {
+  return Math.round(Number(price) * 100);
+}
+
+function basketTotalCents(items: TicketBasket['items']) {
+  return items.reduce((sum, item) => sum + item.quantity * cents(item.price), 0);
+}
+
 export function basketTotal(items: TicketBasket['items']) {
-  return items.reduce((sum, item) => sum + item.quantity * Math.round(Number(item.price) * 100), 0) / 100;
+  return basketTotalCents(items) / 100;
+}
+
+export function checkoutQuote(basket: TicketBasket) {
+  return {
+    checkout_key: basket.checkout_key,
+    expected_total_cents: basketTotalCents(basket.items),
+    items: basket.items.map(({ ticket_type_id, quantity, price }) => ({
+      ticket_type_id, quantity, expected_unit_price_cents: cents(price),
+    })),
+  };
 }
 
 export function minimumOrderMessage(mode: TicketCatalog['checkout_mode'], total: number) {
@@ -141,11 +169,14 @@ export function basketKey(eventId: string, userId: number) {
 export function validBasket(basket: TicketBasket | null, catalog: TicketCatalog): basket is TicketBasket {
   if (!basket?.checkout_key || !Array.isArray(basket.items) || !basket.items.length) return false;
   const seen = new Set<number>();
+  let count = 0;
   return basket.items.every(item => {
     const ticket = catalog.ticket_types.find(type => type.id === item?.ticket_type_id);
     if (!ticket || seen.has(ticket.id)) return false;
     seen.add(ticket.id);
-    return Number.isInteger(item.quantity) && item.quantity > 0 && item.quantity <= ticketLimit(ticket)
+    if (!Number.isInteger(item.quantity) || item.quantity <= 0 || item.quantity > ticketLimit(ticket)) return false;
+    count += item.quantity;
+    return (catalog.remaining_capacity == null || count <= catalog.remaining_capacity)
       && ticket.price === item.price;
   });
 }

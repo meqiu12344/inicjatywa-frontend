@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, use } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { CreditCard } from 'lucide-react';
@@ -9,7 +10,7 @@ import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { formatPln } from '@/lib/utils/polish';
 import {
-  basketKey, basketTotal, checkoutBlock, checkoutDestination, minimumOrderMessage, paymentNotice, validBasket,
+  basketKey, basketTotal, checkoutBlock, checkoutDestination, checkoutQuote, minimumOrderMessage, paymentNotice, validBasket,
   TICKET_SALES_ENABLED, type TicketBasket, type TicketCatalog,
 } from '@/lib/ticketSales';
 import { SalesPaused } from '../../SalesPaused';
@@ -27,6 +28,7 @@ function CheckoutForm({ params }: Props) {
   const resolvedParams = use(params);
   const validEvent = /^[1-9][0-9]*$/.test(resolvedParams.eventId);
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { user, profile, isAuthenticated } = useAuthStore();
   const hydrated = useHydration();
   const [basket, setBasket] = useState<TicketBasket | null>(null);
@@ -36,6 +38,7 @@ function CheckoutForm({ params }: Props) {
     phone: '',
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [priceChanged, setPriceChanged] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [redirected, setRedirected] = useState(false);
 
@@ -109,15 +112,14 @@ function CheckoutForm({ params }: Props) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !data || blocked || !validBasket(basket, data) || isFetching || isError || isSubmitting) return;
+    if (!user || !data || blocked || priceChanged || !validBasket(basket, data) || isFetching || isError || isSubmitting) return;
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
       const response = await apiClient.post(`/tickets/event/${resolvedParams.eventId}/checkout/`, {
         ...formData,
         email: user.email,
-        checkout_key: basket.checkout_key,
-        items: basket.items.map(({ ticket_type_id, quantity }) => ({ ticket_type_id, quantity })),
+        ...checkoutQuote(basket),
       });
       const { order_number, checkout_url } = response.data;
       const destination = checkoutDestination(data.checkout_mode, order_number, checkout_url);
@@ -128,6 +130,18 @@ function CheckoutForm({ params }: Props) {
       }
       window.location.assign(destination);
     } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 409 && error.response.data?.code === 'price_changed') {
+        setPriceChanged(true);
+        setBasket(null);
+        setIsSubmitting(false);
+        try {
+          if (storageKey) sessionStorage.removeItem(storageKey);
+        } catch {
+          // Ponowny wybór biletów zastąpi poprzedni koszyk i utworzy nowy klucz.
+        }
+        void queryClient.invalidateQueries({ queryKey: ['ticket-catalog', Number(resolvedParams.eventId)] });
+        return;
+      }
       setErrorMessage(getErrorMessage(error, 'Nie udało się rozpocząć płatności. Sprawdź dostępność biletów.'));
       setIsSubmitting(false);
     }
@@ -148,7 +162,14 @@ function CheckoutForm({ params }: Props) {
             </div>
           )}
 
-          {isError ? (
+          {priceChanged ? (
+            <div className="space-y-4">
+              <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900">
+                Cena biletu się zmieniła. Wybierz bilety ponownie i sprawdź nową kwotę przed płatnością.
+              </p>
+              <Link href={selectionUrl} replace className="btn-primary">Sprawdź aktualne ceny</Link>
+            </div>
+          ) : isError ? (
             <p role="alert">Nie udało się sprawdzić dostępności biletów.</p>
           ) : !data || !basket ? (
             <p role="status">Sprawdzamy wybór biletów…</p>
@@ -215,7 +236,7 @@ function CheckoutForm({ params }: Props) {
           )}
 
           <div className="flex flex-wrap gap-4 mt-6">
-            <Link href={selectionUrl} className="text-indigo-600 hover:underline">← Wróć do wyboru biletów</Link>
+            {!priceChanged && <Link href={selectionUrl} className="text-indigo-600 hover:underline">← Wróć do wyboru biletów</Link>}
             <Link href="/moje-bilety" className="text-indigo-600 hover:underline">
               Moje bilety
             </Link>

@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
-import { supportsTicketMode, TICKET_TEST_ENABLED, type TicketCatalog } from '@/lib/ticketSales';
+import { MIN_NEW_TICKET_PRICE, supportsTicketMode, TICKET_TEST_ENABLED, type TicketCatalog } from '@/lib/ticketSales';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -31,6 +31,7 @@ interface TicketType {
 
 interface TicketTypesResponse {
   ticket_types: TicketType[];
+  remaining_capacity: number | null;
   checkout_mode: TicketCatalog['checkout_mode'];
   stripe_connected: boolean;
   can_manage_payouts: boolean;
@@ -340,14 +341,14 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Cena (PLN)</label>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Cena (min. {MIN_NEW_TICKET_PRICE} zł)</label>
                         <input
                           type="number"
                           step="0.01"
-                          required min="0.50" value={formData.price}
+                          required min={MIN_NEW_TICKET_PRICE} value={formData.price}
                           onChange={(e) => setFormData((prev) => ({ ...prev, price: e.target.value }))}
                           className="input w-full"
-                          placeholder="0.00"
+                          placeholder="np. 20,00"
                         />
                       </div>
                     </div>
@@ -456,7 +457,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                 <div className="rounded-lg border border-gray-200 p-4">
-                  <div className="text-sm text-gray-500">Łączna pula</div>
+                  <div className="text-sm text-gray-500">Suma pul biletów</div>
                   <div className="text-2xl font-semibold text-gray-900">{totals.total}</div>
                 </div>
                 <div className="rounded-lg border border-gray-200 p-4">
@@ -465,7 +466,10 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                 </div>
                 <div className="rounded-lg border border-gray-200 p-4">
                   <div className="text-sm text-gray-500">Dostępne</div>
-                  <div className="text-2xl font-semibold text-gray-900">{totals.available}</div>
+                  <div className="text-2xl font-semibold text-gray-900">{Math.min(totals.available, data?.remaining_capacity ?? totals.available)}</div>
+                  {data?.remaining_capacity != null && (
+                    <p className="text-xs text-gray-600">Wszystkie typy biletów mają wspólny limit miejsc.</p>
+                  )}
                 </div>
               </div>
 
@@ -490,7 +494,10 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                             </div>
                             <div>
                               <label className="block text-sm font-medium text-gray-700 mb-1">Cena (PLN)</label>
-                              <input type="number" step="0.01" required min="0.50" value={editFormData.price} onChange={(e) => setEditFormData((p) => ({ ...p, price: e.target.value }))} className="input w-full" />
+                              <input type="number" step="0.01" required
+                                min={Number(editFormData.price) === Number(type.price) ? Math.min(Number(type.price), MIN_NEW_TICKET_PRICE) : MIN_NEW_TICKET_PRICE}
+                                value={editFormData.price} onChange={(e) => setEditFormData((p) => ({ ...p, price: e.target.value }))} className="input w-full" />
+                              <p className="mt-1 text-xs text-gray-600">Nowa cena musi wynosić co najmniej {MIN_NEW_TICKET_PRICE} zł.</p>
                             </div>
                           </div>
                           <div>

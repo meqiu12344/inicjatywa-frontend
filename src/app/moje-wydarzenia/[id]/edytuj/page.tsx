@@ -119,15 +119,17 @@ export default function EditEventPage({ params }: Props) {
     refetchOnMount: 'always',
   });
 
-  const { data: ticketTypes } = useQuery({
+  const { data: ticketInventory } = useQuery({
     queryKey: ['organizer-ticket-types', resolvedParams.id, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/tickets/organizer/event/${eventId}/`);
       return response.data;
     },
-    select: data => data.ticket_types || [],
     enabled: !!eventId && event?.event_type === 'platform' && !!user,
+    staleTime: 0,
   });
+  const ticketTypes = ticketInventory?.ticket_types;
+  const hasOpenReservations = ticketInventory?.has_open_reservations === true;
 
   const {
     register,
@@ -181,7 +183,7 @@ export default function EditEventPage({ params }: Props) {
   const isTicketsDisabled = watchEventType !== 'platform';
   const hasSoldTickets = (ticketTypes || []).some((t: any) => (t.quantity_sold ?? 0) > 0);
   const lockTicketType = event?.event_type === 'platform'
-    && (!TICKET_SALES_ENABLED || !ticketTypes || hasSoldTickets);
+    && (!TICKET_SALES_ENABLED || !ticketTypes || hasSoldTickets || hasOpenReservations);
 
   // Some sections mount only after the API response resets the form (e.g. paid tickets).
   const focusSection = useCallback((section: HTMLDivElement | null) => {
@@ -741,6 +743,11 @@ export default function EditEventPage({ params }: Props) {
                       {event?.event_type === 'platform' && hasSoldTickets && (
                         <p className="text-xs text-amber-700 mt-2">
                           Nie możesz zmienić rodzaju wydarzenia, ponieważ bilety zostały już sprzedane.
+                        </p>
+                      )}
+                      {event?.event_type === 'platform' && !hasSoldTickets && hasOpenReservations && (
+                        <p className="text-xs text-amber-700 mt-2">
+                          Nie możesz zmienić rodzaju wydarzenia, gdy trwa rezerwacja biletów.
                         </p>
                       )}
                     </div>

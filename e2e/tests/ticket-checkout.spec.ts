@@ -38,6 +38,52 @@ test.describe('Bilety ze Stripe – lokalne odpowiedzi testowe', () => {
     await expect(page.getByRole('button', { name: 'Kontynuuj w Stripe' })).toHaveCount(0);
   });
 
+  test('Wspólna pula ogranicza koszyk, a zmiana ceny wymaga ponownego potwierdzenia', async ({ page, seed }) => {
+    const id = seed.events.tickets.id;
+    const attempts: Array<{ checkout_key: string; expected_total_cents: number; items: unknown[] }> = [];
+    const shared = { quantity_available: 2, max_per_order: 5, is_on_sale: true, is_sold_out: false };
+    await page.route(`**/api/tickets/event/${id}/types/`, route => route.fulfill({ json: {
+      event: { ...seed.events.tickets, start_date: '2030-10-10T12:00:00Z' },
+      checkout_mode: 'stripe_test', checkout_enabled: true, remaining_capacity: 2,
+      ticket_types: [
+        { ...shared, id: 1, name: 'Normalny', price: attempts.length ? '110.00' : '100.00' },
+        { ...shared, id: 2, name: 'Ulgowy', price: '50.00' },
+      ],
+    } }));
+    await page.route(`**/api/tickets/event/${id}/checkout/`, route => {
+      attempts.push(route.request().postDataJSON());
+      return route.fulfill({ status: 409, json: { code: 'price_changed', message: 'Cena uległa zmianie.' } });
+    });
+    await page.goto(`/bilety/zakup/${id}`);
+    const normal = page.getByRole('spinbutton', { name: /Liczba biletów.*Normalny/ });
+    const reduced = page.getByRole('spinbutton', { name: /Liczba biletów.*Ulgowy/ });
+    const submit = page.getByRole('button', { name: 'Przejdź do płatności testowej Stripe' });
+    for (const amount of [100, 110]) {
+      await normal.fill('2');
+      await expect(reduced).toBeDisabled();
+      await normal.fill('1');
+      await expect(reduced).toHaveAttribute('max', '1');
+      await reduced.fill('1');
+      await page.getByRole('button', { name: 'Przejdź do podsumowania' }).click();
+      await expect(page.getByText(new RegExp(`Razem.*${amount + 50},00`))).toBeVisible();
+      await page.getByLabel('Imię', { exact: true }).fill('Anna');
+      await page.getByLabel('Nazwisko', { exact: true }).fill('Testowa');
+      await submit.click();
+      await expect(page.getByText(/Cena biletu się zmieniła/)).toBeVisible();
+      await expect(submit).toHaveCount(0);
+      expect(attempts.at(-1)).toMatchObject({
+        expected_total_cents: (amount + 50) * 100,
+        items: [
+          { ticket_type_id: 1, quantity: 1, expected_unit_price_cents: amount * 100 },
+          { ticket_type_id: 2, quantity: 1, expected_unit_price_cents: 5000 },
+        ],
+      });
+      if (amount === 100) await page.getByRole('link', { name: 'Sprawdź aktualne ceny' }).click();
+    }
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1].checkout_key).not.toEqual(attempts[0].checkout_key);
+  });
+
   test('Stripe Checkout wymaga łącznie 2 zł i otwiera sesję testową', async ({ page, seed }) => {
     const id = seed.events.tickets.id;
     const url = 'https://checkout.stripe.com/g/pay/cs_test_ticket123#test-fragment';
