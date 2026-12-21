@@ -1,13 +1,15 @@
 'use client';
 
 import { useState, useEffect, use } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { RotateCcw } from 'lucide-react';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
+import { canRefundOrder, isRefundPending } from '@/lib/ticketSales';
+import { formatPln, pluralPl, TICKET_FORMS } from '@/lib/utils/polish';
 
 interface Props {
   params: Promise<{ orderNumber: string }>;
@@ -17,16 +19,20 @@ interface OrderDetail {
   order_number: string;
   status: string;
   total: string;
-  event: { title: string; slug: string };
+  tickets: { ticket_code: string; status: string; ticket_type: { name: string } }[];
+  event: { title: string; slug: string; start_date: string };
 }
 
 export default function RefundRequestPage({ params }: Props) {
   const resolvedParams = use(params);
   const router = useRouter();
   const [redirected, setRedirected] = useState(false);
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const { isAuthenticated, user } = useAuthStore();
   const hydrated = useHydration();
-  const [reason, setReason] = useState('');
+  const client = useQueryClient();
+  const [reason, setReason] = useState('customer_request');
+  const [confirmed, setConfirmed] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [notes, setNotes] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -40,13 +46,17 @@ export default function RefundRequestPage({ params }: Props) {
     }
   }, [hydrated, isAuthenticated, router, resolvedParams.orderNumber, redirected]);
 
-  const { data: order, isLoading } = useQuery({
-    queryKey: ['order-detail', resolvedParams.orderNumber],
+  const { data: order, isLoading, isFetching, isError } = useQuery({
+    queryKey: ['order-detail', resolvedParams.orderNumber, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/tickets/order/${resolvedParams.orderNumber}/`);
+      if (response.data?.order_number !== resolvedParams.orderNumber) throw new Error('Nieprawidłowy numer zamówienia.');
       return response.data as OrderDetail;
     },
-    enabled: hydrated && isAuthenticated,
+    enabled: hydrated && isAuthenticated && !!user && /^[A-Za-z0-9_-]+$/.test(resolvedParams.orderNumber),
+    staleTime: 0,
+    gcTime: 0,
+    refetchInterval: query => isRefundPending(query.state.data) ? 15000 : false,
   });
 
   // Show loading while auth is being checked
@@ -68,14 +78,21 @@ export default function RefundRequestPage({ params }: Props) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!order || !canRefundOrder(order) || !confirmed || isSubmitting || submitted || isFetching || isError) return;
     setIsSubmitting(true);
     setMessage(null);
     try {
       const response = await apiClient.post(`/tickets/refund/${resolvedParams.orderNumber}/`, {
         reason,
         notes,
+        confirm_full_order: true,
       });
-      setMessage(response.data?.message || 'Zwrot został zlecony.');
+      setSubmitted(true);
+      setMessage(response.status === 202 ? 'Zwrot w toku' : response.data?.message || 'Zlecono zwrot całego zamówienia.');
+      for (const key of ['my-tickets', 'ticket-detail', 'order-detail', 'ticket-catalog', 'payment-result']) {
+        client.removeQueries({ queryKey: [key], type: 'inactive' });
+        void client.invalidateQueries({ queryKey: [key] });
+      }
     } catch (error: any) {
       setMessage(getErrorMessage(error, 'Nie udało się zlecić zwrotu.'));
     } finally {
@@ -93,42 +110,59 @@ export default function RefundRequestPage({ params }: Props) {
           </div>
 
           {isLoading ? (
-            <div className="text-gray-600 mb-4">Ładowanie zamówienia...</div>
-          ) : order ? (
-            <div className="text-sm text-gray-600 mb-4">
-              Zamówienie: <span className="font-semibold">{order.order_number}</span> · Status: {order.status} · Suma: {order.total} PLN
-            </div>
-          ) : (
-            <div className="text-gray-600 mb-4">Nie znaleziono zamówienia.</div>
+            <p>Ładowanie zamówienia…</p>
+          ) : !order || isError ? (
+            <p role="alert">Nie udało się pobrać danych zamówienia.</p>
+          ) : isRefundPending(order) ? (
+            <p role="status" className="my-4 rounded-lg bg-amber-50 p-4 text-amber-950">Zwrot w toku</p>
+          ) : order.status === 'refunded' ? (
+            <p role="status" className="my-4">Zamówienie zwrócone</p>
+          ) : !submitted && (
+            <>
+              <h2 className="text-xl">{order.event.title}</h2>
+              <p className="my-2">Zamówienie {order.order_number}</p>
+              <p className="font-semibold">
+                {order.tickets.length} {pluralPl(order.tickets.length, TICKET_FORMS)} · {formatPln(order.total)}
+              </p>
+              <ul className="text-sm space-y-1 my-4 text-slate-700">
+                {order.tickets.map(ticket => (
+                  <li key={ticket.ticket_code}>{ticket.ticket_type.name} · {ticket.ticket_code}</li>
+                ))}
+              </ul>
+              {!canRefundOrder(order) ? (
+                <p>Możesz zwrócić opłacone zamówienie, jeśli wszystkie bilety są ważne i niewykorzystane, a do wydarzenia pozostało ponad 24 godziny.</p>
+              ) : (
+                <form onSubmit={handleSubmit} className="space-y-5">
+                  <label className="block">
+                    Powód zwrotu
+                    <select className="input" value={reason} onChange={e => setReason(e.target.value)}>
+                      <option value="customer_request">Prośba klienta</option>
+                      <option value="event_cancelled">Wydarzenie anulowane</option>
+                      <option value="event_postponed">Wydarzenie przełożone</option>
+                      <option value="duplicate">Duplikat zamówienia</option>
+                      <option value="other">Inny powód</option>
+                    </select>
+                  </label>
+                  <label className="block">
+                    Dodatkowe informacje (opcjonalnie)
+                    <textarea className="input" rows={3} value={notes} onChange={e => setNotes(e.target.value)} />
+                  </label>
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-amber-950">
+                    <p>Zwrot unieważni wszystkie bilety w tym zamówieniu. Nie można zwrócić pojedynczego biletu.</p>
+                    <label className="flex items-center gap-3 mt-4 font-semibold">
+                      <input type="checkbox" required checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
+                      Potwierdzam zwrot całego zamówienia
+                    </label>
+                  </div>
+                  <button type="submit" className="btn-primary" disabled={isSubmitting || !confirmed || isFetching}>
+                    {isSubmitting ? 'Przetwarzanie…' : 'Zwróć całe zamówienie'}
+                  </button>
+                </form>
+              )}
+            </>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <input
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Powód zwrotu"
-              className="w-full border rounded-md px-3 py-2"
-              required
-            />
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Dodatkowe informacje (opcjonalnie)"
-              className="w-full border rounded-md px-3 py-2"
-              rows={4}
-            />
-            <button
-              type="submit"
-              disabled={isSubmitting || !order || order.status !== 'paid'}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-md disabled:opacity-50"
-            >
-              {isSubmitting ? 'Wysyłanie...' : 'Wyślij prośbę o zwrot'}
-            </button>
-          </form>
-
-          {message && (
-            <div className="mt-4 text-sm text-gray-700">{message}</div>
-          )}
+          {message && !isRefundPending(order) && order?.status !== 'refunded' && <p role="status" className="my-4">{message}</p>}
 
           <div className="mt-6">
             <Link href="/moje-bilety" className="text-indigo-600 hover:underline">

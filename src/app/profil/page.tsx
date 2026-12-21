@@ -1,4 +1,5 @@
 'use client';
+import { TICKET_SALES_ENABLED } from '@/lib/ticketSales';
 
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -566,13 +567,15 @@ export default function ProfilePage() {
                       Centrum Rozwoju Organizatora
                     </Link>
                   )}
-                  <Link
-                    href="/bilety/organizator/wyplaty"
-                    className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 text-white border border-emerald-500/30 rounded-lg text-sm font-medium transition-colors"
-                  >
-                    <CreditCard className="w-4 h-4" />
-                    Wypłaty i bilety
-                  </Link>
+                  {TICKET_SALES_ENABLED && organizerData.status === 'approved' && (
+                    <Link
+                      href="/bilety/organizator/wyplaty"
+                      className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 text-white border border-emerald-500/30 rounded-lg text-sm font-medium transition-colors"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      Wypłaty i bilety
+                    </Link>
+                  )}
                 </div>
               </div>
 

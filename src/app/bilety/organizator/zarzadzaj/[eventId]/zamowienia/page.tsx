@@ -5,6 +5,7 @@ import { ClipboardList, AlertTriangle, Ticket } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import React, { useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import { isRefundPending } from '@/lib/ticketSales';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
 
@@ -60,10 +61,13 @@ const formatDateTime = (value: string) => {
 
 const statusLabel: Record<string, string> = {
   pending: 'Oczekujące',
+  processing: 'Przetwarzane',
+  expired: 'Wygasłe',
+  cancelled: 'Anulowane',
   paid: 'Opłacone',
   failed: 'Nieudane',
   refunded: 'Zwrócone',
-  partial_refund: 'Częściowy zwrot',
+  partially_refunded: 'Częściowy zwrot',
 };
 
 const statusClass: Record<string, string> = {
@@ -71,13 +75,13 @@ const statusClass: Record<string, string> = {
   paid: 'bg-emerald-100 text-emerald-700',
   failed: 'bg-red-100 text-red-700',
   refunded: 'bg-slate-100 text-slate-700',
-  partial_refund: 'bg-blue-100 text-blue-700',
+  partially_refunded: 'bg-blue-100 text-blue-700',
 };
 
 export default function OrganizerOrdersPage({ params }: Props) {
   const { eventId } = React.use(params);
   const router = useRouter();
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, user } = useAuthStore();
   const hydrated = useHydration();
 
   useEffect(() => {
@@ -87,18 +91,21 @@ export default function OrganizerOrdersPage({ params }: Props) {
   }, [hydrated, isAuthenticated, router]);
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['organizer-orders', eventId],
+    queryKey: ['organizer-orders', eventId, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/tickets/organizer/event/${eventId}/orders/`);
       return response.data as OrdersResponse;
     },
-    enabled: isAuthenticated && !!eventId,
+    enabled: hydrated && isAuthenticated && !!user && !!eventId,
+    staleTime: 0,
+    refetchInterval: query => query.state.data?.orders.some(isRefundPending) ? 15000 : false,
   });
 
   const orders = data?.orders || [];
   const totalOrders = data?.total || 0;
   const totalRevenue = useMemo(() => {
     return orders.reduce((sum, order) => {
+      if (order.status !== 'paid') return sum;
       const val = typeof order.total === 'string' ? Number(order.total) : order.total;
       return sum + (Number.isNaN(val) ? 0 : val);
     }, 0);
@@ -146,7 +153,7 @@ export default function OrganizerOrdersPage({ params }: Props) {
                   <div className="text-2xl font-semibold text-gray-900">{totalOrders}</div>
                 </div>
                 <div className="rounded-lg border border-gray-200 p-4">
-                  <div className="text-sm text-gray-500">Łączna sprzedaż</div>
+                  <div className="text-sm text-gray-500">Sprzedaż brutto (opłacone zamówienia)</div>
                   <div className="text-2xl font-semibold text-gray-900">{formatCurrency(totalRevenue)}</div>
                 </div>
               </div>
@@ -165,10 +172,10 @@ export default function OrganizerOrdersPage({ params }: Props) {
                         <div className="flex items-center gap-2">
                           <span
                             className={`px-2 py-1 rounded-full text-xs font-medium ${
-                              statusClass[order.status] || 'bg-gray-100 text-gray-700'
+                              isRefundPending(order) ? 'bg-amber-50 text-amber-900' : statusClass[order.status] || 'bg-gray-100 text-gray-700'
                             }`}
                           >
-                            {statusLabel[order.status] || order.status}
+                            {isRefundPending(order) ? 'Zwrot w toku' : statusLabel[order.status] || order.status}
                           </span>
                           <span className="text-sm text-gray-500">{formatDateTime(order.created_at)}</span>
                         </div>
@@ -185,7 +192,7 @@ export default function OrganizerOrdersPage({ params }: Props) {
                         </div>
                         <div>
                           <div className="text-xs text-gray-500">Wypłata organizatora</div>
-                          <div className="font-medium text-gray-900">{formatCurrency(order.organizer_payout)}</div>
+                          <div className="font-medium text-gray-900">{order.status === 'paid' ? formatCurrency(order.organizer_payout) : '—'}</div>
                         </div>
                       </div>
 
@@ -199,7 +206,7 @@ export default function OrganizerOrdersPage({ params }: Props) {
                             <div key={ticket.id} className="flex items-center justify-between rounded-md border border-gray-100 p-2">
                               <div>
                                 <div className="text-sm font-medium text-gray-900">{ticket.ticket_type.name}</div>
-                                <div className="text-xs text-gray-500">{ticket.ticket_code}</div>
+                                {!isRefundPending(order) && <div className="text-xs text-gray-500">{ticket.ticket_code}</div>}
                               </div>
                               <div className="text-sm text-gray-700">{formatCurrency(ticket.ticket_type.price)}</div>
                             </div>

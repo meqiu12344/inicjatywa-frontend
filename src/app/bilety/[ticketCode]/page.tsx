@@ -8,12 +8,14 @@ import { Calendar, MapPin, QrCode } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import QRCode from 'qrcode';
+import { isRefundPending, ticketQrPayload } from '@/lib/ticketSales';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 
 interface TicketDetail {
   ticket_code: string;
+  qr_code?: string | null;
   status: string;
   purchase_date: string;
   ticket_type: { name: string; price: number };
@@ -33,7 +35,7 @@ export default function TicketViewPage({ params }: Props) {
   const resolvedParams = use(params);
   const router = useRouter();
   const [redirected, setRedirected] = useState(false);
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const { isAuthenticated, user } = useAuthStore();
   const hydrated = useHydration();
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
 
@@ -51,24 +53,27 @@ export default function TicketViewPage({ params }: Props) {
   }, [hydrated, isAuthenticated, router, resolvedParams.ticketCode, redirected]);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['ticket-detail', resolvedParams.ticketCode],
+    queryKey: ['ticket-detail', resolvedParams.ticketCode, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/tickets/ticket/${resolvedParams.ticketCode}/`);
       return response.data as TicketDetail;
     },
-    enabled: hydrated && isAuthenticated,
+    enabled: hydrated && isAuthenticated && !!user,
+    staleTime: 0,
+    gcTime: 0,
+    refetchInterval: query => isRefundPending(query.state.data) ? 15000 : false,
   });
+  const qrPayload = ticketQrPayload(data);
 
   useEffect(() => {
-    if (!hydrated || !isAuthenticated) return;
-    if (!data?.ticket_code) {
-      setQrDataUrl(null);
-      return;
-    }
-    QRCode.toDataURL(data.ticket_code, { width: 256, margin: 1 })
-      .then(setQrDataUrl)
-      .catch(() => setQrDataUrl(null));
-  }, [data?.ticket_code, hydrated, isAuthenticated]);
+    setQrDataUrl(null);
+    if (!hydrated || !isAuthenticated || !qrPayload) return;
+    let active = true;
+    QRCode.toDataURL(qrPayload, { width: 320, margin: 4 })
+      .then(url => { if (active) setQrDataUrl(url); })
+      .catch(() => { if (active) setQrDataUrl(null); });
+    return () => { active = false; };
+  }, [qrPayload, hydrated, isAuthenticated]);
 
   // Show loading while auth is being checked
   if (!hydrated) {
@@ -100,18 +105,31 @@ export default function TicketViewPage({ params }: Props) {
             <div className="text-gray-600">Ładowanie biletu...</div>
           ) : data ? (
             <div className="space-y-4">
-              <div className="flex items-center justify-center">
-                {qrDataUrl ? (
-                  <img src={qrDataUrl} alt="QR Code" className="w-48 h-48" />
-                ) : (
-                  <div className="w-48 h-48 flex items-center justify-center bg-gray-100 rounded">
-                    <QrCode className="w-16 h-16 text-gray-400" />
-                  </div>
-                )}
-              </div>
-              <div className="text-sm text-gray-600">
-                Kod biletu: <span className="font-semibold">{data.ticket_code}</span>
-              </div>
+              {isRefundPending(data) ? (
+                <div role="status" className="rounded-lg bg-amber-50 p-4 text-amber-950">
+                  <p className="font-semibold">Zwrot w toku</p>
+                  <p>Do czasu zakończenia zwrotu nie możesz użyć biletu.</p>
+                </div>
+              ) : qrPayload ? (
+                <div className="flex items-center justify-center">
+                  {qrDataUrl ? (
+                    <img src={qrDataUrl} alt="Kod QR biletu" className="w-48 h-48" />
+                  ) : (
+                    <div className="w-48 h-48 flex items-center justify-center bg-gray-100 rounded">
+                      <QrCode className="w-16 h-16 text-gray-400" />
+                    </div>
+                  )}
+                </div>
+              ) : data.status === 'valid' ? (
+                <p role="status">Kod QR jest chwilowo niedostępny.</p>
+              ) : (
+                <p role="status">Ten bilet nie uprawnia już do wejścia na wydarzenie.</p>
+              )}
+              {qrPayload && (
+                <div className="text-sm text-gray-600">
+                  Kod biletu: <span className="font-semibold">{data.ticket_code}</span>
+                </div>
+              )}
               <div className="text-lg font-semibold text-gray-900">{data.event.title}</div>
               <div className="text-gray-600 flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-indigo-500" />

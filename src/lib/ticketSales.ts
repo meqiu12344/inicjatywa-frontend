@@ -1,0 +1,182 @@
+import { getPublicApiBaseUrl, getSiteUrl, IS_TEST_ENV } from '@/lib/env';
+
+const site = getSiteUrl();
+const api = getPublicApiBaseUrl();
+const matchesBrowser = typeof window === 'undefined' || window.location.origin === site;
+const local = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/;
+
+// Flaga testowa nigdy nie odblokowuje produkcji. Backend osobno zatwierdza każde zamówienie.
+export const TICKET_TEST_ENABLED = IS_TEST_ENV
+  && process.env.NEXT_PUBLIC_TICKET_SALES_ENABLED === 'true'
+  && matchesBrowser
+  && ((site === 'https://test.inicjatywakatolicka.pl' && api === 'https://api-test.inicjatywakatolicka.pl')
+    || (local.test(site) && local.test(api)));
+
+export const TICKET_LIVE_ENABLED = process.env.NEXT_PUBLIC_APP_ENV === 'production'
+  && process.env.NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED === 'true'
+  && matchesBrowser
+  && !!process.env.NEXT_PUBLIC_SITE_URL
+  && !!(process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL)
+  && site === 'https://inicjatywakatolicka.pl'
+  && api === 'https://api.inicjatywakatolicka.pl';
+
+export const TICKET_SALES_ENABLED = TICKET_TEST_ENABLED || TICKET_LIVE_ENABLED;
+export const TICKET_SALES_DISABLED_MESSAGE = 'Zakup biletów jest tymczasowo wyłączony do czasu weryfikacji tej funkcji.';
+
+export function supportsTicketMode(mode: TicketCatalog['checkout_mode']) {
+  return mode === 'stripe_live' ? TICKET_LIVE_ENABLED
+    : (mode === 'simulation' || mode === 'stripe_test') && TICKET_TEST_ENABLED;
+}
+
+export interface SaleTicket {
+  id: number;
+  name: string;
+  description?: string;
+  price: string;
+  quantity_available: number;
+  max_per_order: number;
+  sales_start?: string;
+  sales_end?: string;
+  is_on_sale: boolean;
+  is_sold_out: boolean;
+}
+
+export interface TicketCatalog {
+  event: {
+    id: number;
+    title: string;
+    slug: string;
+    start_date: string;
+    location: { name: string; city: string } | null;
+  };
+  ticket_types: SaleTicket[];
+  checkout_enabled: boolean;
+  checkout_message?: string;
+  checkout_mode: 'simulation' | 'stripe_test' | 'stripe_live' | 'disabled';
+}
+
+export interface OrganizerPayouts {
+  checkout_mode: TicketCatalog['checkout_mode'];
+  stripe_available: boolean;
+  payout_account: {
+    connected: boolean;
+    is_ready: boolean;
+    charges_enabled: boolean;
+    payouts_enabled: boolean;
+    details_submitted: boolean;
+  } | null;
+}
+
+export function payoutState(data: OrganizerPayouts) {
+  if (!supportsTicketMode(data.checkout_mode)) return 'disabled';
+  if (data.checkout_mode === 'simulation') return 'simulation';
+  if (data.stripe_available !== true) return 'disabled';
+  if (!data.payout_account?.connected) return 'new';
+  if (data.payout_account.is_ready) return 'ready';
+  return data.payout_account.details_submitted ? 'pending' : 'incomplete';
+}
+
+export function connectDestination(data: OrganizerPayouts, url: unknown) {
+  const state = payoutState(data);
+  if (state !== 'new' && state !== 'incomplete' && state !== 'pending') return null;
+  if (typeof url !== 'string' || !/^https:\/\/(?:connect|accounts)\.stripe\.com\/(?!\/)/.test(url)
+    || /[\\\s]/.test(url)) return null;
+  if (data.checkout_mode === 'stripe_live' && /(?:^|\/)test(?:_|[/?#]|$)/i.test(url)) return null;
+  return url;
+}
+
+export function connectErrorMessage(code: unknown) {
+  switch (code) {
+    case 'stripe_platform_setup_required':
+      return 'Administrator platformy musi dokończyć konfigurację Stripe Connect. Skontaktuj się z nim przed kolejną próbą.';
+    case 'stripe_access_denied':
+      return 'Platforma nie ma wymaganych uprawnień w Stripe. Poproś administratora o sprawdzenie uprawnień Stripe Connect.';
+    default:
+      return 'Nie udało się otworzyć formularza Stripe. Spróbuj ponownie lub skontaktuj się z administratorem platformy.';
+  }
+}
+
+export function ticketLimit(ticket: SaleTicket) {
+  return ticket.is_on_sale && !ticket.is_sold_out && Number(ticket.price) >= 0.50
+    ? Math.max(0, Math.min(ticket.max_per_order, ticket.quantity_available, 50))
+    : 0;
+}
+
+export function checkoutBlock(catalog: TicketCatalog, verified: boolean) {
+  if (!TICKET_SALES_ENABLED) return TICKET_SALES_DISABLED_MESSAGE;
+  if (!verified) return 'Potwierdź adres e-mail na swoim koncie przed zakupem biletów.';
+  if (catalog.checkout_enabled !== true || !supportsTicketMode(catalog.checkout_mode)
+    || !catalog.ticket_types.some(ticket => ticketLimit(ticket) > 0)) {
+    return catalog.checkout_message || 'Sprzedaż biletów na to wydarzenie nie jest teraz dostępna.';
+  }
+  return null;
+}
+
+export function paymentNotice(mode: TicketCatalog['checkout_mode']) {
+  if (mode === 'stripe_live') return 'Płatność obsługuje Stripe. Po jej potwierdzeniu bilet znajdziesz w sekcji „Moje bilety”.';
+  return mode === 'simulation'
+    ? 'Symulacja zakupu. Nie pobierzemy pieniędzy ani danych karty.'
+    : 'Testowa płatność Stripe. Użyj wyłącznie testowych danych karty.';
+}
+
+export interface TicketBasket {
+  checkout_key: string;
+  items: { ticket_type_id: number; quantity: number; price: string }[];
+}
+
+export function basketTotal(items: TicketBasket['items']) {
+  return items.reduce((sum, item) => sum + item.quantity * Math.round(Number(item.price) * 100), 0) / 100;
+}
+
+export function minimumOrderMessage(mode: TicketCatalog['checkout_mode'], total: number) {
+  return (mode === 'stripe_test' || mode === 'stripe_live') && total < 2
+    ? 'Minimalna wartość zamówienia przy płatności Stripe wynosi 2 zł.'
+    : null;
+}
+
+export function basketKey(eventId: string, userId: number) {
+  return `ticketSelections:${userId}:${eventId}`;
+}
+
+export function validBasket(basket: TicketBasket | null, catalog: TicketCatalog): basket is TicketBasket {
+  if (!basket?.checkout_key || !Array.isArray(basket.items) || !basket.items.length) return false;
+  const seen = new Set<number>();
+  return basket.items.every(item => {
+    const ticket = catalog.ticket_types.find(type => type.id === item?.ticket_type_id);
+    if (!ticket || seen.has(ticket.id)) return false;
+    seen.add(ticket.id);
+    return Number.isInteger(item.quantity) && item.quantity > 0 && item.quantity <= ticketLimit(ticket)
+      && ticket.price === item.price;
+  });
+}
+
+export function checkoutDestination(mode: TicketCatalog['checkout_mode'], order: string, url: string) {
+  if (!supportsTicketMode(mode) || typeof order !== 'string' || !/^TKT-[a-zA-Z0-9-]+$/.test(order)) return null;
+  if (mode === 'simulation') {
+    return url === `/bilety/zakup/symulacja?order_number=${order}` ? url : null;
+  }
+  // Zachowaj pełny fragment sesji Stripe, ale wymagaj właściwego trybu płatności i hosta.
+  if (typeof url !== 'string' || /[\\\s]/.test(url)) return null;
+  const session = /^https:\/\/checkout\.stripe\.com\/[cg]\/pay\/cs_(test|live)_[a-zA-Z0-9]+(?:[?#].*)?$/.exec(url);
+  return session?.[1] === (mode === 'stripe_live' ? 'live' : 'test') ? url : null;
+}
+
+export function isAwaitingPayment(status?: string) {
+  return status === 'pending' || status === 'processing';
+}
+
+export function isRefundPending(value?: { status: string; tickets?: { status: string }[] }) {
+  // Zamówienie pozostaje opłacone do czasu potwierdzenia zwrotu przez Stripe.
+  return value?.status === 'refund_pending' || value?.tickets?.some(ticket => ticket.status === 'refund_pending') === true;
+}
+
+export function ticketQrPayload(ticket?: { status: string; order_status?: string; qr_code?: string | null }) {
+  if (ticket?.status !== 'valid' || (ticket.order_status && ticket.order_status !== 'paid')) return null;
+  // Brak danych QR z API nie pozwala zastąpić ich numerem biletu.
+  return typeof ticket.qr_code === 'string' && ticket.qr_code.trim() ? ticket.qr_code : null;
+}
+
+export function canRefundOrder(order: { status: string; event: { start_date: string }; tickets?: { status: string }[] }) {
+  return order.status === 'paid' && Date.parse(order.event.start_date) > Date.now() + 24 * 60 * 60 * 1000
+    && (!order.tickets || (order.tickets.length > 0 && order.tickets.every(ticket => ticket.status === 'valid')));
+}

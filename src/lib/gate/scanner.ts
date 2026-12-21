@@ -98,6 +98,7 @@ export async function fetchManifest(eventId: number, token: string): Promise<Gat
     headers: { 'X-Gate-Token': token },
   });
   const manifest = res.data as GateManifest;
+  if (manifest.event_id !== eventId) throw new Error('Token bramki nie pasuje do tego wydarzenia.');
   localStorage.setItem(manifestKey(eventId), JSON.stringify(manifest));
   return manifest;
 }
@@ -107,7 +108,8 @@ export function getCachedManifest(eventId: number): GateManifest | null {
   const raw = localStorage.getItem(manifestKey(eventId));
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as GateManifest;
+    const manifest = JSON.parse(raw) as GateManifest;
+    return manifest.event_id === eventId ? manifest : null;
   } catch {
     return null;
   }
@@ -143,6 +145,7 @@ async function verifyOffline(
 
   // Podpisany token Ed25519
   if (code.includes('.') && !code.includes(':')) {
+    if (!manifest.public_key || code.split('.').length !== 2) return null;
     const [message, sig] = code.split('.', 2);
     const payload = decodeJsonPayload(message);
     if (!payload) return null;
@@ -167,6 +170,7 @@ async function verifyOffline(
   }
 
   // Opaque hash (bez podpisu) — tylko przynależność do manifestu
+  if (manifest.signing_enabled) return null;
   const hash = code.replace('TICKET:', '');
   return validSet.has(hash) ? { tid: hash } : null;
 }
@@ -246,18 +250,17 @@ export async function scan(
     return { result: 'invalid', admit: false, is_duplicate: false, offline: true, message: 'Brak manifestu offline. Zsynchronizuj online.' };
   }
 
-  const verified = await verifyOffline(code, manifest);
+  const verified = await verifyOffline(code, manifest).catch(() => null);
   if (!verified) {
-    enqueueScan(eventId, { code, scanned_at: scannedAt, client_nonce: nonce });
     return { result: 'invalid', admit: false, is_duplicate: false, offline: true, message: 'Bilet nieważny (offline)' };
   }
 
   const firstUse = markUsedOffline(eventId, verified.tid);
-  enqueueScan(eventId, { code, scanned_at: scannedAt, client_nonce: nonce });
 
   if (!firstUse) {
     return { result: 'already_used', admit: false, is_duplicate: true, offline: true, message: 'Bilet już zeskanowany na tej bramce (offline)' };
   }
+  enqueueScan(eventId, { code, scanned_at: scannedAt, client_nonce: nonce });
   return { result: 'admit', admit: true, is_duplicate: false, offline: true, message: 'Wpuszczono (offline — do potwierdzenia)' };
 }
 
@@ -274,7 +277,6 @@ export async function reconcile(eventId: number): Promise<{ synced: number } | n
       { headers: { 'X-Gate-Token': token } }
     );
     saveQueue(eventId, []);
-    localStorage.removeItem(usedOfflineKey(eventId));
     return { synced: queue.length };
   } catch {
     return null; // zostaw kolejkę do następnej próby

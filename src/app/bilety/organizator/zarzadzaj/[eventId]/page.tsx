@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
+import { supportsTicketMode, TICKET_TEST_ENABLED, type TicketCatalog } from '@/lib/ticketSales';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -16,6 +17,7 @@ interface Props {
 interface TicketType {
   id: number;
   name: string;
+  description?: string;
   price: number;
   quantity_total: number;
   quantity_sold: number;
@@ -29,6 +31,9 @@ interface TicketType {
 
 interface TicketTypesResponse {
   ticket_types: TicketType[];
+  checkout_mode: TicketCatalog['checkout_mode'];
+  stripe_connected: boolean;
+  can_manage_payouts: boolean;
 }
 
 const formatCurrency = (value: number) => {
@@ -52,7 +57,7 @@ const formatDate = (value?: string | null) => {
 export default function OrganizerManageTicketsPage({ params }: Props) {
   const resolvedParams = use(params);
   const router = useRouter();
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, isOrganizer, user } = useAuthStore();
   const hydrated = useHydration();
   const queryClient = useQueryClient();
   const [formMessage, setFormMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -91,13 +96,16 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
   }, [hydrated, isAuthenticated, router]);
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['ticket-types', resolvedParams.eventId],
+    queryKey: ['organizer-ticket-types', resolvedParams.eventId, user?.id],
     queryFn: async () => {
-      const response = await apiClient.get(`/tickets/event/${resolvedParams.eventId}/types/`);
+      const response = await apiClient.get(`/tickets/organizer/event/${resolvedParams.eventId}/`);
       return response.data as TicketTypesResponse;
     },
-    enabled: isAuthenticated && !!resolvedParams.eventId,
+    enabled: hydrated && isAuthenticated && !!resolvedParams.eventId,
+    staleTime: 0,
   });
+
+  const canEdit = !!data && supportsTicketMode(data.checkout_mode);
 
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -129,7 +137,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
         is_active: true,
         is_hidden: false,
       });
-      queryClient.invalidateQueries({ queryKey: ['ticket-types', resolvedParams.eventId] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-ticket-types', resolvedParams.eventId] });
     },
     onError: (error) => {
       setFormMessage({ type: 'error', text: getErrorMessage(error, 'Nie udało się dodać biletu.') });
@@ -141,7 +149,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
       return apiClient.delete(`/tickets/organizer/event/${resolvedParams.eventId}/types/${typeId}/`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['ticket-types', resolvedParams.eventId] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-ticket-types', resolvedParams.eventId] });
     },
     onError: (error: any) => {
       const message = getErrorMessage(error, 'Nie udało się usunąć biletu.');
@@ -156,7 +164,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
     onSuccess: () => {
       setFormMessage({ type: 'success', text: 'Bilet został zaktualizowany.' });
       setEditingId(null);
-      queryClient.invalidateQueries({ queryKey: ['ticket-types', resolvedParams.eventId] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-ticket-types', resolvedParams.eventId] });
     },
     onError: (error) => {
       setFormMessage({ type: 'error', text: getErrorMessage(error, 'Nie udało się zaktualizować biletu.') });
@@ -168,7 +176,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
     const toTimePart = (iso?: string | null) => iso ? iso.slice(11, 16) : '';
     setEditFormData({
       name: type.name,
-      description: '',
+      description: type.description || '',
       price: String(type.price),
       quantity: String(type.quantity_total),
       max_per_order: String(type.max_per_order),
@@ -254,7 +262,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
             <div className="text-sm text-gray-600">
               Wydarzenie ID: <strong>{resolvedParams.eventId}</strong>
             </div>
-            <div className="flex gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <Link
                 href={`/bilety/skaner/${resolvedParams.eventId}`}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
@@ -294,135 +302,157 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
 
           {!isLoading && !isError && (
             <>
-              <div className="mb-8 rounded-lg border border-gray-200 p-5">
-                <div className="flex items-center gap-2 mb-4">
-                  <Plus className="w-5 h-5 text-indigo-600" />
-                  <h2 className="text-lg font-semibold text-gray-900">Dodaj typ biletu</h2>
-                </div>
-                <form onSubmit={handleCreate} className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Nazwa biletu</label>
-                      <input
-                        value={formData.name}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
-                        className="input w-full"
-                        placeholder="np. Standard"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Cena (PLN)</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={formData.price}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, price: e.target.value }))}
-                        className="input w-full"
-                        placeholder="0.00"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Opis</label>
-                    <input
-                      value={formData.description}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
-                      className="input w-full"
-                      placeholder="Krótki opis"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Pula</label>
-                      <input
-                        type="number"
-                        value={formData.quantity}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, quantity: e.target.value }))}
-                        className="input w-full"
-                        placeholder="100"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Max na zamówienie</label>
-                      <input
-                        type="number"
-                        value={formData.max_per_order}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, max_per_order: e.target.value }))}
-                        className="input w-full"
-                        placeholder="5"
-                      />
-                    </div>
-                    <div className="flex items-center gap-4">
-                      <label className="flex items-center gap-2 text-sm text-gray-700">
-                        <input
-                          type="checkbox"
-                          checked={formData.is_active}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, is_active: e.target.checked }))}
-                        />
-                        Aktywny
-                      </label>
-                      <label className="flex items-center gap-2 text-sm text-gray-700">
-                        <input
-                          type="checkbox"
-                          checked={formData.is_hidden}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, is_hidden: e.target.checked }))}
-                        />
-                        Ukryty
-                      </label>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Sprzedaż od</label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="date"
-                          value={formData.sales_start_date}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, sales_start_date: e.target.value }))}
-                          className="input w-full"
-                        />
-                        <input
-                          type="time"
-                          value={formData.sales_start_time}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, sales_start_time: e.target.value }))}
-                          className="input w-full"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Sprzedaż do</label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="date"
-                          value={formData.sales_end_date}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, sales_end_date: e.target.value }))}
-                          className="input w-full"
-                        />
-                        <input
-                          type="time"
-                          value={formData.sales_end_time}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, sales_end_time: e.target.value }))}
-                          className="input w-full"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {formMessage && (
-                    <div className={formMessage.type === 'success' ? 'text-emerald-600 text-sm' : 'text-red-600 text-sm'}>
-                      {formMessage.text}
-                    </div>
+              {!canEdit ? (
+                <p className="mb-6 rounded-lg bg-amber-50 p-4 text-sm text-amber-950">
+                  Sprzedaż biletów przez platformę jest wyłączona. Możesz przeglądać dotychczasowe bilety i zamówienia.
+                </p>
+              ) : data.checkout_mode !== 'simulation' && (
+                <section className="mb-6 rounded-lg border border-indigo-100 bg-indigo-50 p-4 text-sm text-indigo-950">
+                  <h2 className="font-semibold">{TICKET_TEST_ENABLED ? 'Płatności testowe' : 'Płatności Stripe'}</h2>
+                  <p className="mt-1">
+                    {data.stripe_connected
+                      ? 'Konto Stripe organizatora jest gotowe do płatności.'
+                      : 'Aby kupujący mogli zapłacić za bilety, organizator wydarzenia musi dokończyć konfigurację konta Stripe.'}
+                  </p>
+                  {data.can_manage_payouts && isOrganizer() && (
+                    <Link className="mt-2 inline-block font-semibold text-indigo-700 hover:underline" href="/bilety/organizator/wyplaty">
+                      {data.stripe_connected ? 'Sprawdź status konta Stripe'
+                        : TICKET_TEST_ENABLED ? 'Skonfiguruj testowe konto Stripe' : 'Skonfiguruj konto Stripe'}
+                    </Link>
                   )}
+                </section>
+              )}
+              {canEdit && (
+                <div className="mb-8 rounded-lg border border-gray-200 p-5">
+                  <div className="flex items-center gap-2 mb-4">
+                    <Plus className="w-5 h-5 text-indigo-600" />
+                    <h2 className="text-lg font-semibold text-gray-900">Dodaj typ biletu</h2>
+                  </div>
+                  <form onSubmit={handleCreate} className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Nazwa biletu</label>
+                        <input
+                          value={formData.name}
+                          onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
+                          className="input w-full"
+                          placeholder="np. Standard"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Cena (PLN)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          required min="0.50" value={formData.price}
+                          onChange={(e) => setFormData((prev) => ({ ...prev, price: e.target.value }))}
+                          className="input w-full"
+                          placeholder="0.00"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">Opis</label>
+                      <input
+                        value={formData.description}
+                        onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
+                        className="input w-full"
+                        placeholder="Krótki opis"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Pula</label>
+                        <input
+                          type="number"
+                          required min="1" value={formData.quantity}
+                          onChange={(e) => setFormData((prev) => ({ ...prev, quantity: e.target.value }))}
+                          className="input w-full"
+                          placeholder="100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Max na zamówienie</label>
+                        <input
+                          type="number"
+                          required min="1" max="50" value={formData.max_per_order}
+                          onChange={(e) => setFormData((prev) => ({ ...prev, max_per_order: e.target.value }))}
+                          className="input w-full"
+                          placeholder="5"
+                        />
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <label className="flex items-center gap-2 text-sm text-gray-700">
+                          <input
+                            type="checkbox"
+                            checked={formData.is_active}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, is_active: e.target.checked }))}
+                          />
+                          Aktywny
+                        </label>
+                        <label className="flex items-center gap-2 text-sm text-gray-700">
+                          <input
+                            type="checkbox"
+                            checked={formData.is_hidden}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, is_hidden: e.target.checked }))}
+                          />
+                          Ukryty
+                        </label>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Sprzedaż od</label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="date"
+                            value={formData.sales_start_date}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, sales_start_date: e.target.value }))}
+                            className="input w-full"
+                          />
+                          <input
+                            type="time"
+                            value={formData.sales_start_time}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, sales_start_time: e.target.value }))}
+                            className="input w-full"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Sprzedaż do</label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="date"
+                            value={formData.sales_end_date}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, sales_end_date: e.target.value }))}
+                            className="input w-full"
+                          />
+                          <input
+                            type="time"
+                            value={formData.sales_end_time}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, sales_end_time: e.target.value }))}
+                            className="input w-full"
+                          />
+                        </div>
+                      </div>
+                    </div>
 
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    disabled={createMutation.isPending}
-                  >
-                    {createMutation.isPending ? 'Dodawanie...' : 'Dodaj bilet'}
-                  </button>
-                </form>
-              </div>
+                    {formMessage && (
+                      <div className={formMessage.type === 'success' ? 'text-emerald-600 text-sm' : 'text-red-600 text-sm'}>
+                        {formMessage.text}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      className="btn btn-primary"
+                      disabled={createMutation.isPending}
+                    >
+                      {createMutation.isPending ? 'Dodawanie...' : 'Dodaj bilet'}
+                    </button>
+                  </form>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                 <div className="rounded-lg border border-gray-200 p-4">
@@ -445,7 +475,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                 <div className="space-y-4">
                   {ticketTypes.map((type) => (
                     <div key={type.id} className="border border-gray-200 rounded-lg p-4">
-                      {editingId === type.id ? (
+                      {canEdit && editingId === type.id ? (
                         <form onSubmit={(e) => handleUpdate(e, type.id)} className="space-y-4">
                           <div className="flex items-center justify-between mb-2">
                             <h3 className="font-semibold text-gray-900">Edytuj: {type.name}</h3>
@@ -460,7 +490,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                             </div>
                             <div>
                               <label className="block text-sm font-medium text-gray-700 mb-1">Cena (PLN)</label>
-                              <input type="number" step="0.01" value={editFormData.price} onChange={(e) => setEditFormData((p) => ({ ...p, price: e.target.value }))} className="input w-full" />
+                              <input type="number" step="0.01" required min="0.50" value={editFormData.price} onChange={(e) => setEditFormData((p) => ({ ...p, price: e.target.value }))} className="input w-full" />
                             </div>
                           </div>
                           <div>
@@ -470,11 +500,11 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                             <div>
                               <label className="block text-sm font-medium text-gray-700 mb-1">Pula</label>
-                              <input type="number" value={editFormData.quantity} onChange={(e) => setEditFormData((p) => ({ ...p, quantity: e.target.value }))} className="input w-full" />
+                              <input type="number" required min="1" value={editFormData.quantity} onChange={(e) => setEditFormData((p) => ({ ...p, quantity: e.target.value }))} className="input w-full" />
                             </div>
                             <div>
                               <label className="block text-sm font-medium text-gray-700 mb-1">Max na zamówienie</label>
-                              <input type="number" value={editFormData.max_per_order} onChange={(e) => setEditFormData((p) => ({ ...p, max_per_order: e.target.value }))} className="input w-full" />
+                              <input type="number" required min="1" max="50" value={editFormData.max_per_order} onChange={(e) => setEditFormData((p) => ({ ...p, max_per_order: e.target.value }))} className="input w-full" />
                             </div>
                             <div className="flex items-center gap-4 pt-6">
                               <label className="flex items-center gap-2 text-sm text-gray-700">
@@ -522,26 +552,30 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                             </div>
                             <div className="flex items-center gap-3">
                               <div className="text-sm text-gray-600">{formatCurrency(type.price)}</div>
-                              <button
-                                type="button"
-                                onClick={() => handleEditStart(type)}
-                                className="text-indigo-600 hover:text-indigo-800 text-sm flex items-center gap-1"
-                              >
-                                <Pencil className="w-4 h-4" />
-                                Edytuj
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const confirmed = window.confirm('Na pewno usunąć ten typ biletu?');
-                                  if (confirmed) deleteMutation.mutate(type.id);
-                                }}
-                                className="text-red-600 hover:text-red-800 text-sm flex items-center gap-1"
-                                disabled={deleteMutation.isPending}
-                              >
-                                <Trash2 className="w-4 h-4" />
-                                Usuń
-                              </button>
+                              {canEdit && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleEditStart(type)}
+                                    className="text-indigo-600 hover:text-indigo-800 text-sm flex items-center gap-1"
+                                  >
+                                    <Pencil className="w-4 h-4" />
+                                    Edytuj
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const confirmed = window.confirm('Na pewno usunąć ten typ biletu?');
+                                      if (confirmed) deleteMutation.mutate(type.id);
+                                    }}
+                                    className="text-red-600 hover:text-red-800 text-sm flex items-center gap-1"
+                                    disabled={deleteMutation.isPending}
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                    Usuń
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </div>
 

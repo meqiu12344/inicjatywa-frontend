@@ -1,4 +1,5 @@
 'use client';
+import { TICKET_SALES_ENABLED } from '@/lib/ticketSales';
 
 import { useCallback, useEffect, useState } from 'react';
 import type { KeyboardEvent, ClipboardEvent } from 'react';
@@ -119,12 +120,13 @@ export default function EditEventPage({ params }: Props) {
   });
 
   const { data: ticketTypes } = useQuery({
-    queryKey: ['ticket-types', eventId],
+    queryKey: ['organizer-ticket-types', resolvedParams.id, user?.id],
     queryFn: async () => {
-      const response = await apiClient.get(`/tickets/event/${eventId}/types/`);
-      return response.data?.ticket_types || [];
+      const response = await apiClient.get(`/tickets/organizer/event/${eventId}/`);
+      return response.data;
     },
-    enabled: !!eventId,
+    select: data => data.ticket_types || [],
+    enabled: !!eventId && event?.event_type === 'platform' && !!user,
   });
 
   const {
@@ -178,6 +180,8 @@ export default function EditEventPage({ params }: Props) {
   const watchAll = watch();
   const isTicketsDisabled = watchEventType !== 'platform';
   const hasSoldTickets = (ticketTypes || []).some((t: any) => (t.quantity_sold ?? 0) > 0);
+  const lockTicketType = event?.event_type === 'platform'
+    && (!TICKET_SALES_ENABLED || !ticketTypes || hasSoldTickets);
 
   // Some sections mount only after the API response resets the form (e.g. paid tickets).
   const focusSection = useCallback((section: HTMLDivElement | null) => {
@@ -546,6 +550,9 @@ export default function EditEventPage({ params }: Props) {
 
   const updateMutation = useMutation({
     mutationFn: async (data: EditEventFormData) => {
+      if (!TICKET_SALES_ENABLED && event?.event_type !== 'platform' && data.event_type === 'platform') {
+        throw new Error('Sprzedaż przez platformę jest wyłączona.');
+      }
       // Omitting the country would recreate an unchanged foreign venue in Poland.
       const venue = event?.location;
       const sameForeignVenue = locationType === 'foreign' && venue && /^[A-Z]{2}$/.test(venue.country)
@@ -553,7 +560,7 @@ export default function EditEventPage({ params }: Props) {
       const payload = {
         title: data.title,
         description: description,
-        event_type: data.event_type,
+        event_type: lockTicketType ? 'platform' as const : data.event_type,
         status: data.status,
         is_permanent: data.is_permanent,
         recurrence: data.is_permanent ? '' : data.recurrence,
@@ -580,8 +587,9 @@ export default function EditEventPage({ params }: Props) {
         } : undefined,
         ticket_price: data.event_type === 'paid' ? (data.ticket_price || undefined) : null,
         ticket_url: data.ticket_url || undefined,
-        participant_limit: data.is_fully_booked ? null : data.participant_limit,
-        is_limited: !data.is_fully_booked && !!data.participant_limit,
+        // Brak miejsc można oznaczyć ręcznie bez kasowania limitu uczestników.
+        participant_limit: data.participant_limit || null,
+        is_limited: !data.participant_limit,
         is_fully_booked: data.is_fully_booked,
         meta_description: data.meta_description || undefined,
         // Zamówiony plakat przygotowuje zespół IK — wtedy wyboru grafiki nie zmieniamy.
@@ -721,9 +729,10 @@ export default function EditEventPage({ params }: Props) {
                       <select
                         {...register('event_type')}
                         className="input w-full"
-                        disabled={event?.event_type === 'platform' && hasSoldTickets}
+                        disabled={lockTicketType}
                       >
                         {EVENT_TYPE_CHOICES
+                          .filter(({ value }) => value !== 'platform' || TICKET_SALES_ENABLED || event?.event_type === 'platform')
                           .filter(({ value }) => value !== 'unknown' || user?.is_staff || event?.event_type === 'unknown')
                           .map(({ value, label }) => (
                             <option key={value} value={value}>{label}</option>
@@ -1107,7 +1116,7 @@ export default function EditEventPage({ params }: Props) {
                     {!watchFullyBooked && (
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Limit uczestników</label>
-                        <input type="number" {...register('participant_limit')} className="input w-full" />
+                        <input type="number" min={1} placeholder="Bez limitu" {...register('participant_limit', { valueAsNumber: true })} className="input w-full" />
                       </div>
                     )}
                     <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
@@ -1249,7 +1258,7 @@ export default function EditEventPage({ params }: Props) {
                     <div className="card p-4">
                       <div className="text-sm text-gray-500">Łączna pula</div>
                       <div className="text-2xl font-bold text-gray-900">
-                        {ticketTypes?.reduce((sum: number, t: any) => sum + (t.quantity || 0), 0) || 0}
+                        {ticketTypes?.reduce((sum: number, t: any) => sum + (t.quantity_total || 0), 0) || 0}
                       </div>
                     </div>
                     <div className="card p-4">
@@ -1269,10 +1278,12 @@ export default function EditEventPage({ params }: Props) {
                       <h2 className="text-lg font-semibold text-gray-900">Statystyki</h2>
                       <p className="text-sm text-gray-600">Podstawowe informacje o sprzedaży i ruchu</p>
                     </div>
-                    <Link href="/bilety/organizator/wyplaty" className="btn-secondary">
-                      <BarChart3 className="w-4 h-4" />
-                      Panel wypłat
-                    </Link>
+                    {TICKET_SALES_ENABLED && (
+                      <Link href="/bilety/organizator/wyplaty" className="btn-secondary">
+                        <BarChart3 className="w-4 h-4" />
+                        Panel wypłat
+                      </Link>
+                    )}
                   </div>
                   <div className="card p-4">
                     <div className="flex items-center gap-2 text-sm text-gray-600">

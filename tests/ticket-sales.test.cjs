@@ -1,0 +1,286 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+const ts = require('typescript');
+
+function transpile(file) {
+  const source = fs.readFileSync(path.join(__dirname, '../src/lib', file), 'utf8');
+  return ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+}
+
+const config = transpile('env.ts');
+const code = transpile('ticketSales.ts');
+function sales(site = 'https://test.inicjatywakatolicka.pl', app = 'test', flag = 'true', vars = {}, browserOrigin) {
+  const env = {
+    NEXT_PUBLIC_SITE_URL: site, NEXT_PUBLIC_APP_ENV: app, NEXT_PUBLIC_TICKET_SALES_ENABLED: flag,
+    NEXT_PUBLIC_API_BASE_URL: site.startsWith('http:') ? 'http://127.0.0.1:8000' : 'https://api-test.inicjatywakatolicka.pl',
+    ...vars,
+  };
+  const window = browserOrigin ? { location: { origin: browserOrigin } } : undefined;
+  const settings = {};
+  vm.runInNewContext(config, { exports: settings, process: { env } });
+  const api = {};
+  vm.runInNewContext(code, { exports: api, URL, window, process: { env }, require: id => {
+    assert.equal(id, '@/lib/env');
+    return settings;
+  } });
+  return api;
+}
+
+const tt = { id: 2, price: '30.00', max_per_order: 3, is_on_sale: true, is_sold_out: false, quantity_available: 5 };
+const catalog = { checkout_enabled: true, checkout_mode: 'simulation', ticket_types: [tt] };
+const item = { ticket_type_id: 2, quantity: 3, price: '30.00' };
+const order = 'TKT-20261218-ABCDEFG';
+const simulation = '/bilety/zakup/symulacja?order_number=' + order;
+const stripe = 'https://checkout.stripe.com/c/pay/cs_test_example123#test';
+
+test('only explicit test builds at approved sites with the flag enabled can simulate sales', () => {
+  for (const api of [sales('', 'test'), sales('https://inicjatywakatolicka.pl'), sales('https://test.inicjatywakatolicka.pl.example.org'),
+    sales('http://localhost:3000', 'production'), sales('http://localhost:3000', 'test', 'false')]) {
+    assert.ok(api.checkoutBlock(catalog, true));
+    assert.equal(api.checkoutDestination('simulation', order, simulation), null);
+    assert.equal(api.checkoutDestination('stripe_test', order, stripe), null);
+  }
+  for (const api of [sales(), sales('http://localhost:3000'), sales('http://127.0.0.1:3100')]) {
+    assert.equal(api.checkoutBlock(catalog, true), null);
+    assert.ok(api.checkoutBlock(catalog, false));
+    assert.ok(api.checkoutBlock({ ...catalog, checkout_enabled: false }, true));
+    assert.ok(api.checkoutBlock({ ...catalog, checkout_mode: 'disabled' }, true));
+    assert.ok(api.checkoutBlock({ ...catalog, ticket_types: [] }, true));
+  }
+});
+
+const prodSite = 'https://inicjatywakatolicka.pl';
+const prodApi = 'https://api.inicjatywakatolicka.pl';
+const liveConfig = { NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED: 'true', NEXT_PUBLIC_API_BASE_URL: prodApi };
+const liveCatalog = { ...catalog, checkout_mode: 'stripe_live' };
+const liveSetup = { checkout_mode: 'stripe_live', stripe_available: true, payout_account: null };
+const liveCheckout = 'https://checkout.stripe.com/g/pay/cs_live_123abc#fragment';
+
+test('production is disabled by default and fails closed on mixed hosts, mode or build flags', () => {
+  for (const api of [
+    sales(prodSite, 'production', 'true', { NEXT_PUBLIC_API_BASE_URL: prodApi }),
+    sales(prodSite, 'production', 'false', { ...liveConfig, NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED: '1' }),
+    sales(prodSite, 'production', 'false', { ...liveConfig, NEXT_PUBLIC_API_BASE_URL: undefined }),
+    sales(prodSite, 'production', 'false', { ...liveConfig, NEXT_PUBLIC_SITE_URL: undefined }),
+    sales(prodSite, 'production', 'false', { ...liveConfig, NEXT_PUBLIC_API_BASE_URL: prodApi + '.example.org' }),
+    sales(prodSite, '', 'false', liveConfig), sales(prodSite, 'test', 'true', liveConfig),
+    sales(prodSite + '.example.org', 'production', 'false', liveConfig),
+    sales(prodSite, 'production', 'false', liveConfig, 'https://test.inicjatywakatolicka.pl'),
+    sales('http://127.0.0.1:3100', 'production', 'false', liveConfig),
+    sales('https://test.inicjatywakatolicka.pl', 'test', 'true', {}, prodSite),
+    sales('https://test.inicjatywakatolicka.pl', 'test', 'true', { NEXT_PUBLIC_API_BASE_URL: prodApi }),
+  ]) {
+    assert.equal(api.TICKET_SALES_ENABLED, false);
+    assert.ok(api.checkoutBlock(liveCatalog, true));
+    assert.equal(api.checkoutDestination('stripe_live', order, liveCheckout), null);
+    assert.equal(api.checkoutDestination('simulation', order, simulation), null);
+    assert.equal(api.payoutState(liveSetup), 'disabled');
+    assert.equal(api.connectDestination(liveSetup, 'https://connect.stripe.com/setup/s/abc'), null);
+    assert.equal(api.canRefundOrder({ status: 'paid', event: { start_date: new Date(Date.now() + 172800000).toISOString() } }), true);
+  }
+});
+
+test('future live checkout additionally needs backend approval, a verified user and the exact payment mode', () => {
+  const api = sales(prodSite, 'production', 'false', liveConfig, prodSite);
+  assert.equal(api.TICKET_LIVE_ENABLED, true);
+  assert.equal(api.TICKET_TEST_ENABLED, false);
+  assert.equal(api.checkoutBlock(liveCatalog, true), null);
+  assert.ok(api.checkoutBlock(liveCatalog, false));
+  assert.ok(api.checkoutBlock(catalog, true));
+  assert.ok(api.checkoutBlock({ ...catalog, checkout_mode: 'stripe_test' }, true));
+  for (const checkout_enabled of [false, undefined, 'true', 1]) {
+    assert.ok(api.checkoutBlock({ ...liveCatalog, checkout_enabled }, true));
+  }
+  assert.equal(api.checkoutDestination('simulation', order, simulation), null);
+  assert.equal(api.checkoutDestination('stripe_test', order, stripe), null);
+  assert.equal(api.checkoutDestination('stripe_live', order, liveCheckout), liveCheckout);
+  const cPath = liveCheckout.replace('/g/', '/c/');
+  assert.equal(api.checkoutDestination('stripe_live', order, cPath), cPath);
+  for (const url of [null, stripe, simulation, cPath.replace('https:', 'http:'), cPath.replace('/c/', '/s/'),
+    cPath.replace('.com', '.com.attacker.com'), cPath.replace('123abc', ''), cPath + '\n', cPath + '\\',
+    cPath.replace('123abc', '123abc/redirect'), cPath.replace('.com', '.com@example.org')]) {
+    assert.equal(api.checkoutDestination('stripe_live', order, url), null);
+  }
+  assert.equal(api.checkoutDestination('stripe_live', 'TKT-000#x', liveCheckout), null);
+  assert.equal(sales().checkoutDestination('stripe_live', order, liveCheckout), null);
+  assert.equal(api.payoutState(liveSetup), 'new');
+  assert.equal(api.payoutState({ ...liveSetup, checkout_mode: 'stripe_test' }), 'disabled');
+  const connectUrl = 'https://connect.stripe.com/setup/s/abc';
+  assert.equal(api.connectDestination(liveSetup, connectUrl), connectUrl);
+  assert.equal(api.connectDestination(liveSetup, connectUrl.replace('abc', 'test')), null);
+  assert.doesNotMatch(api.paymentNotice('stripe_live'), /testow|symul/i);
+});
+
+test('each payment mode restricts the checkout destination', () => {
+  const { checkoutDestination } = sales();
+  assert.equal(checkoutDestination('simulation', order, simulation), simulation);
+  assert.equal(checkoutDestination('stripe_test', order, stripe), stripe);
+  const alternate = 'https://checkout.stripe.com/g/pay/cs_test_a123B#fidkdWxOYHwnPyd1blpxYHZx';
+  assert.equal(checkoutDestination('stripe_test', order, alternate), alternate);
+  for (const invalid of [
+    alternate.replace('cs_test_', 'cs_live_'), alternate.replace('/g/', '/s/'),
+    alternate.replace('.com/', '.com.example.org/'), alternate.replace('https:', 'http:'),
+    alternate.replace('a123B#', 'a123B/other#'), alternate.replace('cs_test_a123B', 'cs_test_'),
+  ]) {
+    assert.equal(checkoutDestination('stripe_test', order, invalid), null);
+  }
+  for (const url of [stripe, simulation + 'x', simulation + '&extra=1', 'https://example.org' + simulation]) {
+    assert.equal(checkoutDestination('simulation', order, url), null);
+  }
+  for (const url of [simulation, stripe.replace('test_', 'live_'), stripe.replace('.com', '.com.example.org'), stripe.replace('https:', 'http:')]) {
+    assert.equal(checkoutDestination('stripe_test', order, url), null);
+  }
+});
+
+test('Stripe orders require a combined total of at least two zlotys', () => {
+  const { basketTotal, minimumOrderMessage } = sales();
+  const small = { ...item, price: '0.50' };
+  const other = { ...item, ticket_type_id: 3, price: '0.50', quantity: 1 };
+  assert.equal(basketTotal([small, other]), 2);
+  assert.ok(minimumOrderMessage('stripe_test', basketTotal([small])));
+  assert.ok(minimumOrderMessage('stripe_test', 1.99));
+  assert.ok(minimumOrderMessage('stripe_live', 1.99));
+  assert.equal(minimumOrderMessage('stripe_live', 2), null);
+  assert.equal(minimumOrderMessage('stripe_test', basketTotal([small, other])), null);
+  assert.equal(minimumOrderMessage('simulation', basketTotal([small])), null);
+});
+
+test('Stripe Connect accepts only the two exact onboarding hosts on an available test backend and build', () => {
+  const { payoutState, connectDestination } = sales();
+  const setup = { checkout_mode: 'stripe_test', stripe_available: true, payout_account: null };
+  const url = 'https://connect.stripe.com/setup/s/test';
+  const accounts = 'https://accounts.stripe.com/setup/s/test?locale=pl';
+  assert.equal(payoutState(setup), 'new');
+  assert.equal(connectDestination(setup, url), url);
+  assert.equal(connectDestination(setup, accounts), accounts);
+  for (const bad of [null, '', 'http://connect.stripe.com/setup', 'https://connect.stripe.com.example.org/',
+    'https://accounts.stripe.com.example.org/', 'https://sub.accounts.stripe.com/', 'https://accounts.stripe.com@example.org/',
+    'http://accounts.stripe.com/', 'https://accounts.stripe.com:8443/', 'https://accounts.stripe.com\\@example.org/',
+    'https://accounts.stripe.com//example.org/', 'https://accounts.stripe.com/\nexample.org/', 'https://accounts.stripe.com%2F.example.org/',
+    'https://connect.stripe.com@example.org/', 'https://checkout.stripe.com/', '//connect.stripe.com/']) {
+    assert.equal(connectDestination(setup, bad), null);
+  }
+  for (const changed of [{ checkout_mode: 'disabled' }, { checkout_mode: 'simulation' }, { stripe_available: false }]) {
+    assert.equal(connectDestination({ ...setup, ...changed }, url), null);
+  }
+  const prod = sales('https://inicjatywakatolicka.pl');
+  assert.equal(prod.payoutState(setup), 'disabled');
+  assert.equal(prod.connectDestination(setup, url), null);
+  assert.equal(prod.connectDestination(setup, accounts), null);
+  assert.equal(payoutState({ ...setup, checkout_mode: 'simulation' }), 'simulation');
+  const connected = { ...setup, payout_account: { connected: true, is_ready: false, details_submitted: false } };
+  assert.equal(payoutState(connected), 'incomplete');
+  assert.equal(connectDestination(connected, url), url);
+  connected.payout_account.details_submitted = true;
+  assert.equal(payoutState(connected), 'pending');
+  connected.payout_account.is_ready = true;
+  assert.equal(payoutState(connected), 'ready');
+  assert.equal(connectDestination(connected, url), null);
+});
+
+test('Stripe onboarding errors show fixed messages and never echo the backend response', () => {
+  const { connectErrorMessage } = sales();
+  assert.match(connectErrorMessage('stripe_platform_setup_required'), /konfigurację Stripe Connect/);
+  assert.match(connectErrorMessage('stripe_access_denied'), /wymaganych uprawnień/);
+  const generic = connectErrorMessage('stripe_onboarding_unavailable');
+  assert.match(generic, /Nie udało się otworzyć formularza Stripe/);
+  for (const code of [undefined, null, 'raw backend error', { message: 'raw backend error' }]) {
+    assert.equal(connectErrorMessage(code), generic);
+  }
+});
+
+test('a checkout cannot proceed with an empty, stale, oversized or duplicate selection', () => {
+  const { ticketLimit, validBasket } = sales();
+  const basket = { checkout_key: 'key', items: [item] };
+  assert.ok(validBasket(basket, catalog));
+  assert.equal(ticketLimit(tt), 3);
+  assert.equal(ticketLimit({ ...tt, quantity_available: 1 }), 1);
+  for (const items of [[], [item, item], [null], [{ ...item, ticket_type_id: 7 }], [{ ...item, price: '29.90' }],
+    [{ ...item, quantity: 4 }], [{ ...item, quantity: 1.5 }], [{ ...item, quantity: 0 }]]) {
+    assert.equal(validBasket({ ...basket, items }, catalog), false);
+  }
+  for (const state of [{ is_on_sale: false }, { is_sold_out: true }, { quantity_available: 2 }]) {
+    assert.equal(validBasket(basket, { ...catalog, ticket_types: [{ ...tt, ...state }] }), false);
+  }
+});
+
+test('only paid orders more than 24 hours before the event are eligible for a refund', () => {
+  const { canRefundOrder } = sales();
+  const orderAt = (hours, status = 'paid') => ({ status, event: { start_date: new Date(Date.now() + hours * 3600000).toISOString() } });
+  assert.equal(canRefundOrder(orderAt(25)), true);
+  assert.equal(canRefundOrder({ ...orderAt(25), tickets: [{ status: 'valid' }] }), true);
+  assert.equal(canRefundOrder({ ...orderAt(25), tickets: [{ status: 'valid' }, { status: 'used' }] }), false);
+  assert.equal(canRefundOrder({ ...orderAt(25), tickets: [] }), false);
+  for (const order of [orderAt(24), orderAt(-1), orderAt(48, 'refunded'), orderAt(48, 'pending')]) {
+    assert.equal(canRefundOrder(order), false);
+  }
+});
+
+test('an order stays paid while its refund is pending but cannot be returned again or used for entry', () => {
+  const { canRefundOrder, isRefundPending, ticketQrPayload } = sales(prodSite, 'production', 'false');
+  const valid = { status: 'valid', ticket_code: 'ticket-number', qr_code: 'qr-payload', order_status: 'paid' };
+  const returning = { ...valid, status: 'refund_pending', qr_code: null };
+  const order = { status: 'paid', event: { start_date: new Date(Date.now() + 172800000).toISOString() }, tickets: [valid, returning] };
+  assert.equal(isRefundPending(order), true);
+  assert.equal(isRefundPending(returning), true);
+  assert.equal(isRefundPending(valid), false);
+  assert.equal(isRefundPending(undefined), false);
+  assert.equal(canRefundOrder(order), false);
+  assert.equal(ticketQrPayload(returning), null);
+  assert.equal(ticketQrPayload(valid), 'qr-payload');
+  for (const status of ['refund_pending', 'refunded', 'pending', 'cancelled', 'used']) {
+    assert.equal(ticketQrPayload({ ...valid, status }), null);
+    assert.equal(ticketQrPayload({ ...valid, order_status: status }), null);
+  }
+  for (const qr_code of [null, undefined, '', '  ']) {
+    assert.equal(ticketQrPayload({ ...valid, qr_code }), null);
+  }
+});
+
+function offlineGate(manifest) {
+  const api = {};
+  const store = new Map([['gate_manifest_42', JSON.stringify({ event_id: 42, valid_hashes: ['abcdef'], ...manifest })]]);
+  vm.runInNewContext(transpile('gate/scanner.ts'), {
+    exports: api, window: {}, crypto: crypto.webcrypto, atob, TextDecoder, TextEncoder,
+    localStorage: { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value) },
+    require: () => ({ apiClient: { post: async () => ({}) } }),
+  });
+  api.setDeviceToken(42, 'test');
+  return api;
+}
+
+test('only admitted offline scans sync and reconnecting does not allow reentry', async () => {
+  const gate = offlineGate({ signing_enabled: false });
+  const scan = code => gate.scan(42, code, { online: false });
+  assert.equal((await scan('TICKET:unknown')).admit, false);
+  assert.equal(gate.getQueueLength(42), 0);
+  assert.equal((await scan('TICKET:abcdef')).admit, true);
+  assert.equal((await scan('TICKET:abcdef')).admit, false);
+  assert.equal(gate.getQueueLength(42), 1);
+  assert.equal((await gate.reconcile(42)).synced, 1);
+  assert.equal((await scan('TICKET:abcdef')).admit, false);
+  assert.equal(gate.getQueueLength(42), 0);
+  assert.equal(offlineGate({ event_id: 43 }).getCachedManifest(42), null);
+});
+
+test('signed offline manifests require a valid signature for this event', async () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  const gate = offlineGate({ signing_enabled: true, public_key: publicKey.export({ format: 'jwk' }).x });
+  const scan = code => gate.scan(42, code, { online: false });
+  const token = ev => {
+    const message = Buffer.from(JSON.stringify({ tid: 'abcdef', ev })).toString('base64url');
+    return message + '.' + crypto.sign(null, Buffer.from(message), privateKey).toString('base64url');
+  };
+  for (const code of ['TICKET:abcdef', token(43), token(42).slice(0, -4)]) {
+    assert.equal((await scan(code)).admit, false);
+  }
+  assert.equal(gate.getQueueLength(42), 0);
+  assert.equal((await scan(token(42))).admit, true);
+  assert.equal(gate.getQueueLength(42), 1);
+});

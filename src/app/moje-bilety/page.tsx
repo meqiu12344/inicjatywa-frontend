@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { format, parseISO, isPast, isFuture } from 'date-fns';
+import { format, parseISO, isFuture } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import QRCode from 'qrcode';
 import toast from 'react-hot-toast';
@@ -25,14 +25,16 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
-import { apiClient, getErrorMessage } from '@/lib/api/client';
+import { apiClient } from '@/lib/api/client';
+import { canRefundOrder, isAwaitingPayment, isRefundPending, ticketQrPayload } from '@/lib/ticketSales';
 
 interface UserTicket {
   id: number;
   ticket_code: string;
+  qr_code?: string | null;
   order_number: string;
   order_status?: 'pending' | 'processing' | 'paid' | 'cancelled' | 'refunded' | 'partially_refunded' | 'failed';
-  status: 'valid' | 'used' | 'cancelled' | 'refunded';
+  status: 'valid' | 'used' | 'cancelled' | 'refund_pending' | 'refunded';
   purchase_date: string;
   quantity?: number;
   ticket_type: {
@@ -56,7 +58,7 @@ interface UserTicket {
 interface PendingOrderTicket {
   id: number;
   ticket_code: string;
-  status: 'pending' | 'valid' | 'used' | 'cancelled' | 'refunded';
+  status: 'pending' | 'valid' | 'used' | 'cancelled' | 'refund_pending' | 'refunded';
   ticket_type: {
     id: number;
     name: string;
@@ -89,21 +91,19 @@ type FullTabType = TabType | PendingTabType;
 
 const TICKETS_PER_PAGE = 6;
 
+function belongsInUpcoming(ticket: UserTicket) {
+  return isFuture(parseISO(ticket.event.start_date)) && (ticket.status === 'valid' || isRefundPending(ticket));
+}
+
 export default function MyTicketsPage() {
   const router = useRouter();
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, user } = useAuthStore();
   const hydrated = useHydration();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<FullTabType>('upcoming');
-  const [selectedTicket, setSelectedTicket] = useState<UserTicket | null>(null);
+  const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const [refundTicket, setRefundTicket] = useState<UserTicket | null>(null);
-  const [refundReason, setRefundReason] = useState('customer_request');
-  const [refundNotes, setRefundNotes] = useState('');
-  const [refundMessage, setRefundMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [isRefunding, setIsRefunding] = useState(false);
-
   // Redirect if not authenticated
   useEffect(() => {
     if (hydrated && !isAuthenticated) {
@@ -118,56 +118,68 @@ export default function MyTicketsPage() {
 
   // Fetch user tickets
   const { data: tickets, isLoading } = useQuery({
-    queryKey: ['my-tickets'],
+    queryKey: ['my-tickets', user?.id],
+    staleTime: 0,
+    gcTime: 0,
+    refetchInterval: query => query.state.data?.some(isRefundPending) ? 15000 : false,
     queryFn: async () => {
       const response = await apiClient.get('/tickets/my/');
       return response.data as UserTicket[];
     },
-    enabled: isAuthenticated,
+    enabled: hydrated && isAuthenticated && !!user,
   });
 
   // Fetch pending orders
   const { data: pendingOrders, isLoading: isPendingLoading } = useQuery({
-    queryKey: ['my-pending-orders'],
+    queryKey: ['my-pending-orders', user?.id],
     queryFn: async () => {
       const response = await apiClient.get('/tickets/my/pending-orders/');
       return response.data as PendingOrder[];
     },
-    enabled: isAuthenticated,
-    // Automatyczne sprawdzanie co 3 sekundy gdy są zamówienia pending
-    refetchInterval: (query) => {
-      const orders = query.state.data;
-      if (orders && orders.some((order) => order.status === 'pending')) {
-        return 3000; // Sprawdzaj co 3 sekundy
-      }
-      return false;
-    },
+    enabled: hydrated && isAuthenticated && !!user,
+    staleTime: 0,
+    refetchInterval: query => query.state.data?.some(o => isAwaitingPayment(o.status)) ? 3000 : false,
   });
 
+  // Weryfikacja płatności może usunąć zamówienie z oczekujących już podczas pierwszego pobrania.
+  const previousOrders = useRef<string[] | null>(null);
+  useEffect(() => {
+    if (!pendingOrders) return;
+    const numbers = pendingOrders.map(order => order.order_number);
+    if (!previousOrders.current || previousOrders.current.some(number => !numbers.includes(number))) {
+      void queryClient.invalidateQueries({ queryKey: ['my-tickets'] });
+    }
+    previousOrders.current = numbers;
+  }, [pendingOrders, queryClient]);
+
+  const selectedTicket = tickets?.find(ticket => ticket.ticket_code === selectedCode && !!ticketQrPayload(ticket));
+  const qrPayload = ticketQrPayload(selectedTicket);
   // Generate QR code when ticket is selected
   useEffect(() => {
-    if (!selectedTicket) {
-      setQrDataUrl(null);
-      return;
-    }
-    QRCode.toDataURL(selectedTicket.ticket_code, {
+    setQrDataUrl(null);
+    if (!qrPayload) return;
+    let active = true;
+    QRCode.toDataURL(qrPayload, {
       width: 280,
-      margin: 2,
+      margin: 4,
       color: {
         dark: '#1f2937',
         light: '#ffffff',
       },
     })
-      .then(setQrDataUrl)
-      .catch(() => setQrDataUrl(null));
-  }, [selectedTicket]);
+      .then(url => { if (active) setQrDataUrl(url); })
+      .catch(() => { if (active) setQrDataUrl(null); });
+    return () => { active = false; };
+  }, [qrPayload]);
 
   // Download ticket as image
   const handleDownloadTicket = useCallback(async (ticket: UserTicket) => {
     try {
-      const qrUrl = await QRCode.toDataURL(ticket.ticket_code, {
+      const payload = ticketQrPayload(ticket);
+      if (!payload) return;
+      const qrUrl = await QRCode.toDataURL(payload, {
         width: 400,
-        margin: 2,
+        margin: 4,
       });
 
       // Create canvas for ticket
@@ -225,6 +237,9 @@ export default function MyTicketsPage() {
       // QR Code
       const qrImage = new Image();
       qrImage.onload = () => {
+        const current = queryClient.getQueryData<UserTicket[]>(['my-tickets', user?.id])
+          ?.find(item => item.ticket_code === ticket.ticket_code);
+        if (ticketQrPayload(current) !== payload) return;
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(150, 220, 300, 300);
         ctx.drawImage(qrImage, 160, 230, 280, 280);
@@ -263,21 +278,19 @@ export default function MyTicketsPage() {
       console.error('Error downloading ticket:', error);
       toast.error('Nie udało się pobrać biletu. Spróbuj ponownie.');
     }
-  }, []);
+  }, [queryClient, user?.id]);
 
   const allTickets = tickets || [];
   const allPendingOrders = pendingOrders || [];
 
   const filteredTickets = allTickets.filter((ticket) => {
-    const eventDate = parseISO(ticket.event.start_date);
-
     switch (activeTab) {
       case 'pending':
         return false;
       case 'upcoming':
-        return isFuture(eventDate) && ticket.status === 'valid';
+        return belongsInUpcoming(ticket);
       case 'past':
-        return isPast(eventDate) || ticket.status !== 'valid';
+        return !belongsInUpcoming(ticket);
       default:
         return true;
     }
@@ -291,12 +304,8 @@ export default function MyTicketsPage() {
   );
 
   const counts = useMemo(() => {
-    const upcoming = allTickets.filter(
-      (t) => isFuture(parseISO(t.event.start_date)) && t.status === 'valid'
-    ).length;
-    const past = allTickets.filter(
-      (t) => isPast(parseISO(t.event.start_date)) || t.status !== 'valid'
-    ).length;
+    const upcoming = allTickets.filter(belongsInUpcoming).length;
+    const past = allTickets.length - upcoming;
     return { upcoming, past, all: allTickets.length, pending: allPendingOrders.length };
   }, [allPendingOrders.length, allTickets]);
 
@@ -335,6 +344,12 @@ export default function MyTicketsPage() {
           className: 'bg-red-500/20 text-red-400 border border-red-500/30',
           icon: XCircle,
         };
+      case 'refund_pending':
+        return {
+          text: 'Zwrot w toku',
+          className: 'bg-amber-500/20 text-amber-300 border border-amber-500/30',
+          icon: Clock,
+        };
       case 'refunded':
         return {
           text: 'Zwrócony',
@@ -354,53 +369,11 @@ export default function MyTicketsPage() {
     return null;
   }
 
-  const getRefundBlockedReason = (ticket: UserTicket) => {
-    if (!ticket.order_number) return 'Brak numeru zamówienia.';
-    if (ticket.order_status && ticket.order_status !== 'paid') {
-      return 'Zamówienie nie jest opłacone.';
-    }
-    if (ticket.status !== 'valid') return 'Zwrot jest dostępny tylko dla aktywnych biletów.';
-    const eventDate = parseISO(ticket.event.start_date);
-    if (!isFuture(eventDate)) return 'Wydarzenie już się odbyło.';
-    const hoursUntilEvent = (eventDate.getTime() - Date.now()) / (1000 * 60 * 60);
-    if (hoursUntilEvent <= 24) {
-      return 'Zwrot możliwy najpóźniej 24 godziny przed wydarzeniem.';
-    }
-    return null;
-  };
-
-  const openRefundModal = (ticket: UserTicket) => {
-    setRefundTicket(ticket);
-    setRefundReason('customer_request');
-    setRefundNotes('');
-    setRefundMessage(null);
-  };
-
-  const handleRefundRequest = async () => {
-    if (!refundTicket?.order_number) {
-      setRefundMessage({ type: 'error', text: 'Brak numeru zamówienia.' });
-      return;
-    }
-
-    setIsRefunding(true);
-    setRefundMessage(null);
-    try {
-      const response = await apiClient.post(`/tickets/refund/${refundTicket.order_number}/`, {
-        reason: refundReason,
-        notes: refundNotes,
-      });
-      setRefundMessage({
-        type: 'success',
-        text: response.data?.message || 'Zwrot został zlecony.',
-      });
-      queryClient.invalidateQueries({ queryKey: ['my-tickets'] });
-    } catch (error: any) {
-      const message = getErrorMessage(error, 'Nie udało się zlecić zwrotu.');
-      setRefundMessage({ type: 'error', text: message });
-    } finally {
-      setIsRefunding(false);
-    }
-  };
+  const canRefund = (ticket: UserTicket) => ticket.status === 'valid' && !!ticket.order_number
+    && canRefundOrder({
+      status: ticket.order_status || '', event: ticket.event,
+      tickets: allTickets.filter(item => item.order_number === ticket.order_number),
+    });
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-gray-900 via-gray-900 to-gray-950 py-8 md:py-12">
@@ -594,11 +567,9 @@ export default function MyTicketsPage() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {paginatedTickets.map((ticket) => {
                 const eventDate = parseISO(ticket.event.start_date);
-                const isUpcoming = isFuture(eventDate) && ticket.status === 'valid';
+                const isUpcoming = belongsInUpcoming(ticket);
                 const statusConfig = getStatusConfig(ticket.status);
                 const StatusIcon = statusConfig.icon;
-                const refundBlockedReason = getRefundBlockedReason(ticket);
-                const canRefund = !refundBlockedReason;
 
                 return (
                   <div
@@ -673,43 +644,47 @@ export default function MyTicketsPage() {
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedTicket(ticket);
-                            }}
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 rounded-lg text-sm font-medium transition-colors"
-                          >
-                            <QrCode className="w-4 h-4" />
-                            <span className="hidden sm:inline">Kod QR</span>
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDownloadTicket(ticket);
-                            }}
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-700/50 hover:bg-gray-700 text-gray-300 rounded-lg text-sm font-medium transition-colors"
-                          >
-                            <Download className="w-4 h-4" />
-                            <span className="hidden sm:inline">Pobierz bilet</span>
-                          </button>
-                          {ticket.status === 'valid' && (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openRefundModal(ticket);
-                              }}
-                              disabled={!canRefund}
-                              title={refundBlockedReason || 'Zwróć bilet'}
-                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                                canRefund
-                                  ? 'bg-red-500/20 hover:bg-red-500/30 text-red-300'
-                                  : 'bg-gray-700/50 text-gray-500 cursor-not-allowed'
-                              }`}
+                          {isRefundPending(ticket) && (
+                            <Link className="text-sm text-amber-300 hover:underline" href={`/bilety/zamowienie/${ticket.order_number}`}>
+                              Szczegóły zamówienia
+                            </Link>
+                          )}
+                          {ticketQrPayload(ticket) && (
+                            <>
+                              <button
+                                aria-label="Kod QR"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedCode(ticket.ticket_code);
+                                }}
+                                className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 rounded-lg text-sm font-medium transition-colors"
+                              >
+                                <QrCode className="w-4 h-4" />
+                                <span className="hidden sm:inline">Kod QR</span>
+                              </button>
+                              <button
+                                aria-label="Pobierz bilet"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDownloadTicket(ticket);
+                                }}
+                                className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-700/50 hover:bg-gray-700 text-gray-300 rounded-lg text-sm font-medium transition-colors"
+                              >
+                                <Download className="w-4 h-4" />
+                                <span className="hidden sm:inline">Pobierz bilet</span>
+                              </button>
+                            </>
+                          )}
+                          {canRefund(ticket) && (
+                            <Link
+                              href={`/bilety/zwrot/${ticket.order_number}`}
+                              onClick={e => e.stopPropagation()}
+                              aria-label="Zwróć zamówienie"
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-red-500/20 hover:bg-red-500/30 text-red-300"
                             >
                               <RotateCcw className="w-4 h-4" />
-                              <span className="hidden sm:inline">Zwróć bilet</span>
-                            </button>
+                              <span className="hidden sm:inline">Zwróć zamówienie</span>
+                            </Link>
                           )}
                         </div>
                       </div>
@@ -794,7 +769,7 @@ export default function MyTicketsPage() {
         {selectedTicket && (
           <div
             className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50"
-            onClick={() => setSelectedTicket(null)}
+            onClick={() => setSelectedCode(null)}
           >
             <div
               className="bg-gray-800 rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto border border-gray-700"
@@ -804,7 +779,7 @@ export default function MyTicketsPage() {
               <div className="sticky top-0 bg-gray-800 border-b border-gray-700 px-6 py-4 flex items-center justify-between">
                 <h2 className="text-lg font-semibold text-white">Kod QR biletu</h2>
                 <button
-                  onClick={() => setSelectedTicket(null)}
+                  onClick={() => setSelectedCode(null)}
                   className="p-2 hover:bg-gray-700 rounded-full text-gray-400 hover:text-white transition-colors"
                 >
                   <X className="w-5 h-5" />
@@ -902,7 +877,7 @@ export default function MyTicketsPage() {
                 </div>
 
                 {/* Action Buttons */}
-                <div className="flex gap-3 pt-4">
+                <div className="flex flex-col sm:flex-row gap-3 pt-4">
                   <button
                     onClick={() => handleDownloadTicket(selectedTicket)}
                     className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-amber-500 hover:bg-amber-600 text-gray-900 font-semibold rounded-xl transition-colors"
@@ -910,106 +885,22 @@ export default function MyTicketsPage() {
                     <Download className="w-5 h-5" />
                     Pobierz bilet
                   </button>
-                  {selectedTicket.status === 'valid' && !getRefundBlockedReason(selectedTicket) && (
-                    <button
-                      onClick={() => openRefundModal(selectedTicket)}
+                  {canRefund(selectedTicket) && (
+                    <Link
+                      href={`/bilety/zwrot/${selectedTicket.order_number}`}
                       className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-red-500/20 hover:bg-red-500/30 text-red-200 font-semibold rounded-xl transition-colors"
                     >
                       <RotateCcw className="w-5 h-5" />
-                      Zwróć bilet
-                    </button>
+                      Zwróć zamówienie
+                    </Link>
                   )}
                   <button
-                    onClick={() => setSelectedTicket(null)}
+                    onClick={() => setSelectedCode(null)}
                     className="px-4 py-3 bg-gray-700 hover:bg-gray-600 text-white font-medium rounded-xl transition-colors"
                   >
                     Zamknij
                   </button>
                 </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Refund Modal */}
-        {refundTicket && (
-          <div
-            className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50"
-            onClick={() => setRefundTicket(null)}
-          >
-            <div
-              className="bg-gray-800 rounded-2xl max-w-md w-full border border-gray-700"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="border-b border-gray-700 px-6 py-4 flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-white">Zwrot biletu</h2>
-                <button
-                  onClick={() => setRefundTicket(null)}
-                  className="p-2 hover:bg-gray-700 rounded-full text-gray-400 hover:text-white transition-colors"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="p-6 space-y-4">
-                <div>
-                  <p className="text-sm text-gray-400 mb-1">Wydarzenie</p>
-                  <p className="text-white font-medium">{refundTicket.event.title}</p>
-                </div>
-
-                <div>
-                  <label className="block text-sm text-gray-300 mb-2">Powód zwrotu</label>
-                  <select
-                    value={refundReason}
-                    onChange={(e) => setRefundReason(e.target.value)}
-                    className="w-full rounded-lg bg-gray-900 border border-gray-700 text-gray-200 px-3 py-2"
-                  >
-                    <option value="customer_request">Prośba klienta</option>
-                    <option value="event_cancelled">Wydarzenie anulowane</option>
-                    <option value="event_postponed">Wydarzenie przełożone</option>
-                    <option value="duplicate">Duplikat zamówienia</option>
-                    <option value="other">Inny powód</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm text-gray-300 mb-2">Dodatkowe informacje (opcjonalnie)</label>
-                  <textarea
-                    value={refundNotes}
-                    onChange={(e) => setRefundNotes(e.target.value)}
-                    rows={3}
-                    className="w-full rounded-lg bg-gray-900 border border-gray-700 text-gray-200 px-3 py-2"
-                    placeholder="Opisz powód zwrotu..."
-                  />
-                </div>
-
-                {refundMessage && (
-                  <div
-                    className={`rounded-lg px-3 py-2 text-sm ${
-                      refundMessage.type === 'success'
-                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                        : 'bg-red-500/15 text-red-300 border border-red-500/30'
-                    }`}
-                  >
-                    {refundMessage.text}
-                  </div>
-                )}
-              </div>
-
-              <div className="px-6 pb-6 flex gap-3">
-                <button
-                  onClick={handleRefundRequest}
-                  disabled={isRefunding}
-                  className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-amber-500 hover:bg-amber-600 text-gray-900 font-semibold rounded-xl transition-colors disabled:opacity-60"
-                >
-                  {isRefunding ? 'Przetwarzanie...' : 'Zleć zwrot'}
-                </button>
-                <button
-                  onClick={() => setRefundTicket(null)}
-                  className="px-4 py-3 bg-gray-700 hover:bg-gray-600 text-white font-medium rounded-xl transition-colors"
-                >
-                  Anuluj
-                </button>
               </div>
             </div>
           </div>
