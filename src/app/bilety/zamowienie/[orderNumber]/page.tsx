@@ -8,12 +8,12 @@ import { FileText } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-import { canRefundOrder, isAwaitingPayment, isRefundPending } from '@/lib/ticketSales';
+import { canRefundOrder, isAwaitingPayment, isRefundPending, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
+import { PendingOrderActions } from '../../PendingOrderActions';
+import { useTicketDeadlines } from '../../useTicketDeadlines';
 import { formatPln } from '@/lib/utils/polish';
 
-interface OrderDetail {
-  order_number: string;
-  status: string;
+interface OrderDetail extends ExistingPayment, RefundEligibility {
   total: string;
   created_at: string;
   event: { title: string; slug: string; start_date: string };
@@ -40,7 +40,7 @@ export default function OrderDetailsPage({ params }: Props) {
     }
   }, [hydrated, isAuthenticated, router, resolvedParams.orderNumber, redirected]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['order-detail', resolvedParams.orderNumber, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/tickets/order/${resolvedParams.orderNumber}/`);
@@ -51,8 +51,9 @@ export default function OrderDetailsPage({ params }: Props) {
     staleTime: 0,
     gcTime: 0,
     refetchInterval: query => isRefundPending(query.state.data) ? 15000
-      : isAwaitingPayment(query.state.data?.status) ? 3000 : false,
+      : isAwaitingPayment(query.state.data?.status) ? 15000 : false,
   });
+  useTicketDeadlines(data?.refund_deadline);
 
   // Show loading while auth store is hydrating
   if (!hydrated) {
@@ -82,13 +83,14 @@ export default function OrderDetailsPage({ params }: Props) {
 
           {isLoading ? (
             <div className="text-gray-600">Ładowanie zamówienia...</div>
+          ) : isError ? (
+            <div role="alert">Nie udało się pobrać zamówienia. <button className="underline" onClick={() => refetch()}>Spróbuj ponownie</button></div>
           ) : data ? (
             <div className="space-y-4">
               <div className="text-sm text-gray-600">
                 Numer zamówienia: <span className="font-semibold">{data.order_number}</span>
               </div>
               
-              {/* Status z animacją dla pending */}
               {isRefundPending(data) ? (
                 <div role="status" className="rounded-lg bg-amber-50 p-4 text-amber-950">
                   <p className="font-semibold">Zwrot w toku</p>
@@ -97,14 +99,9 @@ export default function OrderDetailsPage({ params }: Props) {
               ) : data.status === 'refunded' ? (
                 <p role="status" className="text-sm font-medium text-slate-700">Zamówienie zwrócone</p>
               ) : isAwaitingPayment(data.status) ? (
-                <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-                  <div className="flex items-center gap-3">
-                    <div className="animate-spin rounded-full h-5 w-5 border-2 border-yellow-600 border-t-transparent"></div>
-                    <div>
-                      <div className="text-sm font-medium text-yellow-800">Weryfikacja płatności...</div>
-                      <div className="text-xs text-yellow-600">Sprawdzamy status płatności. To może potrwać kilka sekund.</div>
-                    </div>
-                  </div>
+                <div className="space-y-2">
+                  <PendingOrderActions order={data} />
+                  <button type="button" className="text-sm underline" onClick={() => refetch()}>Odśwież status</button>
                 </div>
               ) : data.status === 'paid' ? (
                 <div className="bg-green-50 border border-green-200 rounded-lg p-4">
@@ -116,12 +113,20 @@ export default function OrderDetailsPage({ params }: Props) {
                   </div>
                 </div>
               ) : (
-                <div className="text-sm text-gray-600">Status: {data.status}</div>
+                <div className="text-sm text-gray-600">
+                  {data.status === 'cancelled' ? 'Zamówienie anulowane'
+                    : data.status === 'expired' ? 'Rezerwacja wygasła'
+                    : data.status === 'failed' ? 'Płatność odrzucona'
+                    : data.status === 'partially_refunded' ? 'Zwrot częściowy' : 'Trwa ustalanie statusu zamówienia.'}
+                </div>
               )}
               
               <div className="text-sm text-gray-600">Suma: {formatPln(data.total)}</div>
               <div className="text-sm text-gray-600">Wydarzenie: {data.event.title}</div>
-              <div className="flex gap-3">
+              {canRefundOrder(data) && (
+                <p className="text-sm">Zgłoś zwrot przed {warsawTime(data.refund_deadline)} (czas polski).</p>
+              )}
+              <div className="flex flex-wrap gap-3">
                 <Link
                   href={`/wydarzenia/${data.event.slug}`}
                   className="text-indigo-600 hover:underline"
@@ -140,9 +145,11 @@ export default function OrderDetailsPage({ params }: Props) {
                   {data.tickets.map((t) => (
                     <li key={t.ticket_code}>
                       {t.ticket_type.name}
-                      {!isRefundPending(data) && data.status === 'paid' && t.status === 'valid' && (
+                      {['used', 'refunded', 'valid', 'refund_pending'].includes(t.status) && (
                         <Link className="ml-2 text-indigo-600 underline" href={`/bilety/${t.ticket_code}`}>{t.ticket_code}</Link>
                       )}
+                      {t.status === 'used' && ' · Wykorzystany'}
+                      {t.status === 'refunded' && ' · Zwrócony'}
                     </li>
                   ))}
                 </ul>

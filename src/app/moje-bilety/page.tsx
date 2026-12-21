@@ -26,9 +26,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
-import { canRefundOrder, isAwaitingPayment, isRefundPending, ticketQrPayload } from '@/lib/ticketSales';
+import { canRefundOrder, isAwaitingPayment, isRefundPending, ticketQrPayload, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
+import { formatPln } from '@/lib/utils/polish';
+import { PendingOrderActions } from '@/app/bilety/PendingOrderActions';
+import { useTicketDeadlines } from '@/app/bilety/useTicketDeadlines';
 
-interface UserTicket {
+interface UserTicket extends RefundEligibility {
   id: number;
   ticket_code: string;
   qr_code?: string | null;
@@ -36,6 +39,7 @@ interface UserTicket {
   order_status?: 'pending' | 'processing' | 'paid' | 'cancelled' | 'refunded' | 'partially_refunded' | 'failed';
   status: 'valid' | 'used' | 'cancelled' | 'refund_pending' | 'refunded';
   purchase_date: string;
+  used_at: string | null;
   quantity?: number;
   ticket_type: {
     id: number;
@@ -66,8 +70,7 @@ interface PendingOrderTicket {
   };
 }
 
-interface PendingOrder {
-  order_number: string;
+interface PendingOrder extends ExistingPayment {
   status: 'pending' | 'processing' | 'paid' | 'cancelled' | 'refunded' | 'partially_refunded' | 'failed';
   total: string | number;
   created_at: string;
@@ -117,20 +120,20 @@ export default function MyTicketsPage() {
   }, [activeTab]);
 
   // Fetch user tickets
-  const { data: tickets, isLoading } = useQuery({
+  const { data: tickets, isLoading, isError, refetch } = useQuery({
     queryKey: ['my-tickets', user?.id],
     staleTime: 0,
     gcTime: 0,
     refetchInterval: query => query.state.data?.some(isRefundPending) ? 15000 : false,
     queryFn: async () => {
-      const response = await apiClient.get('/tickets/my/');
+      const response = await apiClient.get('/tickets/my/?history=1');
       return response.data as UserTicket[];
     },
     enabled: hydrated && isAuthenticated && !!user,
   });
 
   // Fetch pending orders
-  const { data: pendingOrders, isLoading: isPendingLoading } = useQuery({
+  const { data: pendingOrders, isLoading: isPendingLoading, isError: pendingError, refetch: refetchPending } = useQuery({
     queryKey: ['my-pending-orders', user?.id],
     queryFn: async () => {
       const response = await apiClient.get('/tickets/my/pending-orders/');
@@ -138,7 +141,8 @@ export default function MyTicketsPage() {
     },
     enabled: hydrated && isAuthenticated && !!user,
     staleTime: 0,
-    refetchInterval: query => query.state.data?.some(o => isAwaitingPayment(o.status)) ? 3000 : false,
+    gcTime: 0,
+    refetchInterval: query => query.state.data?.some(o => isAwaitingPayment(o.status)) ? 15000 : false,
   });
 
   // Weryfikacja płatności może usunąć zamówienie z oczekujących już podczas pierwszego pobrania.
@@ -152,7 +156,7 @@ export default function MyTicketsPage() {
     previousOrders.current = numbers;
   }, [pendingOrders, queryClient]);
 
-  const selectedTicket = tickets?.find(ticket => ticket.ticket_code === selectedCode && !!ticketQrPayload(ticket));
+  const selectedTicket = isError ? undefined : tickets?.find(ticket => ticket.ticket_code === selectedCode && !!ticketQrPayload(ticket));
   const qrPayload = ticketQrPayload(selectedTicket);
   // Generate QR code when ticket is selected
   useEffect(() => {
@@ -298,10 +302,12 @@ export default function MyTicketsPage() {
 
   // Pagination
   const totalPages = Math.ceil(filteredTickets.length / TICKETS_PER_PAGE);
+  const visiblePage = Math.min(currentPage, Math.max(1, totalPages));
   const paginatedTickets = filteredTickets.slice(
-    (currentPage - 1) * TICKETS_PER_PAGE,
-    currentPage * TICKETS_PER_PAGE
+    (visiblePage - 1) * TICKETS_PER_PAGE,
+    visiblePage * TICKETS_PER_PAGE
   );
+  useTicketDeadlines(...paginatedTickets.map(ticket => ticket.refund_deadline));
 
   const counts = useMemo(() => {
     const upcoming = allTickets.filter(belongsInUpcoming).length;
@@ -371,8 +377,7 @@ export default function MyTicketsPage() {
 
   const canRefund = (ticket: UserTicket) => ticket.status === 'valid' && !!ticket.order_number
     && canRefundOrder({
-      status: ticket.order_status || '', event: ticket.event,
-      tickets: allTickets.filter(item => item.order_number === ticket.order_number),
+      status: ticket.order_status || '', can_refund: ticket.can_refund, refund_deadline: ticket.refund_deadline,
     });
 
   return (
@@ -393,18 +398,19 @@ export default function MyTicketsPage() {
 
         {/* Tabs */}
         <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 mb-6 overflow-hidden">
-          <nav className="flex">
+          <nav aria-label="Widok biletów" className="grid grid-cols-2 md:grid-cols-4">
             {[
               { id: 'upcoming', label: 'Nadchodzące', count: counts.upcoming },
               { id: 'pending', label: 'Oczekujące', count: counts.pending },
-              { id: 'past', label: 'Przeszłe', count: counts.past },
+              { id: 'past', label: 'Historia', count: counts.past },
               { id: 'all', label: 'Wszystkie', count: counts.all },
             ].map((tab, index) => (
               <button
                 key={tab.id}
+                aria-pressed={activeTab === tab.id}
                 onClick={() => setActiveTab(tab.id as FullTabType)}
                 className={`
-                  flex-1 px-4 md:px-6 py-4 text-sm md:text-base font-medium transition-all duration-200
+                  px-1 md:px-3 py-4 text-sm md:text-base font-medium transition-all duration-200
                   ${index !== 0 ? 'border-l border-gray-700/50' : ''}
                   ${
                     activeTab === tab.id
@@ -413,8 +419,7 @@ export default function MyTicketsPage() {
                   }
                 `}
               >
-                <span className="hidden sm:inline">{tab.label}</span>
-                <span className="sm:hidden">{tab.label.substring(0, 4)}.</span>
+                <span>{tab.label}</span>{' '}
                 <span
                   className={`ml-2 px-2 py-0.5 rounded-full text-xs font-semibold ${
                     activeTab === tab.id
@@ -422,7 +427,7 @@ export default function MyTicketsPage() {
                       : 'bg-gray-700 text-gray-400'
                   }`}
                 >
-                  {tab.count}
+                  {(tab.id === 'pending' ? pendingError : isError) ? '—' : tab.count}
                 </span>
               </button>
             ))}
@@ -430,7 +435,13 @@ export default function MyTicketsPage() {
         </div>
 
         {/* Tickets List */}
-        {activeTab === 'pending' ? (
+        {(activeTab === 'pending' ? pendingError : isError) ? (
+          <div role="alert" className="rounded-2xl border border-red-400/40 p-6 text-red-100">
+            <p>{activeTab === 'pending' ? 'Nie udało się pobrać oczekujących zamówień.' : 'Nie udało się pobrać biletów.'}</p>
+            <button type="button" className="mt-3 font-semibold underline"
+              onClick={() => activeTab === 'pending' ? refetchPending() : refetch()}>Spróbuj ponownie</button>
+          </div>
+        ) : activeTab === 'pending' ? (
           isPendingLoading ? (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {[...Array(3)].map((_, i) => (
@@ -513,7 +524,9 @@ export default function MyTicketsPage() {
                         </div>
                       </div>
 
-                      <div className="mt-4 pt-4 border-t border-gray-700/50 flex items-center justify-between gap-3">
+                      <p className="mt-3 break-words text-sm text-gray-300">{order.order_number} · {formatPln(order.total)}</p>
+                      <PendingOrderActions order={order} dark />
+                      <div className="mt-4 pt-4 border-t border-gray-700/50 flex flex-wrap items-center justify-between gap-3">
                         <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ${statusConfig.className}`}>
                           <Clock className="w-3.5 h-3.5" />
                           {statusConfig.text}
@@ -636,19 +649,21 @@ export default function MyTicketsPage() {
                         </div>
                       </div>
 
+                      <div className="mt-3 flex flex-wrap gap-3 text-sm text-amber-300">
+                        <Link className="hover:underline" href={`/bilety/${ticket.ticket_code}`}>Szczegóły biletu</Link>
+                        <Link className="hover:underline" href={`/bilety/zamowienie/${ticket.order_number}`}>Szczegóły zamówienia</Link>
+                      </div>
+                      {ticket.status === 'used' && warsawTime(ticket.used_at) && (
+                        <p className="mt-2 text-sm text-gray-300">Wejście {warsawTime(ticket.used_at)} (czas polski)</p>
+                      )}
                       {/* Status and Actions */}
-                      <div className="mt-4 pt-4 border-t border-gray-700/50 flex items-center justify-between gap-3">
+                      <div className="mt-4 pt-4 border-t border-gray-700/50 flex flex-wrap items-center justify-between gap-3">
                         <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ${statusConfig.className}`}>
                           <StatusIcon className="w-3.5 h-3.5" />
                           {statusConfig.text}
                         </div>
 
-                        <div className="flex items-center gap-2">
-                          {isRefundPending(ticket) && (
-                            <Link className="text-sm text-amber-300 hover:underline" href={`/bilety/zamowienie/${ticket.order_number}`}>
-                              Szczegóły zamówienia
-                            </Link>
-                          )}
+                        <div className="flex flex-wrap items-center gap-2">
                           {ticketQrPayload(ticket) && (
                             <>
                               <button
@@ -705,14 +720,14 @@ export default function MyTicketsPage() {
             {totalPages > 1 && (
               <div className="mt-8 flex items-center justify-center gap-2">
                 <button
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  disabled={currentPage === 1}
+                  onClick={() => setCurrentPage(visiblePage - 1)}
+                  disabled={visiblePage === 1}
                   className="p-2 rounded-lg bg-gray-800/50 border border-gray-700/50 text-gray-400 hover:text-white hover:bg-gray-700/50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </button>
 
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
                     <button
                       key={page}
@@ -720,7 +735,7 @@ export default function MyTicketsPage() {
                       className={`
                         w-10 h-10 rounded-lg font-medium transition-colors
                         ${
-                          currentPage === page
+                          visiblePage === page
                             ? 'bg-amber-500 text-gray-900'
                             : 'bg-gray-800/50 border border-gray-700/50 text-gray-400 hover:text-white hover:bg-gray-700/50'
                         }
@@ -732,8 +747,8 @@ export default function MyTicketsPage() {
                 </div>
 
                 <button
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={currentPage === totalPages}
+                  onClick={() => setCurrentPage(visiblePage + 1)}
+                  disabled={visiblePage === totalPages}
                   className="p-2 rounded-lg bg-gray-800/50 border border-gray-700/50 text-gray-400 hover:text-white hover:bg-gray-700/50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   <ChevronRight className="w-5 h-5" />
@@ -750,9 +765,9 @@ export default function MyTicketsPage() {
             <h3 className="text-xl font-semibold text-white mb-2">Brak biletów</h3>
             <p className="text-gray-400 mb-8 max-w-md mx-auto">
               {activeTab === 'upcoming'
-                ? 'Nie masz żadnych nadchodzących biletów. Przeglądaj wydarzenia i kup bilety na interesujące Cię wydarzenia.'
+                ? 'Nie masz biletów na nadchodzące wydarzenia. Wykorzystane i zwrócone bilety znajdziesz w historii.'
                 : activeTab === 'past'
-                ? 'Nie masz żadnych przeszłych biletów.'
+                ? 'Historia biletów jest pusta.'
                 : 'Nie kupiłeś jeszcze żadnych biletów. Odkryj nadchodzące wydarzenia i dołącz do społeczności!'}
             </p>
             <Link

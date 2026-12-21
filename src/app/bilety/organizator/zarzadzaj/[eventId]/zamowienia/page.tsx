@@ -181,20 +181,34 @@ export default function OrganizerOrdersPage({ params }: Props) {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4">
+                      <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-5">
                         <div>
-                          <div className="text-xs text-gray-500">Suma</div>
+                          <div className="text-xs text-gray-600">Kwota zamówienia</div>
                           <div className="font-medium text-gray-900">{formatCurrency(order.total)}</div>
                         </div>
                         <div>
-                          <div className="text-xs text-gray-500">Opłata serwisowa</div>
+                          <div className="text-xs text-gray-600">W tym opłata kupującego</div>
                           <div className="font-medium text-gray-900">{formatCurrency(order.service_fee)}</div>
                         </div>
                         <div>
-                          <div className="text-xs text-gray-500">Wypłata organizatora</div>
-                          <div className="font-medium text-gray-900">{order.status === 'paid' ? formatCurrency(order.organizer_payout) : '—'}</div>
+                          <div className="text-xs text-gray-600">Wartość biletów</div>
+                          <div className="font-medium text-gray-900">{formatCurrency(order.subtotal)}</div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-gray-600">Prowizja IK</div>
+                          <div className="font-medium text-gray-900">{order.status === 'paid' && !isRefundPending(order) ? formatCurrency(order.platform_fee) : '—'}</div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-gray-600">Szacowana kwota dla organizatora</div>
+                          <div className="font-semibold text-gray-900">{order.status === 'paid' && !isRefundPending(order) ? formatCurrency(order.organizer_payout) : '—'}</div>
                         </div>
                       </div>
+                      {order.status === 'paid' && !isRefundPending(order) && (
+                        <p className="mt-3 text-xs text-gray-600">
+                          Od wartości biletów odejmujemy prowizję IK. Kwota przelewu może się różnić ze względu na opłaty lub korekty Stripe.
+                          Status wypłaty sprawdzisz w Stripe.
+                        </p>
+                      )}
 
                       <div className="mt-4">
                         <div className="flex items-center gap-2 text-sm text-gray-600 mb-2">

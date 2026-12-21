@@ -12,14 +12,14 @@ export const TICKET_TEST_ENABLED = IS_TEST_ENV
   && ((site === 'https://test.inicjatywakatolicka.pl' && api === 'https://api-test.inicjatywakatolicka.pl')
     || (local.test(site) && local.test(api)));
 
-export const TICKET_LIVE_ENABLED = process.env.NEXT_PUBLIC_APP_ENV === 'production'
-  && process.env.NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED === 'true'
+const liveOrigin = process.env.NEXT_PUBLIC_APP_ENV === 'production'
   && matchesBrowser
   && !!process.env.NEXT_PUBLIC_SITE_URL
   && !!(process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL)
   && site === 'https://inicjatywakatolicka.pl'
   && api === 'https://api.inicjatywakatolicka.pl';
 
+export const TICKET_LIVE_ENABLED = liveOrigin && process.env.NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED === 'true';
 export const TICKET_SALES_ENABLED = TICKET_TEST_ENABLED || TICKET_LIVE_ENABLED;
 export const MIN_NEW_TICKET_PRICE = 2;
 export const TICKET_SALES_DISABLED_MESSAGE = 'Zakup biletów jest tymczasowo wyłączony do czasu weryfikacji tej funkcji.';
@@ -182,7 +182,11 @@ export function validBasket(basket: TicketBasket | null, catalog: TicketCatalog)
 }
 
 export function checkoutDestination(mode: TicketCatalog['checkout_mode'], order: string, url: string) {
-  if (!supportsTicketMode(mode) || typeof order !== 'string' || !/^TKT-[a-zA-Z0-9-]+$/.test(order)) return null;
+  return supportsTicketMode(mode) ? checkedDestination(mode, order, url) : null;
+}
+
+function checkedDestination(mode: TicketCatalog['checkout_mode'], order: string, url: string) {
+  if (typeof order !== 'string' || !/^TKT-[a-zA-Z0-9-]+$/.test(order)) return null;
   if (mode === 'simulation') {
     return url === `/bilety/zakup/symulacja?order_number=${order}` ? url : null;
   }
@@ -190,6 +194,43 @@ export function checkoutDestination(mode: TicketCatalog['checkout_mode'], order:
   if (typeof url !== 'string' || /[\\\s]/.test(url)) return null;
   const session = /^https:\/\/checkout\.stripe\.com\/[cg]\/pay\/cs_(test|live)_[a-zA-Z0-9]+(?:[?#].*)?$/.exec(url);
   return session?.[1] === (mode === 'stripe_live' ? 'live' : 'test') ? url : null;
+}
+
+export interface ExistingPayment {
+  order_number: string;
+  status: string;
+  checkout_mode: TicketCatalog['checkout_mode'];
+  expires_at: string | null;
+  can_resume: boolean;
+  can_cancel: boolean;
+  payment_pending?: boolean;
+  payment_review?: boolean;
+}
+
+export function offsetTime(value: string | null | undefined) {
+  return value && /(?:Z|[+-]\d\d:\d\d)$/.test(value) ? Date.parse(value) : NaN;
+}
+
+export function warsawTime(value: string | null | undefined) {
+  const timestamp = offsetTime(value);
+  return Number.isFinite(timestamp)
+    ? new Intl.DateTimeFormat('pl-PL', { timeZone: 'Europe/Warsaw', dateStyle: 'medium', timeStyle: 'short' }).format(timestamp)
+    : null;
+}
+
+// Dotyczy wyłącznie powrotu do istniejącej sesji zatwierdzonej ponownie przez serwer.
+export function canResumePayment(order: ExistingPayment) {
+  return order.status === 'pending' && order.can_resume === true
+    && !order.payment_pending && !order.payment_review && offsetTime(order.expires_at) > Date.now()
+    && (order.checkout_mode === 'stripe_live' ? liveOrigin : supportsTicketMode(order.checkout_mode));
+}
+
+export function resumeDestination(order: ExistingPayment, session: {
+  order_number: string; checkout_mode: ExistingPayment['checkout_mode']; checkout_url: string;
+}) {
+  if (!canResumePayment(order) || session?.order_number !== order.order_number
+    || session.checkout_mode !== order.checkout_mode) return null;
+  return checkedDestination(session.checkout_mode, session.order_number, session.checkout_url);
 }
 
 export function isAwaitingPayment(status?: string) {
@@ -207,7 +248,12 @@ export function ticketQrPayload(ticket?: { status: string; order_status?: string
   return typeof ticket.qr_code === 'string' && ticket.qr_code.trim() ? ticket.qr_code : null;
 }
 
-export function canRefundOrder(order: { status: string; event: { start_date: string }; tickets?: { status: string }[] }) {
-  return order.status === 'paid' && Date.parse(order.event.start_date) > Date.now() + 24 * 60 * 60 * 1000
+export interface RefundEligibility {
+  can_refund: boolean;
+  refund_deadline: string | null;
+}
+
+export function canRefundOrder(order: RefundEligibility & { status: string; tickets?: { status: string }[] }) {
+  return order.status === 'paid' && order.can_refund === true && offsetTime(order.refund_deadline) > Date.now()
     && (!order.tickets || (order.tickets.length > 0 && order.tickets.every(ticket => ticket.status === 'valid')));
 }

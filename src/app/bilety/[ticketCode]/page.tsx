@@ -2,13 +2,14 @@
 
 import { useEffect, useState, use } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Calendar, MapPin, QrCode } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import QRCode from 'qrcode';
-import { isRefundPending, ticketQrPayload } from '@/lib/ticketSales';
+import { isRefundPending, ticketQrPayload, warsawTime } from '@/lib/ticketSales';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
@@ -17,6 +18,9 @@ interface TicketDetail {
   ticket_code: string;
   qr_code?: string | null;
   status: string;
+  order_number: string;
+  order_status: string;
+  used_at: string | null;
   purchase_date: string;
   ticket_type: { name: string; price: number };
   event: {
@@ -52,7 +56,7 @@ export default function TicketViewPage({ params }: Props) {
     }
   }, [hydrated, isAuthenticated, router, resolvedParams.ticketCode, redirected]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['ticket-detail', resolvedParams.ticketCode, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/tickets/ticket/${resolvedParams.ticketCode}/`);
@@ -63,7 +67,7 @@ export default function TicketViewPage({ params }: Props) {
     gcTime: 0,
     refetchInterval: query => isRefundPending(query.state.data) ? 15000 : false,
   });
-  const qrPayload = ticketQrPayload(data);
+  const qrPayload = isError ? null : ticketQrPayload(data);
 
   useEffect(() => {
     setQrDataUrl(null);
@@ -103,12 +107,20 @@ export default function TicketViewPage({ params }: Props) {
 
           {isLoading ? (
             <div className="text-gray-600">Ładowanie biletu...</div>
-          ) : data ? (
+          ) : isError && !(isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)) ? (
+            <div role="alert">Nie udało się pobrać biletu. <button className="underline" onClick={() => refetch()}>Spróbuj ponownie</button></div>
+          ) : data && !isError ? (
             <div className="space-y-4">
               {isRefundPending(data) ? (
                 <div role="status" className="rounded-lg bg-amber-50 p-4 text-amber-950">
                   <p className="font-semibold">Zwrot w toku</p>
                   <p>Do czasu zakończenia zwrotu nie możesz użyć biletu.</p>
+                </div>
+              ) : data.status === 'used' || data.status === 'refunded' ? (
+                <div role="status" className="rounded-lg bg-slate-100 p-4 text-slate-800">
+                  <p className="font-semibold">{data.status === 'used' ? 'Bilet wykorzystany' : 'Bilet zwrócony'}</p>
+                  {data.status === 'used' && warsawTime(data.used_at) && <p>Wejście {warsawTime(data.used_at)} (czas polski)</p>}
+                  <p>Ten bilet nie uprawnia już do wejścia na wydarzenie.</p>
                 </div>
               ) : qrPayload ? (
                 <div className="flex items-center justify-center">
@@ -131,6 +143,8 @@ export default function TicketViewPage({ params }: Props) {
                 </div>
               )}
               <div className="text-lg font-semibold text-gray-900">{data.event.title}</div>
+              <p>{data.ticket_type.name}{warsawTime(data.purchase_date) && ` · Zakup ${warsawTime(data.purchase_date)} (czas polski)`}</p>
+              <Link className="block text-indigo-600 underline" href={`/bilety/zamowienie/${data.order_number}`}>Szczegóły zamówienia</Link>
               <div className="text-gray-600 flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-indigo-500" />
                 {format(parseISO(data.event.start_date), 'd MMMM yyyy, HH:mm', { locale: pl })}

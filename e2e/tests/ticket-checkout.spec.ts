@@ -142,6 +142,15 @@ test.describe('Symulacja zakupu biletów', () => {
       const number = new URL(page.url()).searchParams.get('order_number')!;
       expect(number).toMatch(/^TKT-/);
       expect(await remaining()).toBe(before - 2);
+      if (mobile) {
+        await page.goto('/moje-bilety');
+        await page.getByRole('button', { name: /^Oczekujące/ }).click();
+        await expect(page.getByText(/Termin rezerwacji/)).toBeVisible();
+        await page.getByRole('button', { name: 'Wznów płatność' }).click();
+        await expect(page.getByRole('heading', { name: 'Symulacja płatności' })).toBeVisible();
+        expect(new URL(page.url()).searchParams.get('order_number')).toBe(number);
+        expect(await remaining()).toBe(before - 2);
+      }
       if (result === 'Zakup udany!') {
         await expect(page.getByText(/60,00\s*zł/).first()).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -162,6 +171,12 @@ test.describe('Symulacja zakupu biletów', () => {
         await page.goto('/moje-bilety');
         await expect(page.getByRole('heading', { name: 'Brak biletów' })).toBeVisible();
         await expect(refund).toHaveCount(0);
+        await page.getByRole('button', { name: /^Historia/ }).click();
+        await expect(page.getByText('Zwrócony', { exact: true }).first()).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Kod QR' })).toHaveCount(0);
+        await page.getByRole('link', { name: 'Szczegóły biletu' }).first().click();
+        await expect(page.getByText('Bilet zwrócony')).toBeVisible();
+        await expect(page.getByRole('img', { name: 'Kod QR biletu' })).toHaveCount(0);
       }
       // Anulowanie, odrzucenie i potwierdzony zwrot przywracają wszystkie miejsca.
       expect(await remaining()).toBe(before);

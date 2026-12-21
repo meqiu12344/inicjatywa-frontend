@@ -82,7 +82,7 @@ test('production is disabled by default and fails closed on mixed hosts, mode or
     assert.equal(api.checkoutDestination('simulation', order, simulation), null);
     assert.equal(api.payoutState(liveSetup), 'disabled');
     assert.equal(api.connectDestination(liveSetup, 'https://connect.stripe.com/setup/s/abc'), null);
-    assert.equal(api.canRefundOrder({ status: 'paid', event: { start_date: new Date(Date.now() + 172800000).toISOString() } }), true);
+    assert.equal(api.canRefundOrder({ status: 'paid', can_refund: true, refund_deadline: new Date(Date.now() + 86400000).toISOString() }), true);
   }
 });
 
@@ -243,23 +243,45 @@ test('multiple ticket types share available seats and a stale basket must fit th
   assert.ok(checkoutBlock({ ...inventory, remaining_capacity: 0 }, true));
 });
 
-test('only paid orders more than 24 hours before the event are eligible for a refund', () => {
+test('only an existing approved session can be resumed after a pause on the matching production host', () => {
+  const paused = sales(prodSite, 'production', 'false', { NEXT_PUBLIC_API_BASE_URL: prodApi }, prodSite);
+  const existing = { order_number: order, checkout_mode: 'stripe_live', can_resume: true, status: 'pending', expires_at: new Date(Date.now() + 100000).toISOString() };
+  const session = { order_number: order, checkout_mode: 'stripe_live', checkout_url: liveCheckout };
+  assert.equal(paused.TICKET_SALES_ENABLED, false);
+  assert.equal(paused.checkoutDestination('stripe_live', order, liveCheckout), null);
+  assert.equal(paused.resumeDestination(existing, session), liveCheckout);
+  for (const change of [{ order_number: 'TKT-OTHER' }, { checkout_url: stripe }, { checkout_mode: 'stripe_test' },
+    { checkout_url: liveCheckout.replace('stripe.com', 'stripe.com.example.org') }]) {
+    assert.equal(paused.resumeDestination(existing, { ...session, ...change }), null);
+  }
+  for (const change of [{ status: 'processing' }, { status: 'paid' }, { payment_pending: true }, { payment_review: true },
+    { can_resume: false }, { can_resume: 'true' }, { expires_at: null }, { expires_at: '2120-01-01T12:00:00' }, { expires_at: '2000-01-01T12:00:00Z' }]) {
+    assert.equal(paused.resumeDestination({ ...existing, ...change }, session), null);
+  }
+  assert.equal(sales().resumeDestination(existing, session), null);
+  assert.equal(sales(prodSite, 'production', 'false', { NEXT_PUBLIC_API_BASE_URL: prodApi }, 'http://localhost').resumeDestination(existing, session), null);
+});
+
+test('refunds require explicit approval and an unexpired, unambiguous deadline from the server', () => {
   const { canRefundOrder } = sales();
-  const orderAt = (hours, status = 'paid') => ({ status, event: { start_date: new Date(Date.now() + hours * 3600000).toISOString() } });
+  const orderAt = (hours, status = 'paid') => ({ status, can_refund: true, refund_deadline: new Date(Date.now() + (hours - 24) * 3600000).toISOString() });
   assert.equal(canRefundOrder(orderAt(25)), true);
   assert.equal(canRefundOrder({ ...orderAt(25), tickets: [{ status: 'valid' }] }), true);
   assert.equal(canRefundOrder({ ...orderAt(25), tickets: [{ status: 'valid' }, { status: 'used' }] }), false);
   assert.equal(canRefundOrder({ ...orderAt(25), tickets: [] }), false);
-  for (const order of [orderAt(24), orderAt(-1), orderAt(48, 'refunded'), orderAt(48, 'pending')]) {
+  for (const order of [orderAt(24), orderAt(-1), orderAt(48, 'refunded'), orderAt(48, 'pending'),
+    { ...orderAt(28), can_refund: false }, { ...orderAt(28), can_refund: 'true' },
+    { ...orderAt(28), refund_deadline: '2120-01-01T12:00:00' }, { ...orderAt(28), refund_deadline: null }]) {
     assert.equal(canRefundOrder(order), false);
   }
+  assert.equal(sales().offsetTime('2027-03-28T03:30:00+02:00'), Date.parse('2027-03-28T01:30:00Z'));
 });
 
 test('an order stays paid while its refund is pending but cannot be returned again or used for entry', () => {
   const { canRefundOrder, isRefundPending, ticketQrPayload } = sales(prodSite, 'production', 'false');
   const valid = { status: 'valid', ticket_code: 'ticket-number', qr_code: 'qr-payload', order_status: 'paid' };
   const returning = { ...valid, status: 'refund_pending', qr_code: null };
-  const order = { status: 'paid', event: { start_date: new Date(Date.now() + 172800000).toISOString() }, tickets: [valid, returning] };
+  const order = { status: 'paid', can_refund: true, refund_deadline: new Date(Date.now() + 86400000).toISOString(), tickets: [valid, returning] };
   assert.equal(isRefundPending(order), true);
   assert.equal(isRefundPending(returning), true);
   assert.equal(isRefundPending(valid), false);
@@ -276,44 +298,99 @@ test('an order stays paid while its refund is pending but cannot be returned aga
   }
 });
 
-function offlineGate(manifest) {
+function offlineGate(manifest, post = async (_, { scans }) => ({
+  data: { results: scans.map(item => ({ ...item, result: 'admit' })) },
+})) {
   const api = {};
   const store = new Map([['gate_manifest_42', JSON.stringify({ event_id: 42, valid_hashes: ['abcdef'], ...manifest })]]);
   vm.runInNewContext(transpile('gate/scanner.ts'), {
     exports: api, window: {}, crypto: crypto.webcrypto, atob, TextDecoder, TextEncoder,
-    localStorage: { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value) },
-    require: () => ({ apiClient: { post: async () => ({}) } }),
+    localStorage: { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value),
+      removeItem: key => store.delete(key) },
+    require: () => ({ apiClient: { post } }),
   });
   api.setDeviceToken(42, 'test');
   return api;
 }
 
-test('only admitted offline scans sync and reconnecting does not allow reentry', async () => {
+test('a scanner without signing needs a connection, even for known hashes', async () => {
   const gate = offlineGate({ signing_enabled: false });
   const scan = code => gate.scan(42, code, { online: false });
   assert.equal((await scan('TICKET:unknown')).admit, false);
   assert.equal(gate.getQueueLength(42), 0);
-  assert.equal((await scan('TICKET:abcdef')).admit, true);
-  assert.equal((await scan('TICKET:abcdef')).admit, false);
-  assert.equal(gate.getQueueLength(42), 1);
-  assert.equal((await gate.reconcile(42)).synced, 1);
   assert.equal((await scan('TICKET:abcdef')).admit, false);
   assert.equal(gate.getQueueLength(42), 0);
   assert.equal(offlineGate({ event_id: 43 }).getCachedManifest(42), null);
 });
 
-test('signed offline manifests require a valid signature for this event', async () => {
+function signedGate(post) {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
-  const gate = offlineGate({ signing_enabled: true, public_key: publicKey.export({ format: 'jwk' }).x });
+  const gate = offlineGate({ signing_enabled: true, public_key: publicKey.export({ format: 'jwk' }).x,
+    valid_hashes: ['abcdef', 'second', 'third'] }, post);
   const scan = code => gate.scan(42, code, { online: false });
-  const token = ev => {
-    const message = Buffer.from(JSON.stringify({ tid: 'abcdef', ev })).toString('base64url');
+  const token = (ev, tid = 'abcdef', exp = 4_000_000_000) => {
+    const message = Buffer.from(JSON.stringify({ tid, ev, exp })).toString('base64url');
     return message + '.' + crypto.sign(null, Buffer.from(message), privateKey).toString('base64url');
   };
-  for (const code of ['TICKET:abcdef', token(43), token(42).slice(0, -4)]) {
+  return { gate, scan, token };
+}
+
+test('signed offline scans sync and reconnecting does not allow reentry', async () => {
+  const { gate, scan, token } = signedGate();
+  for (const code of ['TICKET:abcdef', token(43), token(42).slice(0, -4), token(42, 'abcdef', 1), token(42, 'missing')]) {
     assert.equal((await scan(code)).admit, false);
   }
   assert.equal(gate.getQueueLength(42), 0);
   assert.equal((await scan(token(42))).admit, true);
+  assert.equal((await scan(token(42))).admit, false);
   assert.equal(gate.getQueueLength(42), 1);
+  assert.equal((await gate.reconcile(42)).synced, 1);
+  assert.equal((await scan(token(42))).admit, false);
+  assert.equal(gate.getQueueLength(42), 0);
+});
+
+test('successful online admission prevents a second offline scan of a cached ticket', async () => {
+  const { gate, scan, token } = signedGate(async () => ({
+    data: { result: 'admit', admit: true, ticket: { tid: 'abcdef' } },
+  }));
+  assert.equal((await gate.scan(42, 'manually-entered', { online: true })).admit, true);
+  assert.equal((await scan(token(42))).admit, false);
+  assert.equal(gate.getQueueLength(42), 0);
+});
+
+test('reconciliation preserves concurrent or unacknowledged scans and reports conflicts', async () => {
+  let release;
+  const { gate, scan, token } = signedGate((_, { scans }) => new Promise(resolve => {
+    release = () => resolve({ data: { results: [{ ...scans[0], result: 'already_used' }] } });
+  }));
+  await scan(token(42));
+  await scan(token(42, 'second'));
+  const sent = gate.reconcile(42);
+  assert.equal(gate.reconcile(42), sent);
+  await scan(token(42, 'third'));
+  release();
+  const result = await sent;
+  assert.equal(result.duplicates, 1);
+  assert.equal(result.synced, 1);
+  assert.equal(gate.getQueueLength(42), 2);
+  assert.equal(gate.getQueue(42)[0].code, token(42, 'second'));
+  assert.equal(gate.getQueue(42)[1].code, token(42, 'third'));
+});
+
+test('lost response and reconnect reuse the original scan id and time', async () => {
+  let original;
+  const { gate, token } = signedGate(async (url, body) => {
+    if (url.endsWith('/scan/')) {
+      original = body;
+      throw new Error('network');
+    }
+    return { data: { results: [{ ...original, result: 'admit', idempotent: true }] } };
+  });
+  const result = await gate.scan(42, token(42), { online: true });
+  assert.equal(result.offline, true);
+  assert.equal(result.admit, true);
+  assert.equal(gate.getQueue(42)[0].client_nonce, original.client_nonce);
+  assert.equal(gate.getQueue(42)[0].scanned_at, original.scanned_at);
+  assert.equal((await gate.reconcile(42)).synced, 1);
+  assert.equal(gate.getQueueLength(42), 0);
 });

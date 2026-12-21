@@ -8,14 +8,15 @@ import { RotateCcw } from 'lucide-react';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-import { canRefundOrder, isRefundPending } from '@/lib/ticketSales';
+import { canRefundOrder, isRefundPending, warsawTime, type RefundEligibility } from '@/lib/ticketSales';
+import { useTicketDeadlines } from '../../useTicketDeadlines';
 import { formatPln, pluralPl, TICKET_FORMS } from '@/lib/utils/polish';
 
 interface Props {
   params: Promise<{ orderNumber: string }>;
 }
 
-interface OrderDetail {
+interface OrderDetail extends RefundEligibility {
   order_number: string;
   status: string;
   total: string;
@@ -59,6 +60,8 @@ export default function RefundRequestPage({ params }: Props) {
     refetchInterval: query => isRefundPending(query.state.data) ? 15000 : false,
   });
 
+  useTicketDeadlines(order?.refund_deadline);
+
   // Show loading while auth is being checked
   if (!hydrated) {
     return (
@@ -95,6 +98,7 @@ export default function RefundRequestPage({ params }: Props) {
       }
     } catch (error: any) {
       setMessage(getErrorMessage(error, 'Nie udało się zlecić zwrotu.'));
+      void client.invalidateQueries({ queryKey: ['order-detail', resolvedParams.orderNumber] });
     } finally {
       setIsSubmitting(false);
     }
@@ -129,8 +133,11 @@ export default function RefundRequestPage({ params }: Props) {
                   <li key={ticket.ticket_code}>{ticket.ticket_type.name} · {ticket.ticket_code}</li>
                 ))}
               </ul>
+              {warsawTime(order.refund_deadline) && (
+                <p className="my-3">Termin zgłoszenia zwrotu upływa {warsawTime(order.refund_deadline)} (czas polski).</p>
+              )}
               {!canRefundOrder(order) ? (
-                <p>Możesz zwrócić opłacone zamówienie, jeśli wszystkie bilety są ważne i niewykorzystane, a do wydarzenia pozostało ponad 24 godziny.</p>
+                <p>Zwrot tego zamówienia jest niedostępny. Zwrócić można całe opłacone zamówienie, jeśli wszystkie bilety są ważne i niewykorzystane, a do wydarzenia pozostało ponad 24 godziny.</p>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-5">
                   <label className="block">
