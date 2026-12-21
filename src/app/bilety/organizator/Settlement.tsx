@@ -1,4 +1,5 @@
 import { formatPln } from '@/lib/utils/polish';
+import { warsawTime } from '@/lib/ticketSales';
 
 interface Amounts {
   gross_cents: number;
@@ -89,7 +90,7 @@ export function OrderSettlement({ data }: { data: SettlementRow }) {
       <Breakdown data={data} />
       <p className="mt-3 text-xs text-slate-600">
         {data.checked_at
-          ? 'Ostatni odczyt ze Stripe ' + new Date(data.checked_at).toLocaleString('pl-PL')
+          ? `Ostatni odczyt ze Stripe ${warsawTime(data.checked_at)} (czas polski)`
           : 'Oczekuje na uzgodnienie ze Stripe.'}
       </p>
       {data.review && <p className="mt-1 text-sm font-medium text-amber-900">Rozbieżność w rozliczeniu. Skontaktuj się z obsługą IK.</p>}

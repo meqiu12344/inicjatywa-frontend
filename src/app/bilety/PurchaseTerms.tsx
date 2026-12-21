@@ -1,6 +1,7 @@
 'use client';
 
 import { offsetTime, warsawTime, type TicketPurchaseTerms } from '@/lib/ticketSales';
+import { ticketStartLabel } from '@/lib/ticketTime';
 import { useTicketDeadlines } from './useTicketDeadlines';
 
 interface Props {
@@ -31,7 +32,7 @@ export function PurchaseTerms({ terms, compact }: Props) {
       <div className="border-t border-slate-200 pt-3">
         {!compact && <>
           {accepted && <p className="font-semibold">{terms.title}</p>}
-          <p>Początek · {warsawTime(terms.starts_at)} (czas polski)</p>
+          <p>Początek · {ticketStartLabel({ start_date: terms.starts_at, start_time_unknown: terms.start_time_unknown })}</p>
         </>}
         <p className="font-medium text-slate-900">
           {open

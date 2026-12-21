@@ -30,6 +30,16 @@ interface Props {
   params: Promise<{ eventId: string }>;
 }
 
+const polishClock = new Intl.DateTimeFormat('pl-PL', {
+  timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit', second: '2-digit',
+});
+
+function conflictNotice({ duplicates, rejected }: { duplicates: number; rejected: number }) {
+  return duplicates || rejected
+    ? `Duplikaty (${duplicates}), odrzucone skany (${rejected}). Nie wpuszczaj ponownie. Podaj organizatorowi nazwę bramki i wspólnie sprawdźcie historię wejść.`
+    : '';
+}
+
 export default function TicketScannerPage({ params }: Props) {
   const resolvedParams = use(params);
   const eventId = Number(resolvedParams.eventId);
@@ -55,6 +65,7 @@ export default function TicketScannerPage({ params }: Props) {
   const [gateInfo, setGateInfo] = useState<gate.GateManifest | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncWarning, setSyncWarning] = useState('');
+  const [refreshFailed, setRefreshFailed] = useState(false);
 
   // Debounce: prevent re-processing the same code
   const lastScannedRef = useRef<string>('');
@@ -68,7 +79,19 @@ export default function TicketScannerPage({ params }: Props) {
     setManifestInfo(cached);
     setGateInfo(cached);
     setPendingCount(gate.getQueueLength(eventId));
+    setSyncWarning(conflictNotice(gate.conflicts(eventId)));
+    setRefreshFailed(false);
   }, [eventId]);
+
+  // Nie czekaj na następny skan lub minutowy cykl po wygaśnięciu listy.
+  useEffect(() => {
+    if (!manifestInfo) return;
+    const timer = window.setTimeout(
+      () => setManifestInfo(gate.getCachedManifest(eventId)),
+      Math.max(0, gate.usableUntil(manifestInfo) - Date.now())
+    );
+    return () => window.clearTimeout(timer);
+  }, [eventId, manifestInfo]);
 
   // Register the service worker (installable PWA + offline app shell)
   useEffect(() => {
@@ -89,8 +112,15 @@ export default function TicketScannerPage({ params }: Props) {
     const res = await gate.reconcile(eventId);
     const remaining = gate.getQueueLength(eventId);
     setPendingCount(remaining);
+    if (!gate.getDeviceToken(eventId)) {
+      setGateToken(null);
+      setGateInfo(null);
+      setManifestInfo(null);
+      setSyncWarning('Dostęp do bramki wyłączony. Skontaktuj się z organizatorem.');
+      return;
+    }
     if (res && (res.duplicates || res.rejected)) {
-      setSyncWarning(`Synchronizacja wykryła duplikaty (${res.duplicates}) i odrzucone skany (${res.rejected}). Sprawdź historię wejść z organizatorem.`);
+      setSyncWarning(conflictNotice(gate.conflicts(eventId)) || conflictNotice(res));
     } else if (res?.synced) {
       toast.success(`Zapisano skany offline (${res.synced}).`);
     }
@@ -102,18 +132,25 @@ export default function TicketScannerPage({ params }: Props) {
     let active = true;
     const refresh = async () => {
       if (!gateToken) return;
-      if (!gate.getCachedManifest(eventId)) setManifestInfo(null);
-      if (!navigator.onLine) return;
+      setManifestInfo(gate.getCachedManifest(eventId));
       try {
-        await syncQueue();
-        if (!active || gate.getDeviceToken(eventId) !== gateToken) return;
+        if (!navigator.onLine || gate.getDeviceToken(eventId) !== gateToken) return;
+        // Po krótkim powrocie sieci zdąż pobrać zwroty i nowe zakupy również
+        // wtedy, gdy wcześniejsze skany są jeszcze przesyłane partiami.
+        void syncQueue().catch(() => {
+          if (active) setSyncWarning('Sprawdź oczekujące skany i ponów synchronizację.');
+        });
         const fresh = await gate.fetchManifest(eventId, gateToken);
         if (active && gate.getDeviceToken(eventId) === gateToken) {
+          setRefreshFailed(false);
           setGateInfo(fresh);
           setManifestInfo(fresh.signing_enabled ? fresh : null);
         }
-      } catch {
-        // A network failure leaves the signed list usable only while fresh.
+      } catch (error) {
+        if (active && !(error instanceof gate.SupersededRefresh)) {
+          setManifestInfo(gate.getCachedManifest(eventId));
+          setRefreshFailed(true);
+        }
       } finally {
         if (active && !gate.getDeviceToken(eventId)) {
           setGateToken(null);
@@ -123,26 +160,19 @@ export default function TicketScannerPage({ params }: Props) {
         }
       }
     };
-    const handleOnline = () => {
-      setIsOnline(true);
+    const stop = gate.watchGateConnection((online) => {
+      setIsOnline(online);
       void refresh();
-    };
-    const handleOffline = () => setIsOnline(false);
-    if (navigator.onLine) handleOnline();
-    else handleOffline();
-    const timer = window.setInterval(() => void refresh(), 60_000);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
+    });
     return () => {
       active = false;
-      window.clearInterval(timer);
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
+      stop();
     };
   }, [eventId, gateToken, syncQueue]);
 
   const showManifest = (manifest: gate.GateManifest) => {
     setGateInfo(manifest);
+    setRefreshFailed(false);
     if (manifest.signing_enabled) {
       setManifestInfo(manifest);
       toast.success(`Lista biletów offline jest gotowa (${manifest.valid_count}).`);
@@ -183,11 +213,13 @@ export default function TicketScannerPage({ params }: Props) {
     if (!token) return;
     setSyncing(true);
     try {
-      await syncQueue();
-      const manifest = await gate.fetchManifest(eventId, token);
+      const [manifest] = await Promise.all([gate.fetchManifest(eventId, token), syncQueue()]);
+      if (gate.getDeviceToken(eventId) !== token) return;
       showManifest(manifest);
-    } catch {
+    } catch (error) {
+      if (error instanceof gate.SupersededRefresh) return;
       if (!gate.getCachedManifest(eventId)) setManifestInfo(null);
+      setRefreshFailed(true);
       toast.error('Synchronizacja nie powiodła się');
     } finally {
       setSyncing(false);
@@ -200,6 +232,7 @@ export default function TicketScannerPage({ params }: Props) {
       return;
     }
     gate.clearDeviceToken(eventId);
+    setSyncWarning('');
     setGateToken(null);
     setGateInfo(null);
     setTicketDetails(null);
@@ -389,7 +422,7 @@ export default function TicketScannerPage({ params }: Props) {
   return (
     <div className="min-h-screen bg-gray-900 flex flex-col relative">
       {/* Header */}
-      <div className="bg-gray-900/90 backdrop-blur-sm px-4 py-3 flex items-center justify-between z-10 border-b border-gray-700">
+      <div className="bg-gray-900/90 backdrop-blur-sm px-4 py-3 flex flex-wrap gap-y-2 items-center justify-between z-10 border-b border-gray-700">
         <div className="flex items-center gap-2">
           <ScanLine className="w-6 h-6 text-indigo-400" />
           <h1 className="text-lg font-semibold text-white">Skaner biletów</h1>
@@ -437,13 +470,26 @@ export default function TicketScannerPage({ params }: Props) {
         <div className="bg-gray-800 px-4 py-2 text-sm text-gray-200">
           <strong>{gateInfo.event_title} · {gateInfo.gate_name}</strong>
           <p>{entryWindowLabel(gateInfo)}</p>
-          {manifestInfo && <p>Offline do 30 minut od odświeżenia listy. Wyślij skany jak najszybciej, w ciągu 12 godzin.</p>}
+          {manifestInfo && <p className="text-xs text-emerald-300">
+            Lista z {polishClock.format(Date.parse(manifestInfo.generated_at))} · offline do {polishClock.format(gate.usableUntil(manifestInfo))} (czas polski)
+          </p>}
         </div>
+      )}
+      {gateToken && (refreshFailed || (!isOnline && !manifestInfo)) && (
+        <p role="status" className="bg-amber-950 px-4 py-2 text-sm text-amber-200">
+          {manifestInfo ? 'Nie udało się odświeżyć listy. Ostatnie zakupy i zwroty mogą być niewidoczne.'
+            : 'Brak aktualnej listy. Połącz się z internetem i odśwież listę w ustawieniach bramki.'}
+        </p>
+      )}
+      {gateToken && pendingCount > 0 && (
+        <p className="bg-gray-800 px-4 pb-2 text-xs text-amber-300">
+          Niewysłane skany ({pendingCount}). Połącz się z internetem przed odłączeniem bramki, najpóźniej w ciągu 12 godzin.
+        </p>
       )}
       {syncWarning && (
         <div role="alert" className="flex items-center justify-between gap-2 bg-amber-100 px-4 py-3 text-sm text-amber-950">
           {syncWarning}
-          <button onClick={() => setSyncWarning('')} className="underline">Zamknij</button>
+          <button onClick={() => { gate.dismissConflicts(eventId); setSyncWarning(''); }} className="underline">Zamknij</button>
         </div>
       )}
 
@@ -459,7 +505,7 @@ export default function TicketScannerPage({ params }: Props) {
                     <p className="text-xs text-gray-400">
                       Lista offline · {manifestInfo.valid_count} {pluralPl(manifestInfo.valid_count, TICKET_FORMS)} ·{' '}
                       {new Date(manifestInfo.generated_at).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' })}
-                      <br />Bez internetu bramki wykrywają wzajemne duplikaty dopiero po synchronizacji.
+                      <br />Lista jest ważna maksymalnie 30 minut. Bez internetu bramki wykrywają wzajemne duplikaty dopiero po synchronizacji.
                     </p>
                   ) : (
                     <p className="text-xs text-amber-400">Dostępna tylko weryfikacja online. Aby przygotować listę offline, wybierz „Synchronizuj”.</p>
@@ -485,10 +531,11 @@ export default function TicketScannerPage({ params }: Props) {
           ) : (
             <>
               <p className="text-sm text-gray-300">
-                Wklej token bramki, aby włączyć tryb urządzenia (atomowy skan + tryb offline).
+                Wklej token bramki, aby skanować również przy utracie połączenia.
               </p>
               <div className="flex gap-2">
                 <input
+                  type="password" autoComplete="off"
                   value={gateTokenInput}
                   onChange={(e) => setGateTokenInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSaveGateToken()}

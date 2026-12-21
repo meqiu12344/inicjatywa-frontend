@@ -3,8 +3,8 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { entryEnded, entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { format, parseISO, isFuture } from 'date-fns';
-import { pl } from 'date-fns/locale';
+import { parseISO, isFuture } from 'date-fns';
+import { ticketStartLabel } from '@/lib/ticketTime';
 import QRCode from 'qrcode';
 import toast from 'react-hot-toast';
 import {
@@ -53,6 +53,7 @@ interface UserTicket extends RefundEligibility {
     title: string;
     slug: string;
     start_date: string;
+    start_time_unknown?: boolean;
     location: {
       name: string;
       city: string;
@@ -81,6 +82,7 @@ interface PendingOrder extends ExistingPayment {
     title: string;
     slug: string;
     start_date: string;
+    start_time_unknown?: boolean;
     location: {
       name: string;
       city: string;
@@ -228,12 +230,7 @@ export default function MyTicketsPage() {
       // Date and time
       ctx.fillStyle = '#d1d5db';
       ctx.font = '18px system-ui, sans-serif';
-      const eventDate = parseISO(ticket.event.start_date);
-      ctx.fillText(
-        format(eventDate, 'd MMMM yyyy, HH:mm', { locale: pl }),
-        canvas.width / 2,
-        150
-      );
+      ctx.fillText(ticketStartLabel(ticket.event), canvas.width / 2, 150, canvas.width - 40);
 
       // Location
       if (ticket.event.location) {
@@ -518,7 +515,7 @@ export default function MyTicketsPage() {
                             <div className="flex items-center gap-2 text-sm text-gray-400">
                               <Calendar className="w-4 h-4 text-amber-500/70" />
                               <span>
-                                {format(parseISO(order.event.start_date), 'd MMMM yyyy, HH:mm', { locale: pl })}
+                                {ticketStartLabel(order.event)}
                               </span>
                             </div>
                             {order.event.location && (
@@ -596,7 +593,6 @@ export default function MyTicketsPage() {
           <>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {paginatedTickets.map((ticket) => {
-                const eventDate = parseISO(ticket.event.start_date);
                 const isUpcoming = belongsInUpcoming(ticket);
                 const statusConfig = getStatusConfig(ticket.status === 'valid' && entryEnded(ticket.event) ? 'expired' : ticket.status);
                 const StatusIcon = statusConfig.icon;
@@ -642,7 +638,7 @@ export default function MyTicketsPage() {
                             <div className="flex items-center gap-2 text-sm text-gray-400">
                               <Calendar className="w-4 h-4 text-amber-500/70" />
                               <span>
-                                {format(eventDate, 'd MMMM yyyy, HH:mm', { locale: pl })}
+                                {ticketStartLabel(ticket.event)}
                               </span>
                             </div>
                             {ticket.event.location && (
@@ -858,19 +854,7 @@ export default function MyTicketsPage() {
                     <div className="p-2 bg-amber-500/20 rounded-lg">
                       <Calendar className="w-4 h-4 text-amber-500" />
                     </div>
-                    <span>
-                      {format(parseISO(selectedTicket.event.start_date), 'd MMMM yyyy', {
-                        locale: pl,
-                      })}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3 text-gray-300">
-                    <div className="p-2 bg-amber-500/20 rounded-lg">
-                      <Clock className="w-4 h-4 text-amber-500" />
-                    </div>
-                    <span>
-                      {format(parseISO(selectedTicket.event.start_date), 'HH:mm', { locale: pl })}
-                    </span>
+                    <span>{ticketStartLabel(selectedTicket.event)}</span>
                   </div>
                   <p className="text-sm text-slate-300">{entryWindowLabel(selectedTicket.event)}</p>
                   {selectedTicket.event.location && (
@@ -898,8 +882,8 @@ export default function MyTicketsPage() {
                   )}
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-400">Data zakupu</span>
-                    <span className="text-white font-medium">
-                      {format(parseISO(selectedTicket.purchase_date), 'd.MM.yyyy', { locale: pl })}
+                    <span className="text-right text-white font-medium">
+                      {warsawTime(selectedTicket.purchase_date) && `${warsawTime(selectedTicket.purchase_date)} (czas polski)`}
                     </span>
                   </div>
                   <div className="flex justify-between text-sm">

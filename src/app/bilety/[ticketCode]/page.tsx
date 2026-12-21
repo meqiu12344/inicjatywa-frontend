@@ -6,8 +6,7 @@ import { isAxiosError } from 'axios';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Calendar, MapPin, QrCode } from 'lucide-react';
-import { format, parseISO } from 'date-fns';
-import { pl } from 'date-fns/locale';
+import { ticketStartLabel } from '@/lib/ticketTime';
 import QRCode from 'qrcode';
 import { isRefundPending, ticketQrPayload, warsawTime } from '@/lib/ticketSales';
 import { apiClient } from '@/lib/api/client';
@@ -29,6 +28,7 @@ interface TicketDetail {
     title: string;
     slug: string;
     start_date: string;
+    start_time_unknown?: boolean;
     location: { name: string; city: string } | null;
   };
 }
@@ -153,7 +153,7 @@ export default function TicketViewPage({ params }: Props) {
               <Link className="block text-indigo-600 underline" href={`/bilety/zamowienie/${data.order_number}`}>Szczegóły zamówienia</Link>
               <div className="text-gray-600 flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-indigo-500" />
-                {format(parseISO(data.event.start_date), 'd MMMM yyyy, HH:mm', { locale: pl })}
+                {ticketStartLabel(data.event)}
                 <span className="block text-sm">{entryWindowLabel(data.event)}</span>
               </div>
               {data.event.location && (

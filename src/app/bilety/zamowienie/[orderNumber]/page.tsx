@@ -11,6 +11,7 @@ import toast from 'react-hot-toast';
 import { canRefundOrder, isAwaitingPayment, isRefundPending, latePaymentState, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
 import { LatePaymentNotice } from '../../LatePaymentNotice';
 import { PurchaseTerms } from '../../PurchaseTerms';
+import { ticketStartLabel, type TicketStart } from '@/lib/ticketTime';
 import type { TicketPurchaseTerms } from '@/lib/ticketSales';
 import { PendingOrderActions } from '../../PendingOrderActions';
 import { useTicketDeadlines } from '../../useTicketDeadlines';
@@ -20,7 +21,7 @@ interface OrderDetail extends ExistingPayment, RefundEligibility {
   purchase_terms?: TicketPurchaseTerms | null;
   total: string;
   created_at: string;
-  event: { title: string; slug: string; start_date: string };
+  event: TicketStart & { title: string; slug: string };
   tickets: Array<{ status: string; ticket_code: string; ticket_type: { name: string; price: number } }>;
 }
 
@@ -135,6 +136,7 @@ export default function OrderDetailsPage({ params }: Props) {
               
               <div className="text-sm text-gray-600">Suma: {formatPln(data.total)}</div>
               <div className="text-sm text-gray-600">Wydarzenie: {data.event.title}</div>
+              <p className="text-sm text-gray-600">{ticketStartLabel(data.event)}</p>
               {data.purchase_terms?.accepted_at && (
                 <details>
                   <summary className="cursor-pointer py-2 text-sm font-medium text-indigo-700 underline">

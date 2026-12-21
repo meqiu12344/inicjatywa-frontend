@@ -5,8 +5,10 @@ import { ClipboardList, AlertTriangle, Ticket } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import React, { useEffect } from 'react';
 import { OrderSettlement, SettlementPanel, type SettlementRow, type SettlementSummary } from '../../../Settlement';
+import { Attendance } from '../../../Attendance';
+import type { TicketCounts } from '@/types';
 import { useRouter } from 'next/navigation';
-import { isRefundPending } from '@/lib/ticketSales';
+import { isRefundPending, warsawTime } from '@/lib/ticketSales';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
 
@@ -33,6 +35,8 @@ interface TicketOrder {
 }
 
 interface OrdersResponse {
+  ticket_counts?: TicketCounts;
+  event_title?: string;
   settlement?: SettlementSummary;
   orders: TicketOrder[];
   total: number;
@@ -49,13 +53,8 @@ const formatCurrency = (value: string | number) => {
 };
 
 const formatDateTime = (value: string) => {
-  if (!value) return '-';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('pl-PL', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date);
+  const when = warsawTime(value);
+  return when ? `${when} (czas polski)` : '—';
 };
 
 const ticketLabel: Record<string, string> = {
@@ -111,7 +110,8 @@ export default function OrganizerOrdersPage({ params }: Props) {
     },
     enabled: hydrated && isAuthenticated && !!user && !!eventId,
     staleTime: 0,
-    refetchInterval: query => query.state.data?.orders.some(order => paymentStatus(order) === 'refund_pending') ? 15000 : false,
+    refetchOnWindowFocus: true,
+    refetchInterval: query => query.state.data?.orders.some(order => paymentStatus(order) === 'refund_pending') ? 15000 : 60000,
   });
 
   const orders = data?.orders || [];
@@ -122,21 +122,21 @@ export default function OrganizerOrdersPage({ params }: Props) {
   return (
     <div className="min-h-screen bg-gray-50 py-12 px-4">
       <div className="max-w-5xl mx-auto">
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8">
+        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 sm:p-8 [overflow-wrap:anywhere]">
           <div className="flex items-center gap-3 mb-6">
             <ClipboardList className="w-8 h-8 text-indigo-600" />
-            <h1 className="text-3xl font-bold text-gray-900">Zamówienia biletów</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Zamówienia i bilety</h1>
           </div>
 
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
             <div className="text-sm text-gray-600">
-              Wydarzenie ID: <strong>{eventId}</strong>
+              <strong>{data?.event_title || `Wydarzenie #${eventId}`}</strong>
             </div>
             <Link
               href={`/bilety/organizator/zarzadzaj/${eventId}`}
               className="text-indigo-600 hover:underline"
             >
-              ← Wróć do zarządzania biletami
+              Zarządzaj biletami i bramkami
             </Link>
           </div>
 
@@ -153,8 +153,13 @@ export default function OrganizerOrdersPage({ params }: Props) {
 
           {!isLoading && !isError && (
             <>
-              <p className="mb-4 text-sm text-gray-600">Wszystkie zamówienia ({totalOrders})</p>
+              {data?.ticket_counts && <Attendance counts={data.ticket_counts} />}
               {data?.settlement && <SettlementPanel data={data.settlement} />}
+              <h2 className="mb-2 text-lg font-semibold text-slate-950">Wszystkie zamówienia ({totalOrders})</h2>
+              <p className="mb-4 text-sm text-slate-600">
+                Lista obejmuje również zamówienia nieopłacone i zwrócone.
+                Kupujący może zgłosić zwrot w szczegółach zamówienia w sekcji „Moje bilety”.
+              </p>
 
               {orders.length === 0 ? (
                 <div className="text-gray-600">Brak zamówień dla tego wydarzenia.</div>

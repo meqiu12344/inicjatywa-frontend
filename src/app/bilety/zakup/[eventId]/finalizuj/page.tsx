@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, use } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useTicketCatalog } from '../../../useTicketCatalog';
 import { isAxiosError } from 'axios';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -11,9 +12,10 @@ import { useAuthStore, useHydration } from '@/stores/authStore';
 import { formatPln } from '@/lib/utils/polish';
 import {
   basketKey, basketTotal, checkoutBlock, checkoutDestination, checkoutQuote, minimumOrderMessage, paymentNotice, validBasket,
-  currentTicketTerms, TICKET_SALES_ENABLED, type TicketBasket, type TicketCatalog,
+  currentTicketTerms, TICKET_SALES_ENABLED, type TicketBasket,
 } from '@/lib/ticketSales';
 import { SalesPaused } from '../../SalesPaused';
+import { ticketStartLabel } from '@/lib/ticketTime';
 import { PurchaseTerms } from '../../../PurchaseTerms';
 import { useTicketDeadlines } from '../../../useTicketDeadlines';
 
@@ -63,15 +65,9 @@ function CheckoutForm({ params }: Props) {
     }
   }, [user]);
 
-  const { data, isFetching, isError } = useQuery({
-    queryKey: ['ticket-catalog', Number(resolvedParams.eventId)],
-    queryFn: async () => {
-      const response = await apiClient.get<TicketCatalog>(`/tickets/event/${resolvedParams.eventId}/types/`);
-      return response.data;
-    },
-    enabled: validEvent && hydrated && isAuthenticated,
-    staleTime: 0,
-  });
+  const { data, isFetching, isError } = useTicketCatalog(
+    Number(resolvedParams.eventId), validEvent && hydrated && isAuthenticated && !isSubmitting && !priceChanged,
+  );
 
   const selectionUrl = `/bilety/zakup/${resolvedParams.eventId}`;
   const storageKey = validEvent && user && basketKey(resolvedParams.eventId, user.id);
@@ -90,16 +86,20 @@ function CheckoutForm({ params }: Props) {
   }, [hydrated, isAuthenticated, storageKey, router, selectionUrl]);
 
   const items = data && validBasket(basket, data) ? basket.items : [];
+  const stalePrice = !!data && Array.isArray(basket?.items) && basket.items.some(item => {
+    const ticket = data.ticket_types.find(tt => tt.id === item?.ticket_type_id);
+    return ticket && ticket.price !== item.price;
+  });
   const live = data?.checkout_mode === 'stripe_live';
   const terms = live ? data.purchase_terms : null;
   useTicketDeadlines(terms?.refund_before);
-  const termsKey = currentTicketTerms(terms) && storageKey && basket
+  const termsKey = currentTicketTerms(terms) && storageKey && basket && items.length
     ? JSON.stringify([storageKey, basket.checkout_key, terms.revision]) : null;
   const accepted = !!termsKey && acceptedKey === termsKey;
   useEffect(() => {
     setAcceptedKey(null);
   }, [termsKey]);
-  const windowExpired = terms?.refund_open && !termsKey && !!basket && !!storageKey;
+  const windowExpired = terms?.refund_open && !termsKey && items.length > 0 && !!storageKey;
   useEffect(() => {
     if (windowExpired) {
       void queryClient.invalidateQueries({ queryKey: ['ticket-catalog', Number(resolvedParams.eventId)] });
@@ -186,10 +186,11 @@ function CheckoutForm({ params }: Props) {
           {data && (
             <div className="mb-6">
               <div className="text-lg font-semibold text-gray-900">{data.event.title}</div>
+              <p className="text-sm text-slate-600">{ticketStartLabel(data.event)}</p>
             </div>
           )}
 
-          {priceChanged ? (
+          {priceChanged || stalePrice ? (
             <div className="space-y-4">
               <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900">
                 Cena biletu się zmieniła. Wybierz bilety ponownie i sprawdź nową kwotę przed płatnością.
@@ -280,7 +281,7 @@ function CheckoutForm({ params }: Props) {
           )}
 
           <div className="flex flex-wrap gap-4 mt-6">
-            {!priceChanged && <Link href={selectionUrl} className="text-indigo-600 hover:underline">← Wróć do wyboru biletów</Link>}
+            {!priceChanged && !stalePrice && <Link href={selectionUrl} className="text-indigo-600 hover:underline">← Wróć do wyboru biletów</Link>}
             <Link href="/moje-bilety" className="text-indigo-600 hover:underline">
               Moje bilety
             </Link>

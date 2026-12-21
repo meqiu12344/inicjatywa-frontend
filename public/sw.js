@@ -1,6 +1,6 @@
 /* Skaner przechowuje tylko publiczny ekran bramki i jego statyczne zasoby.
  * Dane wejść, zamówienia, panel i połączenia API nigdy nie trafiają do tego cache. */
-const CACHE = 'gate-scanner-v4';
+const CACHE = 'gate-scanner-v5';
 const scanner = path => /^\/bilety\/skaner(?:\/[1-9]\d*)?\/?$/.test(path);
 const asset = path => path.startsWith('/_next/static/') && /\.(js|css|woff2?)$/.test(path);
 
@@ -28,13 +28,25 @@ self.addEventListener('message', event => {
   if (page.origin !== self.location.origin || !scanner(page.pathname)) return;
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    const urls = new Set([page.pathname, '/bilety/skaner']);
+    const urls = new Set();
+    // Po instalacji z widoku konkretnego wydarzenia przeglądarka nie pobrała
+    // jeszcze skryptów strony wyboru otwieranej przez skrót w trybie samolotowym.
+    await Promise.allSettled([...new Set([page.pathname, '/bilety/skaner'])].map(async path => {
+      const request = new Request(new URL(path, page), { credentials: 'omit' });
+      const response = await fresh(cache, request);
+      if (!response.ok || response.redirected) return;
+      const html = await response.text();
+      for (const match of html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)=["']([^"']+)["']/gi)) {
+        const url = new URL(match[1].replace(/&amp;/g, '&'), page);
+        if (url.origin === page.origin && asset(url.pathname)) urls.add(url.pathname + url.search);
+      }
+    }));
     for (const value of event.data.resources || []) {
       const url = new URL(value, page);
       if (url.origin === page.origin && asset(url.pathname)) urls.add(url.pathname + url.search);
     }
     await Promise.allSettled([...urls].map(async url => {
-      if (scanner(new URL(url, page).pathname) || !await cache.match(url)) {
+      if (!await cache.match(url)) {
         await fresh(cache, new Request(new URL(url, page), {credentials: 'omit'}));
       }
     }));
@@ -52,7 +64,9 @@ self.addEventListener('fetch', event => {
     if (!navigation) return (await cache.match(request)) || fresh(cache, request);
     // Przy każdym połączeniu pobierz aktualną wersję ekranu.
     try {
-      return await fresh(cache, new Request(request.url, {credentials: 'omit'}));
+      const response = await fresh(cache, new Request(request.url, {credentials: 'omit'}));
+      if (response.status < 500) return response;
+      return (await cache.match(request)) || response;
     } catch {
       return (await cache.match(request)) || (await cache.match('/bilety/skaner')) || Response.error();
     }

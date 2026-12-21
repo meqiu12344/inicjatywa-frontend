@@ -61,6 +61,7 @@ interface QueuedScan {
 const tokenKey = (eventId: number) => `gate_token_${eventId}`;
 const manifestKey = (eventId: number) => `gate_manifest_${eventId}`;
 const queueKey = (eventId: number) => `gate_queue_${eventId}`;
+const conflictKey = (eventId: number) => `gate_conflicts_${eventId}`;
 
 // ── Token management ──────────────────────────────────────
 export function getDeviceToken(eventId: number): string | null {
@@ -75,6 +76,7 @@ export function setDeviceToken(eventId: number, token: string): void {
 export function clearDeviceToken(eventId: number): void {
   localStorage.removeItem(tokenKey(eventId));
   localStorage.removeItem(manifestKey(eventId));
+  dismissConflicts(eventId);
 }
 
 function revoke(eventId: number, token: string) {
@@ -102,18 +104,71 @@ function decodeJsonPayload(messageB64: string): Record<string, unknown> | null {
 }
 
 // ── Manifest (pre-sync) ───────────────────────────────────
+const LIST_LIFETIME = 30 * 60_000;
+
+/** Recheck on tab resume even when the OS paused timers and missed network events. */
+export function watchGateConnection(onChange: (online: boolean) => void): () => void {
+  const check = () => onChange(navigator.onLine);
+  const resume = () => {
+    if (document.visibilityState === 'visible') check();
+  };
+  check();
+  const timer = window.setInterval(check, 60_000);
+  window.addEventListener('online', check);
+  window.addEventListener('offline', check);
+  window.addEventListener('pageshow', resume);
+  document.addEventListener('visibilitychange', resume);
+  return () => {
+    window.clearInterval(timer);
+    window.removeEventListener('online', check);
+    window.removeEventListener('offline', check);
+    window.removeEventListener('pageshow', resume);
+    document.removeEventListener('visibilitychange', resume);
+  };
+}
+
+export function usableUntil(manifest: GateManifest): number {
+  return Math.min(
+    Date.parse(manifest.generated_at) + LIST_LIFETIME,
+    manifest.entry_closes_at ? Date.parse(manifest.entry_closes_at) : NaN
+  );
+}
+
+function fresh(manifest: GateManifest) {
+  const now = Date.now();
+  return Date.parse(manifest.generated_at) <= now && now < usableUntil(manifest)
+    && !!manifest.entry_closes_at && Date.parse(manifest.entry_opens_at) < Date.parse(manifest.entry_closes_at);
+}
+
+// Ręczne odświeżenie i powrót sieci mogą się nałożyć. Wolniejsza odpowiedź
+// nie może przywrócić starszej listy ani dostępu po odłączeniu urządzenia.
+const latestFetch = new Map<number, symbol>();
+export class SupersededRefresh extends Error {}
+
 export async function fetchManifest(eventId: number, token: string): Promise<GateManifest> {
+  const previous = getDeviceToken(eventId);
+  const request = Symbol();
+  latestFetch.set(eventId, request);
   const res = await apiClient.get('/tickets/gate/manifest/', {
     headers: { 'X-Gate-Token': token },
+    params: { refresh: Date.now() },
     timeout: 15_000,
   }).catch((error: { response?: { status?: number } }) => {
     if (error.response?.status === 401 || error.response?.status === 403) revoke(eventId, token);
+    if (latestFetch.get(eventId) !== request) throw new SupersededRefresh();
     throw error;
   });
   const manifest = res.data as GateManifest;
   if (manifest.event_id !== eventId) throw new Error('Token bramki nie pasuje do tego wydarzenia.');
-  const ready = manifest.signing_enabled && !!manifest.public_key && Array.isArray(manifest.valid_hashes)
+  const ready = manifest.signing_enabled === true && fresh(manifest) && !!manifest.public_key && Array.isArray(manifest.valid_hashes)
     && !!(await importPublicKey(manifest.public_key));
+  if (latestFetch.get(eventId) !== request || getDeviceToken(eventId) !== previous) {
+    throw new SupersededRefresh('Zmieniono połączenie z bramką.');
+  }
+  const cached = getCachedManifest(eventId);
+  if (cached && previous === token && Date.parse(cached.generated_at) > Date.parse(manifest.generated_at)) {
+    throw new Error('Otrzymano starszą listę biletów.');
+  }
   if (!ready) {
     localStorage.removeItem(manifestKey(eventId));
     return { ...manifest, signing_enabled: false, valid_hashes: [] };
@@ -134,10 +189,7 @@ export function getCachedManifest(eventId: number): GateManifest | null {
   if (!raw) return null;
   try {
     const manifest = JSON.parse(raw) as GateManifest;
-    const age = Date.now() - Date.parse(manifest.generated_at);
-    if (!(age >= 0 && age < 30 * 60_000 && manifest.entry_closes_at &&
-        Date.parse(manifest.entry_opens_at) < Date.parse(manifest.entry_closes_at))) return null;
-    return manifest.event_id === eventId && manifest.signing_enabled === true && manifest.public_key &&
+    return manifest.event_id === eventId && fresh(manifest) && manifest.signing_enabled === true && manifest.public_key &&
       Array.isArray(manifest.valid_hashes) ? manifest : null;
   } catch {
     return null;
@@ -280,6 +332,13 @@ export async function scan(
     return { result: 'invalid', admit: false, is_duplicate: false, offline: true, message: 'Nie udało się potwierdzić kodu QR offline. Sprawdź bilet online.' };
   }
 
+  // Podczas weryfikacji mogła nadejść lista po zwrocie lub minąć czas ważności.
+  const latest = getCachedManifest(eventId);
+  if (getDeviceToken(eventId) !== token || !latest || latest.public_key !== manifest.public_key ||
+      at < Date.parse(latest.entry_opens_at) || !latest.valid_hashes.includes(verified.tid)) {
+    return { result: 'invalid', admit: false, is_duplicate: false, offline: true,
+      message: 'Lista biletów zmieniła się lub wygasła. Sprawdź bilet online.' };
+  }
   if (localUses(eventId).includes(verified.tid)) {
     return { result: 'already_used', admit: false, is_duplicate: true, offline: true, message: 'Bilet już zeskanowany na tej bramce (offline)' };
   }
@@ -296,6 +355,25 @@ export async function scan(
 // ── Reconcile (po powrocie sieci) ─────────────────────────
 interface SyncResult { synced: number; duplicates: number; rejected: number }
 interface Acknowledgment { client_nonce: string; code: string; result: GateResult }
+
+// Po ponownym otwarciu pokaż nierozpatrzone konflikty. Zachowujemy wyłącznie
+// liczniki na tym urządzeniu, bez kodów biletów i bez danych uczestników.
+export function conflicts(eventId: number) {
+  try {
+    const raw = localStorage.getItem(conflictKey(eventId));
+    if (raw) {
+      const { duplicates, rejected } = JSON.parse(raw);
+      if (Number.isSafeInteger(duplicates) && duplicates >= 0 && Number.isSafeInteger(rejected) && rejected >= 0) {
+        return { duplicates: Number(duplicates), rejected: Number(rejected) };
+      }
+    }
+  } catch { /* Pamięć lokalna może być niedostępna. */ }
+  return { duplicates: 0, rejected: 0 };
+}
+
+export function dismissConflicts(eventId: number) {
+  localStorage.removeItem(conflictKey(eventId));
+}
 
 const pendingSync = new Map<number, Promise<SyncResult | null>>();
 
@@ -339,6 +417,15 @@ async function flush(eventId: number): Promise<SyncResult | null> {
     const status = (error as { response?: { status?: number } }).response?.status;
     if (status === 401 || status === 403) revoke(eventId, token);
     // Zapisane partie są już rozliczone, resztę prześlemy z tymi samymi identyfikatorami.
+  }
+  if ((summary.duplicates || summary.rejected) && getDeviceToken(eventId) === token) {
+    const previous = conflicts(eventId);
+    try {
+      localStorage.setItem(conflictKey(eventId), JSON.stringify({
+        duplicates: previous.duplicates + summary.duplicates,
+        rejected: previous.rejected + summary.rejected,
+      }));
+    } catch { /* Ekran pokaże wynik bieżącej synchronizacji. */ }
   }
   return summary.synced > 0 ? summary : null;
 }

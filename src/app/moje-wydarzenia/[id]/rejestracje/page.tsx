@@ -35,6 +35,7 @@ interface Registration {
 
 interface Event {
   id: number;
+  event_type: string;
   title: string;
   slug: string;
   start_date: string;
@@ -76,14 +77,23 @@ export default function EventRegistrationsPage() {
 
   // Pobierz dane wydarzenia
   const { data: event, isLoading: eventLoading } = useQuery({
-    queryKey: ['event', eventId],
+    queryKey: ['registration-event', eventId, user?.id],
     queryFn: () => get<Event>(`/events/${eventId}/`),
-    enabled: !!eventId,
+    enabled: !!eventId && hydrated && isAuthenticated,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
+
+  const manual = !!event && event.event_type !== 'platform' && hydrated && isAuthenticated;
+  useEffect(() => {
+    if (hydrated && isAuthenticated && event?.event_type === 'platform') {
+      router.replace(`/bilety/organizator/zarzadzaj/${event.id}/zamowienia`);
+    }
+  }, [event, hydrated, isAuthenticated, router]);
 
   // Pobierz rejestracje
   const { data: registrationsData, isLoading: registrationsLoading, refetch } = useQuery({
-    queryKey: ['event-registrations', eventId, currentPage, statusFilter, searchQuery],
+    queryKey: ['event-registrations', eventId, user?.id, currentPage, statusFilter, searchQuery],
     queryFn: () => {
       const params = new URLSearchParams({
         page: currentPage.toString(),
@@ -97,14 +107,14 @@ export default function EventRegistrationsPage() {
       }
       return get<RegistrationsResponse>(`/events/${eventId}/registrations/?${params}`);
     },
-    enabled: !!eventId,
+    enabled: manual,
   });
 
   // Pobierz wszystkie rejestracje dla statystyk
   const { data: allRegistrationsData } = useQuery({
-    queryKey: ['event-registrations-stats', eventId],
+    queryKey: ['event-registrations-stats', eventId, user?.id],
     queryFn: () => get<RegistrationsResponse>(`/events/${eventId}/registrations/?page_size=1000`),
-    enabled: !!eventId,
+    enabled: manual,
   });
 
   const registrations = registrationsData?.results || [];
@@ -301,7 +311,11 @@ export default function EventRegistrationsPage() {
     return null;
   }
 
-  const isLoading = eventLoading || registrationsLoading;
+  if (!manual) {
+    return <p className="p-8 text-center" role="status">{eventLoading ? 'Ładowanie wydarzenia…'
+      : event ? 'Otwieram zamówienia i bilety…' : 'Nie udało się pobrać wydarzenia.'}</p>;
+  }
+  const isLoading = registrationsLoading;
   const backHref = event?.slug
     ? `/wydarzenia/${event.slug}`
     : `/moje-wydarzenia/${eventId}/edytuj`;

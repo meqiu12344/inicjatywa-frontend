@@ -65,6 +65,7 @@ export interface TicketCatalog {
     title: string;
     slug: string;
     start_date: string;
+    start_time_unknown?: boolean;
     location: { name: string; city: string } | null;
   };
   ticket_types: SaleTicket[];
@@ -79,6 +80,7 @@ export interface TicketPurchaseTerms {
   revision: string;
   title: string;
   starts_at: string;
+  start_time_unknown?: boolean;
   accepted_at?: string;
   refund_before: string | null;
   refund_open: boolean;

@@ -37,6 +37,7 @@ interface EventRegistration {
   id: number;
   event: {
     id: number;
+    event_type?: string;
     title: string;
     slug: string;
     start_date: string;
@@ -749,7 +750,11 @@ export default function ProfilePage() {
                             {format(new Date(registration.event.start_date), 'd MMMM yyyy', { locale: pl })}
                           </p>
                         </div>
-                        <div className="text-right">
+                        {registration.event.event_type === 'platform' ? (
+                          <Link href="/moje-bilety" className="text-sm font-medium text-sky-300 underline underline-offset-4">
+                            Moje bilety
+                          </Link>
+                        ) : <div className="text-right">
                           <span className={`inline-flex items-center px-2 py-1 rounded text-xs font-medium ${
                             registration.attended
                               ? 'bg-emerald-500/20 text-emerald-400'
@@ -760,7 +765,7 @@ export default function ProfilePage() {
                           <p className="text-slate-500 text-xs mt-1">
                             Zarejestrowano: {format(new Date(registration.registered_at), 'd.MM.yyyy', { locale: pl })}
                           </p>
-                        </div>
+                        </div>}
                       </div>
                     ))}
                   </div>

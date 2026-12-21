@@ -223,7 +223,17 @@ export interface PromotionStatus {
   days_remaining: number;
 }
 
+/** Tylko dla właściciela wydarzenia i uprawnionych osób z obsługi. */
+export interface TicketCounts {
+  buyers: number;
+  orders: number;
+  tickets: number;
+  entries: number;
+  unused: number;
+}
+
 export interface EventListItem extends RecurrenceInfo {
+  ticket_counts?: TicketCounts;
   id: number;
   // Dodatkowe pola listy /events/promoted/.
   short_description?: string;

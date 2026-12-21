@@ -1,5 +1,6 @@
 'use client';
 
+import { ticketStartLabel, type TicketStart } from '@/lib/ticketTime';
 import { useState, useEffect, use } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
@@ -22,7 +23,7 @@ interface OrderDetail extends RefundEligibility, LatePayment {
   status: string;
   total: string;
   tickets: { ticket_code: string; status: string; ticket_type: { name: string } }[];
-  event: { title: string; slug: string; start_date: string };
+  event: TicketStart & { title: string; slug: string };
 }
 
 export default function RefundRequestPage({ params }: Props) {
@@ -127,6 +128,7 @@ export default function RefundRequestPage({ params }: Props) {
           ) : !submitted && (
             <>
               <h2 className="text-xl">{order.event.title}</h2>
+              <p className="text-sm text-gray-600">{ticketStartLabel(order.event)}</p>
               <p className="my-2">Zamówienie {order.order_number}</p>
               <p className="font-semibold">
                 {order.tickets.length} {pluralPl(order.tickets.length, TICKET_FORMS)} · {formatPln(order.total)}

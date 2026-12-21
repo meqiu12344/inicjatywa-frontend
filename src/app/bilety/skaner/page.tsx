@@ -12,6 +12,12 @@ export default function ScannerHome() {
       .map(key => /^gate_token_([1-9]\d*)$/.exec(key)?.[1])
       .filter((key): key is string => !!key);
     setIds(saved);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').then(async () => {
+        const registration = await navigator.serviceWorker.ready;
+        registration.active?.postMessage({ type: 'gate-ready' });
+      }).catch(() => { /* Skanowanie online nie wymaga pamięci podręcznej. */ });
+    }
   }, []);
 
   return (
