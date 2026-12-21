@@ -8,14 +8,15 @@ import { RotateCcw } from 'lucide-react';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-import { canRefundOrder } from '@/lib/ticketSales';
+import { canRefundOrder, isRefundPending, warsawTime, type RefundEligibility } from '@/lib/ticketSales';
+import { useTicketDeadlines } from '../../useTicketDeadlines';
 import { formatPln, pluralPl, TICKET_FORMS } from '@/lib/utils/polish';
 
 interface Props {
   params: Promise<{ orderNumber: string }>;
 }
 
-interface OrderDetail {
+interface OrderDetail extends RefundEligibility {
   order_number: string;
   status: string;
   total: string;
@@ -27,7 +28,7 @@ export default function RefundRequestPage({ params }: Props) {
   const resolvedParams = use(params);
   const router = useRouter();
   const [redirected, setRedirected] = useState(false);
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const { isAuthenticated, user } = useAuthStore();
   const hydrated = useHydration();
   const client = useQueryClient();
   const [reason, setReason] = useState('customer_request');
@@ -47,14 +48,19 @@ export default function RefundRequestPage({ params }: Props) {
   }, [hydrated, isAuthenticated, router, resolvedParams.orderNumber, redirected]);
 
   const { data: order, isLoading, isFetching, isError } = useQuery({
-    queryKey: ['order-detail', resolvedParams.orderNumber],
+    queryKey: ['order-detail', resolvedParams.orderNumber, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/tickets/order/${resolvedParams.orderNumber}/`);
+      if (response.data?.order_number !== resolvedParams.orderNumber) throw new Error('Nieprawidłowy numer zamówienia.');
       return response.data as OrderDetail;
     },
-    enabled: hydrated && isAuthenticated,
+    enabled: hydrated && isAuthenticated && !!user && /^[A-Za-z0-9_-]+$/.test(resolvedParams.orderNumber),
     staleTime: 0,
+    gcTime: 0,
+    refetchInterval: query => isRefundPending(query.state.data) ? 15000 : false,
   });
+
+  useTicketDeadlines(order?.refund_deadline);
 
   // Show loading while auth is being checked
   if (!hydrated) {
@@ -85,12 +91,14 @@ export default function RefundRequestPage({ params }: Props) {
         confirm_full_order: true,
       });
       setSubmitted(true);
-      setMessage(response.data?.message || (response.status === 202 ? 'Zwrot jest przetwarzany.' : 'Zlecono zwrot całego zamówienia.'));
+      setMessage(response.status === 202 ? 'Zwrot w toku' : response.data?.message || 'Zlecono zwrot całego zamówienia.');
       for (const key of ['my-tickets', 'ticket-detail', 'order-detail', 'ticket-catalog', 'payment-result']) {
+        client.removeQueries({ queryKey: [key], type: 'inactive' });
         void client.invalidateQueries({ queryKey: [key] });
       }
     } catch (error: any) {
       setMessage(getErrorMessage(error, 'Nie udało się zlecić zwrotu.'));
+      void client.invalidateQueries({ queryKey: ['order-detail', resolvedParams.orderNumber] });
     } finally {
       setIsSubmitting(false);
     }
@@ -109,6 +117,10 @@ export default function RefundRequestPage({ params }: Props) {
             <p>Ładowanie zamówienia…</p>
           ) : !order || isError ? (
             <p role="alert">Nie udało się pobrać danych zamówienia.</p>
+          ) : isRefundPending(order) ? (
+            <p role="status" className="my-4 rounded-lg bg-amber-50 p-4 text-amber-950">Zwrot w toku</p>
+          ) : order.status === 'refunded' ? (
+            <p role="status" className="my-4">Zamówienie zwrócone</p>
           ) : !submitted && (
             <>
               <h2 className="text-xl">{order.event.title}</h2>
@@ -121,8 +133,11 @@ export default function RefundRequestPage({ params }: Props) {
                   <li key={ticket.ticket_code}>{ticket.ticket_type.name} · {ticket.ticket_code}</li>
                 ))}
               </ul>
+              {warsawTime(order.refund_deadline) && (
+                <p className="my-3">Termin zgłoszenia zwrotu upływa {warsawTime(order.refund_deadline)} (czas polski).</p>
+              )}
               {!canRefundOrder(order) ? (
-                <p>Możesz zwrócić opłacone zamówienie, jeśli wszystkie bilety są ważne i niewykorzystane, a do wydarzenia pozostało ponad 24 godziny.</p>
+                <p>Zwrot tego zamówienia jest niedostępny. Zwrócić można całe opłacone zamówienie, jeśli wszystkie bilety są ważne i niewykorzystane, a do wydarzenia pozostało ponad 24 godziny.</p>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-5">
                   <label className="block">
@@ -154,7 +169,7 @@ export default function RefundRequestPage({ params }: Props) {
             </>
           )}
 
-          {message && <p role="status" className="my-4">{message}</p>}
+          {message && !isRefundPending(order) && order?.status !== 'refunded' && <p role="status" className="my-4">{message}</p>}
 
           <div className="mt-6">
             <Link href="/moje-bilety" className="text-indigo-600 hover:underline">

@@ -17,6 +17,7 @@ const QRScanner = dynamic(() => import('@/components/QRScanner'), { ssr: false }
 type ScanPhase = 'scanning' | 'loading' | 'success' | 'error';
 
 interface TicketDetails {
+  offline?: boolean;
   attendee_name?: string;
   ticket_code?: string;
   ticket_type?: string;
@@ -55,6 +56,7 @@ export default function TicketScannerPage({ params }: Props) {
   const [gateTokenInput, setGateTokenInput] = useState('');
   const [manifestInfo, setManifestInfo] = useState<{ valid_count: number; generated_at: string } | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [syncWarning, setSyncWarning] = useState('');
 
   // Debounce: prevent re-processing the same code
   const lastScannedRef = useRef<string>('');
@@ -65,7 +67,7 @@ export default function TicketScannerPage({ params }: Props) {
     const token = gate.getDeviceToken(eventId);
     setGateToken(token);
     const cached = gate.getCachedManifest(eventId);
-    if (cached) setManifestInfo({ valid_count: cached.valid_count, generated_at: cached.generated_at });
+    setManifestInfo(cached ? { valid_count: cached.valid_count, generated_at: cached.generated_at } : null);
     setPendingCount(gate.getQueueLength(eventId));
   }, [eventId]);
 
@@ -78,66 +80,90 @@ export default function TicketScannerPage({ params }: Props) {
     }
   }, []);
 
-  // Online/offline detection + auto-reconcile on reconnect
-  useEffect(() => {
-    if (typeof navigator !== 'undefined') setIsOnline(navigator.onLine);
+  const syncQueue = useCallback(async () => {
+    if (!gate.getDeviceToken(eventId) || !gate.getQueueLength(eventId)) return;
+    const res = await gate.reconcile(eventId);
+    const remaining = gate.getQueueLength(eventId);
+    setPendingCount(remaining);
+    if (res && (res.duplicates || res.rejected)) {
+      setSyncWarning(`Synchronizacja wykryła duplikaty (${res.duplicates}) i odrzucone skany (${res.rejected}). Sprawdź historię wejść z organizatorem.`);
+    } else if (res?.synced) {
+      toast.success(`Zapisano skany offline (${res.synced}).`);
+    }
+    if (remaining > 0) toast.error('Część skanów czeka na ponowną synchronizację.');
+  }, [eventId]);
 
-    const handleOnline = async () => {
+  // Ponów także po otwarciu strony z niewysłaną kolejką.
+  useEffect(() => {
+    const handleOnline = () => {
       setIsOnline(true);
-      if (gate.getDeviceToken(eventId) && gate.getQueueLength(eventId) > 0) {
-        const res = await gate.reconcile(eventId);
-        if (res && res.synced > 0) {
-          toast.success(`Zsynchronizowano ${res.synced} skanów offline`);
-          setPendingCount(gate.getQueueLength(eventId));
-        }
-      }
+      void syncQueue();
     };
     const handleOffline = () => setIsOnline(false);
-
+    if (navigator.onLine) handleOnline();
+    else handleOffline();
+    const timer = window.setInterval(() => {
+      if (navigator.onLine) void syncQueue();
+    }, 60_000);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [eventId]);
+  }, [syncQueue]);
+
+  const showManifest = (manifest: gate.GateManifest) => {
+    if (manifest.signing_enabled) {
+      setManifestInfo({ valid_count: manifest.valid_count, generated_at: manifest.generated_at });
+      toast.success(`Lista biletów offline jest gotowa (${manifest.valid_count}).`);
+    } else {
+      setManifestInfo(null);
+      toast('Bramka połączona. Weryfikacja jest dostępna tylko online.');
+    }
+  };
 
   // Save device token + immediately sync manifest for offline use
   const handleSaveGateToken = useCallback(async () => {
     const trimmed = gateTokenInput.trim();
-    if (!trimmed) return;
-    gate.setDeviceToken(eventId, trimmed);
-    setGateToken(trimmed);
+    if (!trimmed || syncing) return;
     setSyncing(true);
     try {
       const manifest = await gate.fetchManifest(eventId, trimmed);
-      setManifestInfo({ valid_count: manifest.valid_count, generated_at: manifest.generated_at });
-      toast.success(`Bramka połączona — ${manifest.valid_count} ważnych biletów w cache offline`);
+      gate.setDeviceToken(eventId, trimmed);
+      setGateToken(trimmed);
+      showManifest(manifest);
       setShowGateSetup(false);
       setGateTokenInput('');
     } catch {
-      toast.error('Nie udało się pobrać manifestu — sprawdź token bramki');
+      toast.error('Nie udało się połączyć. Sprawdź token bramki i dostęp do internetu.');
     } finally {
       setSyncing(false);
     }
-  }, [eventId, gateTokenInput]);
+  }, [eventId, gateTokenInput, syncing]);
 
   const handleSyncManifest = useCallback(async () => {
     const token = gate.getDeviceToken(eventId);
     if (!token) return;
     setSyncing(true);
     try {
+      await syncQueue();
       const manifest = await gate.fetchManifest(eventId, token);
-      setManifestInfo({ valid_count: manifest.valid_count, generated_at: manifest.generated_at });
-      toast.success(`Zsynchronizowano: ${manifest.valid_count} ważnych biletów`);
+      showManifest(manifest);
     } catch {
+      if (!gate.getCachedManifest(eventId)) setManifestInfo(null);
       toast.error('Synchronizacja nie powiodła się');
     } finally {
       setSyncing(false);
     }
-  }, [eventId]);
+  }, [eventId, syncQueue]);
 
   const handleDisconnectGate = useCallback(() => {
+    if (gate.getQueueLength(eventId)) {
+      toast.error('Przed odłączeniem wyślij oczekujące skany.');
+      return;
+    }
     gate.clearDeviceToken(eventId);
     setGateToken(null);
     setManifestInfo(null);
@@ -164,10 +190,12 @@ export default function TicketScannerPage({ params }: Props) {
         try {
           const outcome = await gate.scan(eventId, code, { online: navigator.onLine });
           setPendingCount(gate.getQueueLength(eventId));
+          if (!gate.getCachedManifest(eventId)) setManifestInfo(null);
 
           const details: TicketDetails = {
             attendee_name: outcome.ticket?.attendee,
-            ticket_code: outcome.ticket?.code || code,
+            ticket_code: outcome.ticket?.code,
+            offline: outcome.offline,
             ticket_type: outcome.ticket?.type,
             used_at: outcome.ticket?.used_at || undefined,
           };
@@ -209,7 +237,7 @@ export default function TicketScannerPage({ params }: Props) {
         };
 
         // Step 2: Mark as used
-        const markRes = await apiClient.post('/tickets/mark-used/', { code: data.ticket_code || code });
+        const markRes = await apiClient.post('/tickets/mark-used/', { code: data.ticket_code || code, event_id: eventId });
 
         if (markRes.data?.success) {
           setTicketDetails(details);
@@ -319,7 +347,7 @@ export default function TicketScannerPage({ params }: Props) {
               title={isOnline ? 'Online' : 'Offline — skany w kolejce'}
             >
               {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-              {isOnline ? 'Online' : 'Offline'}
+              {isOnline ? 'Online' : manifestInfo ? 'Offline' : 'Brak połączenia'}
               {pendingCount > 0 && (
                 <span className="ml-1 bg-white/20 rounded px-1">{pendingCount}</span>
               )}
@@ -344,6 +372,13 @@ export default function TicketScannerPage({ params }: Props) {
         </div>
       </div>
 
+      {syncWarning && (
+        <div role="alert" className="flex items-center justify-between gap-2 bg-amber-100 px-4 py-3 text-sm text-amber-950">
+          {syncWarning}
+          <button onClick={() => setSyncWarning('')} className="underline">Zamknij</button>
+        </div>
+      )}
+
       {/* Gate setup panel */}
       {showGateSetup && (
         <div className="bg-gray-800 px-4 py-4 z-10 border-b border-gray-700 space-y-3">
@@ -354,11 +389,12 @@ export default function TicketScannerPage({ params }: Props) {
                   <p className="text-white font-medium">Bramka połączona</p>
                   {manifestInfo ? (
                     <p className="text-xs text-gray-400">
-                      Cache offline: {manifestInfo.valid_count} {pluralPl(manifestInfo.valid_count, TICKET_FORMS)} ·{' '}
-                      {new Date(manifestInfo.generated_at).toLocaleString('pl-PL')}
+                      Lista offline · {manifestInfo.valid_count} {pluralPl(manifestInfo.valid_count, TICKET_FORMS)} ·{' '}
+                      {new Date(manifestInfo.generated_at).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' })}
+                      <br />Bez internetu bramki wykrywają wzajemne duplikaty dopiero po synchronizacji.
                     </p>
                   ) : (
-                    <p className="text-xs text-amber-400">Brak manifestu — zsynchronizuj dla trybu offline</p>
+                    <p className="text-xs text-amber-400">Dostępna tylko weryfikacja online. Aby przygotować listę offline, wybierz „Synchronizuj”.</p>
                   )}
                 </div>
                 <button
@@ -372,6 +408,7 @@ export default function TicketScannerPage({ params }: Props) {
               </div>
               <button
                 onClick={handleDisconnectGate}
+                disabled={syncing}
                 className="text-xs text-red-400 hover:text-red-300 transition-colors"
               >
                 Odłącz bramkę
@@ -465,7 +502,9 @@ export default function TicketScannerPage({ params }: Props) {
             <div className="text-center px-6 max-w-sm">
               <CheckCircle className="w-24 h-24 text-white mx-auto mb-4" />
               <h2 className="text-4xl font-bold text-white mb-2">SUKCES</h2>
-              <p className="text-green-100 text-lg mb-6">Bilet oznaczony jako wykorzystany</p>
+              <p className="text-green-100 text-lg mb-6">
+                {ticketDetails?.offline ? 'Skan zapisany offline. Czeka na potwierdzenie serwera.' : 'Bilet oznaczony jako wykorzystany'}
+              </p>
 
               {ticketDetails && (
                 <div className="bg-white/20 rounded-xl p-4 mb-8 text-left space-y-1">

@@ -15,12 +15,17 @@ function transpile(file) {
 
 const config = transpile('env.ts');
 const code = transpile('ticketSales.ts');
-function sales(site = 'https://test.inicjatywakatolicka.pl', app = 'test', flag = 'true') {
-  const env = { NEXT_PUBLIC_SITE_URL: site, NEXT_PUBLIC_APP_ENV: app, NEXT_PUBLIC_TICKET_SALES_ENABLED: flag };
+function sales(site = 'https://test.inicjatywakatolicka.pl', app = 'test', flag = 'true', vars = {}, browserOrigin) {
+  const env = {
+    NEXT_PUBLIC_SITE_URL: site, NEXT_PUBLIC_APP_ENV: app, NEXT_PUBLIC_TICKET_SALES_ENABLED: flag,
+    NEXT_PUBLIC_API_BASE_URL: site.startsWith('http:') ? 'http://127.0.0.1:8000' : 'https://api-test.inicjatywakatolicka.pl',
+    ...vars,
+  };
+  const window = browserOrigin ? { location: { origin: browserOrigin } } : undefined;
   const settings = {};
   vm.runInNewContext(config, { exports: settings, process: { env } });
   const api = {};
-  vm.runInNewContext(code, { exports: api, URL, process: { env }, require: id => {
+  vm.runInNewContext(code, { exports: api, URL, window, process: { env }, require: id => {
     assert.equal(id, '@/lib/env');
     return settings;
   } });
@@ -34,7 +39,7 @@ const order = 'TKT-20261218-ABCDEFG';
 const simulation = '/bilety/zakup/symulacja?order_number=' + order;
 const stripe = 'https://checkout.stripe.com/c/pay/cs_test_example123#test';
 
-test('only explicit test builds at approved sites with the flag enabled can sell tickets', () => {
+test('only explicit test builds at approved sites with the flag enabled can simulate sales', () => {
   for (const api of [sales('', 'test'), sales('https://inicjatywakatolicka.pl'), sales('https://test.inicjatywakatolicka.pl.example.org'),
     sales('http://localhost:3000', 'production'), sales('http://localhost:3000', 'test', 'false')]) {
     assert.ok(api.checkoutBlock(catalog, true));
@@ -48,6 +53,68 @@ test('only explicit test builds at approved sites with the flag enabled can sell
     assert.ok(api.checkoutBlock({ ...catalog, checkout_mode: 'disabled' }, true));
     assert.ok(api.checkoutBlock({ ...catalog, ticket_types: [] }, true));
   }
+});
+
+const prodSite = 'https://inicjatywakatolicka.pl';
+const prodApi = 'https://api.inicjatywakatolicka.pl';
+const liveConfig = { NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED: 'true', NEXT_PUBLIC_API_BASE_URL: prodApi };
+const liveCatalog = { ...catalog, checkout_mode: 'stripe_live' };
+const liveSetup = { checkout_mode: 'stripe_live', stripe_available: true, payout_account: null };
+const liveCheckout = 'https://checkout.stripe.com/g/pay/cs_live_123abc#fragment';
+
+test('production is disabled by default and fails closed on mixed hosts, mode or build flags', () => {
+  for (const api of [
+    sales(prodSite, 'production', 'true', { NEXT_PUBLIC_API_BASE_URL: prodApi }),
+    sales(prodSite, 'production', 'false', { ...liveConfig, NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED: '1' }),
+    sales(prodSite, 'production', 'false', { ...liveConfig, NEXT_PUBLIC_API_BASE_URL: undefined }),
+    sales(prodSite, 'production', 'false', { ...liveConfig, NEXT_PUBLIC_SITE_URL: undefined }),
+    sales(prodSite, 'production', 'false', { ...liveConfig, NEXT_PUBLIC_API_BASE_URL: prodApi + '.example.org' }),
+    sales(prodSite, '', 'false', liveConfig), sales(prodSite, 'test', 'true', liveConfig),
+    sales(prodSite + '.example.org', 'production', 'false', liveConfig),
+    sales(prodSite, 'production', 'false', liveConfig, 'https://test.inicjatywakatolicka.pl'),
+    sales('http://127.0.0.1:3100', 'production', 'false', liveConfig),
+    sales('https://test.inicjatywakatolicka.pl', 'test', 'true', {}, prodSite),
+    sales('https://test.inicjatywakatolicka.pl', 'test', 'true', { NEXT_PUBLIC_API_BASE_URL: prodApi }),
+  ]) {
+    assert.equal(api.TICKET_SALES_ENABLED, false);
+    assert.ok(api.checkoutBlock(liveCatalog, true));
+    assert.equal(api.checkoutDestination('stripe_live', order, liveCheckout), null);
+    assert.equal(api.checkoutDestination('simulation', order, simulation), null);
+    assert.equal(api.payoutState(liveSetup), 'disabled');
+    assert.equal(api.connectDestination(liveSetup, 'https://connect.stripe.com/setup/s/abc'), null);
+    assert.equal(api.canRefundOrder({ status: 'paid', can_refund: true, refund_deadline: new Date(Date.now() + 86400000).toISOString() }), true);
+  }
+});
+
+test('future live checkout additionally needs backend approval, a verified user and the exact payment mode', () => {
+  const api = sales(prodSite, 'production', 'false', liveConfig, prodSite);
+  assert.equal(api.TICKET_LIVE_ENABLED, true);
+  assert.equal(api.TICKET_TEST_ENABLED, false);
+  assert.equal(api.checkoutBlock(liveCatalog, true), null);
+  assert.ok(api.checkoutBlock(liveCatalog, false));
+  assert.ok(api.checkoutBlock(catalog, true));
+  assert.ok(api.checkoutBlock({ ...catalog, checkout_mode: 'stripe_test' }, true));
+  for (const checkout_enabled of [false, undefined, 'true', 1]) {
+    assert.ok(api.checkoutBlock({ ...liveCatalog, checkout_enabled }, true));
+  }
+  assert.equal(api.checkoutDestination('simulation', order, simulation), null);
+  assert.equal(api.checkoutDestination('stripe_test', order, stripe), null);
+  assert.equal(api.checkoutDestination('stripe_live', order, liveCheckout), liveCheckout);
+  const cPath = liveCheckout.replace('/g/', '/c/');
+  assert.equal(api.checkoutDestination('stripe_live', order, cPath), cPath);
+  for (const url of [null, stripe, simulation, cPath.replace('https:', 'http:'), cPath.replace('/c/', '/s/'),
+    cPath.replace('.com', '.com.attacker.com'), cPath.replace('123abc', ''), cPath + '\n', cPath + '\\',
+    cPath.replace('123abc', '123abc/redirect'), cPath.replace('.com', '.com@example.org')]) {
+    assert.equal(api.checkoutDestination('stripe_live', order, url), null);
+  }
+  assert.equal(api.checkoutDestination('stripe_live', 'TKT-000#x', liveCheckout), null);
+  assert.equal(sales().checkoutDestination('stripe_live', order, liveCheckout), null);
+  assert.equal(api.payoutState(liveSetup), 'new');
+  assert.equal(api.payoutState({ ...liveSetup, checkout_mode: 'stripe_test' }), 'disabled');
+  const connectUrl = 'https://connect.stripe.com/setup/s/abc';
+  assert.equal(api.connectDestination(liveSetup, connectUrl), connectUrl);
+  assert.equal(api.connectDestination(liveSetup, connectUrl.replace('abc', 'test')), null);
+  assert.doesNotMatch(api.paymentNotice('stripe_live'), /testow|symul/i);
 });
 
 test('each payment mode restricts the checkout destination', () => {
@@ -71,13 +138,15 @@ test('each payment mode restricts the checkout destination', () => {
   }
 });
 
-test('only Stripe test orders require a combined total of at least two zlotys', () => {
+test('Stripe orders require a combined total of at least two zlotys', () => {
   const { basketTotal, minimumOrderMessage } = sales();
   const small = { ...item, price: '0.50' };
   const other = { ...item, ticket_type_id: 3, price: '0.50', quantity: 1 };
   assert.equal(basketTotal([small, other]), 2);
   assert.ok(minimumOrderMessage('stripe_test', basketTotal([small])));
   assert.ok(minimumOrderMessage('stripe_test', 1.99));
+  assert.ok(minimumOrderMessage('stripe_live', 1.99));
+  assert.equal(minimumOrderMessage('stripe_live', 2), null);
   assert.equal(minimumOrderMessage('stripe_test', basketTotal([small, other])), null);
   assert.equal(minimumOrderMessage('simulation', basketTotal([small])), null);
 });
@@ -141,56 +210,187 @@ test('a checkout cannot proceed with an empty, stale, oversized or duplicate sel
   }
 });
 
-test('only paid orders more than 24 hours before the event are eligible for a refund', () => {
+test('checkout sends the accepted quote in grosze including each price even if the total would stay the same', () => {
+  const { checkoutQuote, basketTotal, validBasket } = sales();
+  const basket = { checkout_key: 'confirmed', items: [
+    { ...item, price: '10.29' },
+    { ...item, ticket_type_id: 3, price: '2.01', quantity: 1 },
+  ] };
+  assert.equal(basketTotal(basket.items), 32.88);
+  assert.deepEqual(JSON.parse(JSON.stringify(checkoutQuote(basket))), {
+    checkout_key: 'confirmed', expected_total_cents: 3288, items: [
+      { ticket_type_id: 2, quantity: 3, expected_unit_price_cents: 1029 },
+      { ticket_type_id: 3, quantity: 1, expected_unit_price_cents: 201 },
+    ],
+  });
+  assert.equal(validBasket(basket, { ...catalog, ticket_types: [
+    { ...tt, price: '10.28' }, { ...tt, id: 3, price: '2.04' },
+  ] }), false);
+});
+
+test('multiple ticket types share available seats and a stale basket must fit the current capacity', () => {
+  const { selectionLimit, checkoutBlock, validBasket } = sales();
+  const second = { ...tt, id: 3 };
+  const basket = { checkout_key: 'chosen', items: [item, { ...item, ticket_type_id: 3, quantity: 1 }] };
+  const inventory = { ...catalog, ticket_types: [tt, second] };
+  assert.equal(selectionLimit(second, 4, basket.items), 1);
+  assert.equal(selectionLimit(second, 2, basket.items), 0);
+  assert.equal(selectionLimit(second, null, basket.items), 3);
+  assert.equal(selectionLimit(tt, 4, basket.items), 3);
+  assert.equal(validBasket(basket, { ...inventory, remaining_capacity: 4 }), true);
+  assert.equal(validBasket(basket, { ...inventory, remaining_capacity: null }), true);
+  assert.equal(validBasket(basket, { ...inventory, remaining_capacity: 3 }), false);
+  assert.ok(checkoutBlock({ ...inventory, remaining_capacity: 0 }, true));
+});
+
+test('only an existing approved session can be resumed after a pause on the matching production host', () => {
+  const paused = sales(prodSite, 'production', 'false', { NEXT_PUBLIC_API_BASE_URL: prodApi }, prodSite);
+  const existing = { order_number: order, checkout_mode: 'stripe_live', can_resume: true, status: 'pending', expires_at: new Date(Date.now() + 100000).toISOString() };
+  const session = { order_number: order, checkout_mode: 'stripe_live', checkout_url: liveCheckout };
+  assert.equal(paused.TICKET_SALES_ENABLED, false);
+  assert.equal(paused.checkoutDestination('stripe_live', order, liveCheckout), null);
+  assert.equal(paused.resumeDestination(existing, session), liveCheckout);
+  for (const change of [{ order_number: 'TKT-OTHER' }, { checkout_url: stripe }, { checkout_mode: 'stripe_test' },
+    { checkout_url: liveCheckout.replace('stripe.com', 'stripe.com.example.org') }]) {
+    assert.equal(paused.resumeDestination(existing, { ...session, ...change }), null);
+  }
+  for (const change of [{ status: 'processing' }, { status: 'paid' }, { payment_pending: true }, { payment_review: true },
+    { can_resume: false }, { can_resume: 'true' }, { expires_at: null }, { expires_at: '2120-01-01T12:00:00' }, { expires_at: '2000-01-01T12:00:00Z' }]) {
+    assert.equal(paused.resumeDestination({ ...existing, ...change }, session), null);
+  }
+  assert.equal(sales().resumeDestination(existing, session), null);
+  assert.equal(sales(prodSite, 'production', 'false', { NEXT_PUBLIC_API_BASE_URL: prodApi }, 'http://localhost').resumeDestination(existing, session), null);
+});
+
+test('refunds require explicit approval and an unexpired, unambiguous deadline from the server', () => {
   const { canRefundOrder } = sales();
-  const orderAt = (hours, status = 'paid') => ({ status, event: { start_date: new Date(Date.now() + hours * 3600000).toISOString() } });
+  const orderAt = (hours, status = 'paid') => ({ status, can_refund: true, refund_deadline: new Date(Date.now() + (hours - 24) * 3600000).toISOString() });
   assert.equal(canRefundOrder(orderAt(25)), true);
   assert.equal(canRefundOrder({ ...orderAt(25), tickets: [{ status: 'valid' }] }), true);
   assert.equal(canRefundOrder({ ...orderAt(25), tickets: [{ status: 'valid' }, { status: 'used' }] }), false);
   assert.equal(canRefundOrder({ ...orderAt(25), tickets: [] }), false);
-  for (const order of [orderAt(24), orderAt(-1), orderAt(48, 'refunded'), orderAt(48, 'pending')]) {
+  for (const order of [orderAt(24), orderAt(-1), orderAt(48, 'refunded'), orderAt(48, 'pending'),
+    { ...orderAt(28), can_refund: false }, { ...orderAt(28), can_refund: 'true' },
+    { ...orderAt(28), refund_deadline: '2120-01-01T12:00:00' }, { ...orderAt(28), refund_deadline: null }]) {
     assert.equal(canRefundOrder(order), false);
+  }
+  assert.equal(sales().offsetTime('2027-03-28T03:30:00+02:00'), Date.parse('2027-03-28T01:30:00Z'));
+});
+
+test('an order stays paid while its refund is pending but cannot be returned again or used for entry', () => {
+  const { canRefundOrder, isRefundPending, ticketQrPayload } = sales(prodSite, 'production', 'false');
+  const valid = { status: 'valid', ticket_code: 'ticket-number', qr_code: 'qr-payload', order_status: 'paid' };
+  const returning = { ...valid, status: 'refund_pending', qr_code: null };
+  const order = { status: 'paid', can_refund: true, refund_deadline: new Date(Date.now() + 86400000).toISOString(), tickets: [valid, returning] };
+  assert.equal(isRefundPending(order), true);
+  assert.equal(isRefundPending(returning), true);
+  assert.equal(isRefundPending(valid), false);
+  assert.equal(isRefundPending(undefined), false);
+  assert.equal(canRefundOrder(order), false);
+  assert.equal(ticketQrPayload(returning), null);
+  assert.equal(ticketQrPayload(valid), 'qr-payload');
+  for (const status of ['refund_pending', 'refunded', 'pending', 'cancelled', 'used']) {
+    assert.equal(ticketQrPayload({ ...valid, status }), null);
+    assert.equal(ticketQrPayload({ ...valid, order_status: status }), null);
+  }
+  for (const qr_code of [null, undefined, '', '  ']) {
+    assert.equal(ticketQrPayload({ ...valid, qr_code }), null);
   }
 });
 
-function offlineGate(manifest) {
+function offlineGate(manifest, post = async (_, { scans }) => ({
+  data: { results: scans.map(item => ({ ...item, result: 'admit' })) },
+})) {
   const api = {};
   const store = new Map([['gate_manifest_42', JSON.stringify({ event_id: 42, valid_hashes: ['abcdef'], ...manifest })]]);
   vm.runInNewContext(transpile('gate/scanner.ts'), {
     exports: api, window: {}, crypto: crypto.webcrypto, atob, TextDecoder, TextEncoder,
-    localStorage: { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value) },
-    require: () => ({ apiClient: { post: async () => ({}) } }),
+    localStorage: { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value),
+      removeItem: key => store.delete(key) },
+    require: () => ({ apiClient: { post } }),
   });
   api.setDeviceToken(42, 'test');
   return api;
 }
 
-test('only admitted offline scans sync and reconnecting does not allow reentry', async () => {
+test('a scanner without signing needs a connection, even for known hashes', async () => {
   const gate = offlineGate({ signing_enabled: false });
   const scan = code => gate.scan(42, code, { online: false });
   assert.equal((await scan('TICKET:unknown')).admit, false);
   assert.equal(gate.getQueueLength(42), 0);
-  assert.equal((await scan('TICKET:abcdef')).admit, true);
-  assert.equal((await scan('TICKET:abcdef')).admit, false);
-  assert.equal(gate.getQueueLength(42), 1);
-  assert.equal((await gate.reconcile(42)).synced, 1);
   assert.equal((await scan('TICKET:abcdef')).admit, false);
   assert.equal(gate.getQueueLength(42), 0);
   assert.equal(offlineGate({ event_id: 43 }).getCachedManifest(42), null);
 });
 
-test('signed offline manifests require a valid signature for this event', async () => {
+function signedGate(post) {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
-  const gate = offlineGate({ signing_enabled: true, public_key: publicKey.export({ format: 'jwk' }).x });
+  const gate = offlineGate({ signing_enabled: true, public_key: publicKey.export({ format: 'jwk' }).x,
+    valid_hashes: ['abcdef', 'second', 'third'] }, post);
   const scan = code => gate.scan(42, code, { online: false });
-  const token = ev => {
-    const message = Buffer.from(JSON.stringify({ tid: 'abcdef', ev })).toString('base64url');
+  const token = (ev, tid = 'abcdef', exp = 4_000_000_000) => {
+    const message = Buffer.from(JSON.stringify({ tid, ev, exp })).toString('base64url');
     return message + '.' + crypto.sign(null, Buffer.from(message), privateKey).toString('base64url');
   };
-  for (const code of ['TICKET:abcdef', token(43), token(42).slice(0, -4)]) {
+  return { gate, scan, token };
+}
+
+test('signed offline scans sync and reconnecting does not allow reentry', async () => {
+  const { gate, scan, token } = signedGate();
+  for (const code of ['TICKET:abcdef', token(43), token(42).slice(0, -4), token(42, 'abcdef', 1), token(42, 'missing')]) {
     assert.equal((await scan(code)).admit, false);
   }
   assert.equal(gate.getQueueLength(42), 0);
   assert.equal((await scan(token(42))).admit, true);
+  assert.equal((await scan(token(42))).admit, false);
   assert.equal(gate.getQueueLength(42), 1);
+  assert.equal((await gate.reconcile(42)).synced, 1);
+  assert.equal((await scan(token(42))).admit, false);
+  assert.equal(gate.getQueueLength(42), 0);
+});
+
+test('successful online admission prevents a second offline scan of a cached ticket', async () => {
+  const { gate, scan, token } = signedGate(async () => ({
+    data: { result: 'admit', admit: true, ticket: { tid: 'abcdef' } },
+  }));
+  assert.equal((await gate.scan(42, 'manually-entered', { online: true })).admit, true);
+  assert.equal((await scan(token(42))).admit, false);
+  assert.equal(gate.getQueueLength(42), 0);
+});
+
+test('reconciliation preserves concurrent or unacknowledged scans and reports conflicts', async () => {
+  let release;
+  const { gate, scan, token } = signedGate((_, { scans }) => new Promise(resolve => {
+    release = () => resolve({ data: { results: [{ ...scans[0], result: 'already_used' }] } });
+  }));
+  await scan(token(42));
+  await scan(token(42, 'second'));
+  const sent = gate.reconcile(42);
+  assert.equal(gate.reconcile(42), sent);
+  await scan(token(42, 'third'));
+  release();
+  const result = await sent;
+  assert.equal(result.duplicates, 1);
+  assert.equal(result.synced, 1);
+  assert.equal(gate.getQueueLength(42), 2);
+  assert.equal(gate.getQueue(42)[0].code, token(42, 'second'));
+  assert.equal(gate.getQueue(42)[1].code, token(42, 'third'));
+});
+
+test('lost response and reconnect reuse the original scan id and time', async () => {
+  let original;
+  const { gate, token } = signedGate(async (url, body) => {
+    if (url.endsWith('/scan/')) {
+      original = body;
+      throw new Error('network');
+    }
+    return { data: { results: [{ ...original, result: 'admit', idempotent: true }] } };
+  });
+  const result = await gate.scan(42, token(42), { online: true });
+  assert.equal(result.offline, true);
+  assert.equal(result.admit, true);
+  assert.equal(gate.getQueue(42)[0].client_nonce, original.client_nonce);
+  assert.equal(gate.getQueue(42)[0].scanned_at, original.scanned_at);
+  assert.equal((await gate.reconcile(42)).synced, 1);
+  assert.equal(gate.getQueueLength(42), 0);
 });

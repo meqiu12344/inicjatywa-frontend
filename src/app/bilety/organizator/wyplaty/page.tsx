@@ -8,9 +8,9 @@ import { isAxiosError } from 'axios';
 import { CheckCircle2, ExternalLink, RefreshCw, Wallet } from 'lucide-react';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
-import { connectDestination, connectErrorMessage, payoutState, TICKET_SALES_ENABLED, type OrganizerPayouts } from '@/lib/ticketSales';
+import { connectDestination, connectErrorMessage, payoutState, TICKET_SALES_ENABLED, TICKET_TEST_ENABLED, type OrganizerPayouts } from '@/lib/ticketSales';
 
-const unavailable = 'Płatności testowe Stripe są obecnie niedostępne. Skontaktuj się z administratorem platformy.';
+const unavailable = 'Płatności Stripe są obecnie niedostępne. Skontaktuj się z administratorem platformy.';
 const loading = <p role="status">Sprawdzamy status konta…</p>;
 
 function StripeStatus({ userId }: { userId: number }) {
@@ -74,19 +74,21 @@ function StripeStatus({ userId }: { userId: number }) {
   return (
     <section className="space-y-4">
       <h2 className="text-xl font-semibold text-gray-900">Stripe Connect</h2>
-      <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-950">
-        Tryb testowy. W formularzu Stripe podawaj wyłącznie dane testowe. Płatności i wypłaty są symulowane.
-      </p>
+      {TICKET_TEST_ENABLED && (
+        <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-950">
+          Tryb testowy. W formularzu Stripe podawaj wyłącznie dane testowe. Płatności i wypłaty są symulowane.
+        </p>
+      )}
       <div role="status">
         {state === 'ready' ? (
           <p className="flex items-center gap-2 font-semibold text-emerald-800">
             <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
-            Konto jest gotowe do przyjmowania płatności testowych.
+            {TICKET_TEST_ENABLED ? 'Konto jest gotowe do przyjmowania płatności testowych.' : 'Konto jest gotowe do przyjmowania płatności.'}
           </p>
         ) : expired ? (
           <p>Poprzedni link do Stripe wygasł lub został już użyty. Kliknij poniżej, aby uzyskać nowy link.</p>
         ) : state === 'new' ? (
-          <p>Aby sprzedawać bilety na platformie, połącz testowe konto organizatora. Po wypełnieniu formularza Stripe wrócisz na tę stronę.</p>
+          <p>Aby sprzedawać bilety na platformie, połącz konto organizatora ze Stripe. Po wypełnieniu formularza Stripe wrócisz na tę stronę.</p>
         ) : state === 'pending' ? (
           <p>Stripe otrzymał dane. Konto czeka na aktywację. Sprawdź w Stripe, czy trzeba coś uzupełnić.</p>
         ) : (

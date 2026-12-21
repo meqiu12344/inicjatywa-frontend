@@ -61,7 +61,7 @@ import {
 import { StatusBadgeLight, EventStateBadge } from '@/components/StatusBadge';
 import { linkifyHtml } from '@/lib/utils/linkify';
 import { formatPln } from '@/lib/utils/polish';
-import { checkoutBlock, TICKET_SALES_ENABLED, ticketLimit, type TicketCatalog } from '@/lib/ticketSales';
+import { checkoutBlock, isRefundPending, TICKET_SALES_ENABLED, ticketLimit, type TicketCatalog } from '@/lib/ticketSales';
 import { markScrollRestore, returnLabel, takeReturnContext, type ReturnContext } from '@/lib/returnContext';
 import type { Event, EventType, LocationType } from '@/types';
 
@@ -117,6 +117,14 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
   const router = useRouter();
 
   const { data: event, isLoading } = useEvent(slug, initialEvent);
+  // A sales window can open or close while the visitor stays on the page.
+  const [saleClock, setSaleClock] = useState(() => Date.now());
+  useEffect(() => {
+    if (event?.event_type !== 'paid') return;
+    setSaleClock(Date.now());
+    const timer = window.setInterval(() => setSaleClock(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [event?.event_type, event?.id]);
   useEventViewTracking(event);
   const { isAuthenticated, user, profile, isOrganizer } = useAuth();
   const registerMutation = useRegisterForEvent();
@@ -137,12 +145,15 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
   });
 
   const { data: myTickets } = useQuery({
-    queryKey: ['my-tickets', event?.id],
+    queryKey: ['my-tickets', user?.id, event?.id],
     queryFn: async () => {
       const response = await apiClient.get('/tickets/my/');
       return response.data || [];
     },
-    enabled: isAuthenticated && !!event?.id,
+    enabled: isAuthenticated && !!user && !!event?.id,
+    staleTime: 0,
+    gcTime: 0,
+    refetchInterval: query => query.state.data?.some(isRefundPending) ? 15000 : false,
   });
 
   const availableTickets = catalog?.ticket_types.filter(tt => ticketLimit(tt) > 0) ?? [];
@@ -150,7 +161,9 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
   const blocked = catalogFailed ? 'Nie udało się sprawdzić dostępności biletów.'
     : catalog && checkoutBlock(catalog, !isAuthenticated || profile?.email_verified === true);
   const ticketNotice = !TICKET_SALES_ENABLED ? 'Zakup biletów przez platformę jest chwilowo wyłączony.'
-    : blocked || (catalog ? 'Zakup testowy wymaga zalogowania i potwierdzonego adresu e-mail.' : 'Sprawdzamy dostępność biletów.');
+    : blocked || (!catalog ? 'Sprawdzamy dostępność biletów.'
+      : isAuthenticated ? 'Rejestracja odbywa się przez zakup biletu.'
+        : 'Zakup wymaga zalogowania i potwierdzonego adresu e-mail.');
   const ticketAction = (compact = false) => catalog && availableTickets.length > 0 && (
     blocked ? (
       <div className="btn cursor-not-allowed bg-slate-300 text-slate-700" aria-disabled="true">
@@ -253,7 +266,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
 
   const startDate = new Date(event.start_date);
   const endDate = event.end_date ? new Date(event.end_date) : null;
-  const now = new Date();
+  const externalSale = event.event_type === 'paid' ? areTicketsAvailable(event, new Date(saleClock)) : null;
 
   // Używamy logiki z eventUtils
   const effectiveStatus = getEffectiveStatus(event);
@@ -462,7 +475,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                 {event.event_type === 'platform' && !isClosed && !(isOngoing && !event.is_permanent) && ticketAction()}
 
                 {/* External tickets */}
-                {event.ticket_url && event.event_type === 'paid' && !isClosed && !(isOngoing && !event.is_permanent) && (
+                {event.ticket_url && externalSale?.available && !isClosed && (
                   <a
                     href={affiliateUrl ?? event.ticket_url}
                     target="_blank"
@@ -486,17 +499,17 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                   </button>
                 )}
 
-                {['paid', 'platform'].includes(event.event_type) && !isClosed && (
+                {(event.event_type === 'platform' || (externalSale && !event.is_fully_booked)) && !isClosed && (
                   <div className="flex items-start gap-2 px-4 py-2 rounded-lg bg-amber-50 text-amber-800 text-sm border border-amber-200">
                     <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
                     <span>
                       {event.event_type === 'platform'
                         ? ticketNotice
-                        : opensSeller
+                        : externalSale?.reason ?? (opensSeller
                           ? 'Reklama · Link afiliacyjny. Przejdziesz do prawdziwego sklepu. Zakup wymaga rzeczywistej płatności, a IK może otrzymać prowizję.'
                           : affiliateUrl
                             ? 'Testowy link afiliacyjny. Przycisk otworzy symulację zakupu bez płatności.'
-                            : 'Rejestracja odbywa się przez zakup biletu.'}
+                            : 'Rejestracja odbywa się przez zakup biletu.')}
                     </span>
                   </div>
                 )}
@@ -531,17 +544,17 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                       <div key={ticket.ticket_code} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-100 p-3">
                         <div>
                           <div className="text-sm font-medium text-slate-900">{ticket.ticket_type?.name || 'Bilet'}</div>
-                          <div className="text-xs text-slate-500">Kod: {ticket.ticket_code}</div>
+                          {!isRefundPending(ticket) && <div className="text-xs text-slate-500">Kod: {ticket.ticket_code}</div>}
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="text-xs px-2 py-1 rounded-full bg-slate-100 text-slate-700">
-                            {{ valid: 'Ważny', used: 'Wykorzystany', cancelled: 'Anulowany', refunded: 'Zwrócony' }[ticket.status as string] || ticket.status}
+                            {{ valid: 'Ważny', used: 'Wykorzystany', cancelled: 'Anulowany', refund_pending: 'Zwrot w toku', refunded: 'Zwrócony' }[ticket.status as string] || ticket.status}
                           </span>
                           <Link
-                            href={`/bilety/${ticket.ticket_code}`}
+                            href={isRefundPending(ticket) ? `/bilety/zamowienie/${ticket.order_number}` : `/bilety/${ticket.ticket_code}`}
                             className="text-sm text-indigo-600 hover:underline"
                           >
-                            Zobacz bilet
+                            {isRefundPending(ticket) ? 'Zobacz zamówienie' : 'Zobacz bilet'}
                           </Link>
                         </div>
                       </div>

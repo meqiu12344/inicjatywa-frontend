@@ -38,6 +38,52 @@ test.describe('Bilety ze Stripe – lokalne odpowiedzi testowe', () => {
     await expect(page.getByRole('button', { name: 'Kontynuuj w Stripe' })).toHaveCount(0);
   });
 
+  test('Wspólna pula ogranicza koszyk, a zmiana ceny wymaga ponownego potwierdzenia', async ({ page, seed }) => {
+    const id = seed.events.tickets.id;
+    const attempts: Array<{ checkout_key: string; expected_total_cents: number; items: unknown[] }> = [];
+    const shared = { quantity_available: 2, max_per_order: 5, is_on_sale: true, is_sold_out: false };
+    await page.route(`**/api/tickets/event/${id}/types/`, route => route.fulfill({ json: {
+      event: { ...seed.events.tickets, start_date: '2030-10-10T12:00:00Z' },
+      checkout_mode: 'stripe_test', checkout_enabled: true, remaining_capacity: 2,
+      ticket_types: [
+        { ...shared, id: 1, name: 'Normalny', price: attempts.length ? '110.00' : '100.00' },
+        { ...shared, id: 2, name: 'Ulgowy', price: '50.00' },
+      ],
+    } }));
+    await page.route(`**/api/tickets/event/${id}/checkout/`, route => {
+      attempts.push(route.request().postDataJSON());
+      return route.fulfill({ status: 409, json: { code: 'price_changed', message: 'Cena uległa zmianie.' } });
+    });
+    await page.goto(`/bilety/zakup/${id}`);
+    const normal = page.getByRole('spinbutton', { name: /Liczba biletów.*Normalny/ });
+    const reduced = page.getByRole('spinbutton', { name: /Liczba biletów.*Ulgowy/ });
+    const submit = page.getByRole('button', { name: 'Przejdź do płatności testowej Stripe' });
+    for (const amount of [100, 110]) {
+      await normal.fill('2');
+      await expect(reduced).toBeDisabled();
+      await normal.fill('1');
+      await expect(reduced).toHaveAttribute('max', '1');
+      await reduced.fill('1');
+      await page.getByRole('button', { name: 'Przejdź do podsumowania' }).click();
+      await expect(page.getByText(new RegExp(`Razem.*${amount + 50},00`))).toBeVisible();
+      await page.getByLabel('Imię', { exact: true }).fill('Anna');
+      await page.getByLabel('Nazwisko', { exact: true }).fill('Testowa');
+      await submit.click();
+      await expect(page.getByText(/Cena biletu się zmieniła/)).toBeVisible();
+      await expect(submit).toHaveCount(0);
+      expect(attempts.at(-1)).toMatchObject({
+        expected_total_cents: (amount + 50) * 100,
+        items: [
+          { ticket_type_id: 1, quantity: 1, expected_unit_price_cents: amount * 100 },
+          { ticket_type_id: 2, quantity: 1, expected_unit_price_cents: 5000 },
+        ],
+      });
+      if (amount === 100) await page.getByRole('link', { name: 'Sprawdź aktualne ceny' }).click();
+    }
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1].checkout_key).not.toEqual(attempts[0].checkout_key);
+  });
+
   test('Stripe Checkout wymaga łącznie 2 zł i otwiera sesję testową', async ({ page, seed }) => {
     const id = seed.events.tickets.id;
     const url = 'https://checkout.stripe.com/g/pay/cs_test_ticket123#test-fragment';
@@ -77,7 +123,13 @@ test.describe('Symulacja zakupu biletów', () => {
     ['Potwierdź płatność testową', 'Zakup udany!', false],
     ['Potwierdź płatność testową', 'Zakup udany!', true],
   ] as const) {
-    test(button + (mobile ? ' na telefonie' : ''), async ({ page, seed }) => {
+    test(button + (mobile ? ' na telefonie' : ''), async ({ page, seed, api }) => {
+      const remaining = async () => {
+        const catalog = await api.get(`/api/tickets/event/${seed.events.tickets.id}/types/`);
+        expect(catalog.checkout_mode).toBe('simulation');
+        return catalog.ticket_types[0].quantity_available as number;
+      };
+      const before = await remaining();
       if (mobile) await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(`/wydarzenia/${seed.events.tickets.slug}`);
       await page.getByRole('link', { name: /^Kup bilety/ }).first().click();
@@ -89,6 +141,16 @@ test.describe('Symulacja zakupu biletów', () => {
       await expect(page.getByRole('heading', { name: 'Symulacja płatności' })).toBeVisible();
       const number = new URL(page.url()).searchParams.get('order_number')!;
       expect(number).toMatch(/^TKT-/);
+      expect(await remaining()).toBe(before - 2);
+      if (mobile) {
+        await page.goto('/moje-bilety');
+        await page.getByRole('button', { name: /^Oczekujące/ }).click();
+        await expect(page.getByText(/Termin rezerwacji/)).toBeVisible();
+        await page.getByRole('button', { name: 'Wznów płatność' }).click();
+        await expect(page.getByRole('heading', { name: 'Symulacja płatności' })).toBeVisible();
+        expect(new URL(page.url()).searchParams.get('order_number')).toBe(number);
+        expect(await remaining()).toBe(before - 2);
+      }
       if (result === 'Zakup udany!') {
         await expect(page.getByText(/60,00\s*zł/).first()).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -97,6 +159,7 @@ test.describe('Symulacja zakupu biletów', () => {
       await page.getByRole('button', { name: button }).click();
       await expect(page.getByRole('heading', { name: result })).toBeVisible();
       if (result === 'Zakup udany!') {
+        expect(await remaining()).toBe(before - 2);
         await page.goto('/moje-bilety');
         const refund = page.locator(`a[href="/bilety/zwrot/${number}"]`);
         await expect(refund.first()).toBeVisible();
@@ -108,7 +171,15 @@ test.describe('Symulacja zakupu biletów', () => {
         await page.goto('/moje-bilety');
         await expect(page.getByRole('heading', { name: 'Brak biletów' })).toBeVisible();
         await expect(refund).toHaveCount(0);
+        await page.getByRole('button', { name: /^Historia/ }).click();
+        await expect(page.getByText('Zwrócony', { exact: true }).first()).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Kod QR' })).toHaveCount(0);
+        await page.getByRole('link', { name: 'Szczegóły biletu' }).first().click();
+        await expect(page.getByText('Bilet zwrócony')).toBeVisible();
+        await expect(page.getByRole('img', { name: 'Kod QR biletu' })).toHaveCount(0);
       }
+      // Anulowanie, odrzucenie i potwierdzony zwrot przywracają wszystkie miejsca.
+      expect(await remaining()).toBe(before);
     });
   }
 });

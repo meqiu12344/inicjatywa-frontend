@@ -476,39 +476,35 @@ export function isStatusTransitionAllowed(from: EventStatus, to: EventStatus): b
 // Availability Window
 // ========================
 
-/**
- * Sprawdza czy bilety są aktualnie dostępne (w oknie czasowym)
- */
-export function areTicketsAvailable(event: Event): { available: boolean; reason?: string } {
-  const now = new Date();
-  
-  // Sprawdź available_from
-  if (event.available_from) {
-    const availableFrom = new Date(event.available_from);
-    if (now < availableFrom) {
-      return { 
-        available: false, 
-        reason: `Bilety będą dostępne od ${availableFrom.toLocaleDateString('pl-PL')}` 
-      };
-    }
+// Django returns Warsaw wall time without an offset on production. Compare those
+// values in that same zone, while timestamps with offsets denote actual instants.
+const warsawClock = new Intl.DateTimeFormat('pl-PL', {
+  timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+
+export function areTicketsAvailable(event: Event, now = new Date()): { available: boolean; reason?: string } {
+  if (event.is_fully_booked) return { available: false, reason: 'Brak dostępnych miejsc' };
+  const zoned = (value: string) => /(Z|[+-]\d{2}:?\d{2})$/i.test(value);
+  const localNow = warsawDay(now) + 'T' + warsawClock.format(now);
+  const reached = (value: string) => zoned(value)
+    ? new Date(value) <= now
+    : value.replace(' ', 'T').slice(0, 19) <= localNow;
+
+  const start = event.recurrence ? event.next_occurrence?.start : event.start_date;
+  if (!event.is_permanent && (!start || reached(start))) {
+    return { available: false, reason: 'Sprzedaż biletów została zakończona.' };
   }
-  
-  // Sprawdź available_to
-  if (event.available_to) {
-    const availableTo = new Date(event.available_to);
-    if (now > availableTo) {
-      return { 
-        available: false, 
-        reason: 'Sprzedaż biletów została zakończona' 
-      };
-    }
+  if (event.available_to && reached(event.available_to)) {
+    return { available: false, reason: 'Sprzedaż biletów została zakończona.' };
   }
-  
-  // Sprawdź czy wydarzenie się nie zaczęło
-  if (!isEventUpcoming(event)) {
-    return { available: false, reason: 'Wydarzenie już się rozpoczęło' };
+  const opens = event.available_from;
+  if (opens && !reached(opens)) {
+    const date = zoned(opens) ? new Date(opens) : null;
+    const day = date ? warsawDay(date) : opens.slice(0, 10);
+    const time = (date ? warsawClock.format(date) : opens.slice(11)).slice(0, 5);
+    const label = day.split('-').reverse().join('.') + (time ? ' o ' + time : '');
+    return { available: false, reason: 'Sprzedaż biletów rozpocznie się ' + label + ' czasu polskiego.' };
   }
-  
   return { available: true };
 }
 

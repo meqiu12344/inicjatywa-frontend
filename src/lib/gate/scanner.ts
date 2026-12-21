@@ -31,6 +31,7 @@ export interface GateScanOutcome {
   message?: string;
   ticket?: {
     code?: string;
+    tid?: string;
     type?: string;
     attendee?: string;
     used_at?: string | null;
@@ -70,6 +71,7 @@ export function setDeviceToken(eventId: number, token: string): void {
 
 export function clearDeviceToken(eventId: number): void {
   localStorage.removeItem(tokenKey(eventId));
+  localStorage.removeItem(manifestKey(eventId));
 }
 
 // ── base64url helpers (zgodne z backendem) ────────────────
@@ -96,11 +98,27 @@ function decodeJsonPayload(messageB64: string): Record<string, unknown> | null {
 export async function fetchManifest(eventId: number, token: string): Promise<GateManifest> {
   const res = await apiClient.get('/tickets/gate/manifest/', {
     headers: { 'X-Gate-Token': token },
+    timeout: 15_000,
+  }).catch((error: { response?: { status?: number } }) => {
+    if (error.response?.status === 401 || error.response?.status === 403) localStorage.removeItem(manifestKey(eventId));
+    throw error;
   });
   const manifest = res.data as GateManifest;
   if (manifest.event_id !== eventId) throw new Error('Token bramki nie pasuje do tego wydarzenia.');
-  localStorage.setItem(manifestKey(eventId), JSON.stringify(manifest));
-  return manifest;
+  const ready = manifest.signing_enabled && !!manifest.public_key && Array.isArray(manifest.valid_hashes)
+    && !!(await importPublicKey(manifest.public_key));
+  if (!ready) {
+    localStorage.removeItem(manifestKey(eventId));
+    return { ...manifest, signing_enabled: false, valid_hashes: [] };
+  }
+  try {
+    localStorage.setItem(manifestKey(eventId), JSON.stringify(manifest));
+    return manifest;
+  } catch {
+    localStorage.removeItem(manifestKey(eventId));
+    // Brak miejsca na tym urządzeniu nie blokuje skanowania online.
+    return { ...manifest, signing_enabled: false, valid_hashes: [] };
+  }
 }
 
 export function getCachedManifest(eventId: number): GateManifest | null {
@@ -109,7 +127,8 @@ export function getCachedManifest(eventId: number): GateManifest | null {
   if (!raw) return null;
   try {
     const manifest = JSON.parse(raw) as GateManifest;
-    return manifest.event_id === eventId ? manifest : null;
+    return manifest.event_id === eventId && manifest.signing_enabled === true && manifest.public_key &&
+      Array.isArray(manifest.valid_hashes) ? manifest : null;
   } catch {
     return null;
   }
@@ -134,45 +153,24 @@ async function importPublicKey(publicKeyB64: string): Promise<CryptoKey | null> 
  * Weryfikuje zeskanowany kod offline na podstawie manifestu.
  * Zwraca { tid } gdy ważny, albo null.
  *
- * - Podpisany token (message.signature): weryfikacja kryptograficzna + membership.
- * - "TICKET:hash" / surowy hash: tylko membership w manifeście (tryb zdegradowany).
+ * Kod bez podpisu można sprawdzić wyłącznie online.
  */
 async function verifyOffline(
   code: string,
   manifest: GateManifest
 ): Promise<{ tid: string } | null> {
-  const validSet = new Set(manifest.valid_hashes);
-
-  // Podpisany token Ed25519
-  if (code.includes('.') && !code.includes(':')) {
-    if (!manifest.public_key || code.split('.').length !== 2) return null;
-    const [message, sig] = code.split('.', 2);
-    const payload = decodeJsonPayload(message);
-    if (!payload) return null;
-
-    const tid = String(payload.tid ?? '');
-    const exp = Number(payload.exp ?? 0);
-    if (exp && exp < Math.floor(Date.now() / 1000)) return null;
-    if (payload.ev !== undefined && Number(payload.ev) !== manifest.event_id) return null;
-
-    if (manifest.public_key) {
-      const key = await importPublicKey(manifest.public_key);
-      if (!key) return null;
-      const ok = await crypto.subtle.verify(
-        { name: 'Ed25519' },
-        key,
-        b64urlToBytes(sig) as BufferSource,
-        new TextEncoder().encode(message) as BufferSource
-      );
-      if (!ok) return null;
-    }
-    return validSet.has(tid) ? { tid } : null;
-  }
-
-  // Opaque hash (bez podpisu) — tylko przynależność do manifestu
-  if (manifest.signing_enabled) return null;
-  const hash = code.replace('TICKET:', '');
-  return validSet.has(hash) ? { tid: hash } : null;
+  if (!manifest.signing_enabled || !manifest.public_key || code.split('.').length !== 2) return null;
+  const [message, sig] = code.split('.');
+  const payload = decodeJsonPayload(message);
+  if (!payload || payload.ev !== manifest.event_id || typeof payload.tid !== 'string'
+      || typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) return null;
+  const key = await importPublicKey(manifest.public_key);
+  if (!key) return null;
+  const ok = await crypto.subtle.verify(
+    { name: 'Ed25519' }, key, b64urlToBytes(sig) as BufferSource,
+    new TextEncoder().encode(message) as BufferSource
+  );
+  return ok && manifest.valid_hashes.includes(payload.tid) ? { tid: payload.tid } : null;
 }
 
 // ── Offline queue ─────────────────────────────────────────
@@ -191,12 +189,6 @@ function saveQueue(eventId: number, queue: QueuedScan[]): void {
   localStorage.setItem(queueKey(eventId), JSON.stringify(queue));
 }
 
-function enqueueScan(eventId: number, scan: QueuedScan): void {
-  const queue = getQueue(eventId);
-  queue.push(scan);
-  saveQueue(eventId, queue);
-}
-
 export function getQueueLength(eventId: number): number {
   return getQueue(eventId).length;
 }
@@ -204,13 +196,19 @@ export function getQueueLength(eventId: number): number {
 // Lokalny rejestr hashy użytych offline na TYM urządzeniu (anty-podwójne wejście)
 const usedOfflineKey = (eventId: number) => `gate_used_offline_${eventId}`;
 
-function markUsedOffline(eventId: number, tid: string): boolean {
+function localUses(eventId: number): string[] {
   const raw = localStorage.getItem(usedOfflineKey(eventId));
-  const set: string[] = raw ? JSON.parse(raw) : [];
-  if (set.includes(tid)) return false; // już użyty na tej bramce
-  set.push(tid);
-  localStorage.setItem(usedOfflineKey(eventId), JSON.stringify(set));
-  return true;
+  return raw ? JSON.parse(raw) : [];
+}
+
+function rememberUse(eventId: number, tid: string): void {
+  try {
+    const used = localUses(eventId);
+    if (!used.includes(tid)) localStorage.setItem(usedOfflineKey(eventId), JSON.stringify([...used, tid]));
+  } catch {
+    // Nie pozostawiaj starej listy z dostępnym biletem po potwierdzonym skanie.
+    localStorage.removeItem(manifestKey(eventId));
+  }
 }
 
 // ── Public API: scan ──────────────────────────────────────
@@ -224,6 +222,11 @@ export async function scan(
     return { result: 'invalid', admit: false, is_duplicate: false, offline: !opts.online, message: 'Brak tokenu bramki' };
   }
 
+  code = code.trim();
+  if (getQueue(eventId).some(item => item.code === code)) {
+    return { result: 'already_used', admit: false, is_duplicate: true, offline: true,
+      message: 'Bilet został już zeskanowany na tym urządzeniu i czeka na synchronizację.' };
+  }
   const nonce = crypto.randomUUID();
   const scannedAt = new Date().toISOString();
 
@@ -232,13 +235,19 @@ export async function scan(
       const res = await apiClient.post(
         '/tickets/gate/scan/',
         { code, scanned_at: scannedAt, mode: 'online', client_nonce: nonce },
-        { headers: { 'X-Gate-Token': token } }
+        { headers: { 'X-Gate-Token': token }, timeout: 10_000 }
       );
-      return { ...(res.data as GateScanOutcome), offline: false };
+      const outcome = res.data as GateScanOutcome;
+      if (outcome.admit && outcome.ticket?.tid) rememberUse(eventId, outcome.ticket.tid);
+      return { ...outcome, offline: false };
     } catch (err: unknown) {
       const e = err as { response?: { status?: number; data?: GateScanOutcome } };
-      if (e.response?.data) {
-        return { ...e.response.data, offline: false };
+      if (e.response) {
+        const outcome = e.response.data;
+        if (e.response.status === 401 || e.response.status === 403) localStorage.removeItem(manifestKey(eventId));
+        if (outcome?.is_duplicate && outcome.ticket?.tid) rememberUse(eventId, outcome.ticket.tid);
+        return { result: outcome?.result || 'invalid', admit: false, is_duplicate: !!outcome?.is_duplicate,
+          message: outcome?.message || 'Nie udało się potwierdzić biletu.', ticket: outcome?.ticket, offline: false };
       }
       // Brak odpowiedzi — sieć padła; zejdź do trybu offline poniżej
     }
@@ -247,38 +256,73 @@ export async function scan(
   // ── OFFLINE ──
   const manifest = getCachedManifest(eventId);
   if (!manifest) {
-    return { result: 'invalid', admit: false, is_duplicate: false, offline: true, message: 'Brak manifestu offline. Zsynchronizuj online.' };
+    return { result: 'invalid', admit: false, is_duplicate: false, offline: true, message: 'Brak podpisanej listy biletów. Połącz się z internetem i zsynchronizuj bramkę.' };
   }
 
   const verified = await verifyOffline(code, manifest).catch(() => null);
   if (!verified) {
-    return { result: 'invalid', admit: false, is_duplicate: false, offline: true, message: 'Bilet nieważny (offline)' };
+    return { result: 'invalid', admit: false, is_duplicate: false, offline: true, message: 'Nie udało się potwierdzić kodu QR offline. Sprawdź bilet online.' };
   }
 
-  const firstUse = markUsedOffline(eventId, verified.tid);
-
-  if (!firstUse) {
+  if (localUses(eventId).includes(verified.tid)) {
     return { result: 'already_used', admit: false, is_duplicate: true, offline: true, message: 'Bilet już zeskanowany na tej bramce (offline)' };
   }
-  enqueueScan(eventId, { code, scanned_at: scannedAt, client_nonce: nonce });
+  try {
+    saveQueue(eventId, [...getQueue(eventId), { code, scanned_at: scannedAt, client_nonce: nonce }]);
+  } catch {
+    return { result: 'invalid', admit: false, is_duplicate: false, offline: true,
+      message: 'Nie udało się zapisać skanu. Sprawdź wolne miejsce lub połącz się z internetem.' };
+  }
+  rememberUse(eventId, verified.tid);
   return { result: 'admit', admit: true, is_duplicate: false, offline: true, message: 'Wpuszczono (offline — do potwierdzenia)' };
 }
 
 // ── Reconcile (po powrocie sieci) ─────────────────────────
-export async function reconcile(eventId: number): Promise<{ synced: number } | null> {
+interface SyncResult { synced: number; duplicates: number; rejected: number }
+interface Acknowledgment { client_nonce: string; code: string; result: GateResult }
+
+const pendingSync = new Map<number, Promise<SyncResult | null>>();
+
+export function reconcile(eventId: number): Promise<SyncResult | null> {
+  const current = pendingSync.get(eventId);
+  if (current) return current;
+  const task = flush(eventId).finally(() => pendingSync.delete(eventId));
+  pendingSync.set(eventId, task);
+  return task;
+}
+
+async function flush(eventId: number): Promise<SyncResult | null> {
   const token = getDeviceToken(eventId);
   const queue = getQueue(eventId);
-  if (!token || queue.length === 0) return { synced: 0 };
+  const summary = { synced: 0, duplicates: 0, rejected: 0 };
+  if (!token || queue.length === 0) return summary;
 
   try {
-    await apiClient.post(
-      '/tickets/gate/reconcile/',
-      { scans: queue },
-      { headers: { 'X-Gate-Token': token } }
-    );
-    saveQueue(eventId, []);
-    return { synced: queue.length };
-  } catch {
-    return null; // zostaw kolejkę do następnej próby
+    for (let i = 0; i < queue.length; i += 50) {
+      const scans = queue.slice(i, i + 50);
+      const res = await apiClient.post('/tickets/gate/reconcile/', { scans }, {
+        headers: { 'X-Gate-Token': token },
+        timeout: 30_000,
+      });
+      if (!Array.isArray(res.data?.results)) break;
+      const accepted = new Set<string>();
+      for (const row of res.data.results as Acknowledgment[]) {
+        if (!scans.some(s => s.client_nonce === row.client_nonce && s.code === row.code)
+            || accepted.has(row.client_nonce)) continue;
+        if (row.result === 'duplicate' || row.result === 'already_used') summary.duplicates++;
+        else if (['not_found', 'wrong_event', 'unpaid', 'invalid'].includes(row.result)) summary.rejected++;
+        else if (row.result !== 'admit') continue;
+        accepted.add(row.client_nonce);
+      }
+      // Podczas wysyłki mogły pojawić się nowe skany. Usuwamy tylko potwierdzone wpisy.
+      saveQueue(eventId, getQueue(eventId).filter(item => !accepted.has(item.client_nonce)));
+      summary.synced += accepted.size;
+      if (accepted.size < scans.length) break;
+    }
+  } catch (error: unknown) {
+    const status = (error as { response?: { status?: number } }).response?.status;
+    if (status === 401 || status === 403) localStorage.removeItem(manifestKey(eventId));
+    // Zapisane partie są już rozliczone, resztę prześlemy z tymi samymi identyfikatorami.
   }
+  return summary.synced > 0 ? summary : null;
 }

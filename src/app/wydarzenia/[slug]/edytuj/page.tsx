@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 
 import { useState, useEffect, KeyboardEvent, ChangeEvent, ClipboardEvent, use } from 'react';
 import { useForm } from 'react-hook-form';
@@ -7,7 +8,7 @@ import { useRouter } from 'next/navigation';
 import { 
   Calendar, MapPin, Clock, 
   Upload, X, Plus, Trash2, Info, ChevronLeft, ChevronRight,
-  FileText, Tag, Users, Euro, AlertCircle, Check, 
+  FileText, Tag, Users, AlertCircle, Check,
   ExternalLink, Ticket, Globe, Lightbulb, Gift, Heart, Loader2, MapPinned, MessageCircle, HelpCircle
 } from 'lucide-react';
 import { format } from 'date-fns';
@@ -23,7 +24,7 @@ import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 import { LOCATION_TYPE_CHOICES, buildEventEnd, buildEventStart, getLocationType, getLocationTypeLabel, needsOnlineLink, needsVenue } from '@/lib/eventUtils';
 import { LOCATION_TYPE_ICONS } from '@/components/events/locationTypeIcons';
-import { TicketType, ClassificationChoice, ClassificationField, Event, EventType, GraphicType, LocationType, RecurrenceRule } from '@/types';
+import { ClassificationChoice, ClassificationField, Event, EventType, GraphicType, LocationType, RecurrenceRule } from '@/types';
 import { RecurrenceFields } from '@/components/events/RecurrenceFields';
 import { DEFAULT_IK_CARD_VARIANT, EventGraphicPicker } from '@/components/events/EventGraphicPicker';
 
@@ -54,7 +55,6 @@ interface EventFormData {
   location_type: LocationType;
   online_link: string;
   tags: string[];
-  ticket_types: Partial<TicketType>[];
 }
 
 const TOTAL_STEPS = 6; // Reduced from 7 - no donation/AI poster step for editing
@@ -134,7 +134,6 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
       location_type: 'onsite',
       online_link: '',
       tags: [],
-      ticket_types: [],
     },
   });
 
@@ -147,7 +146,6 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
   const watchIsPermanent = watch('is_permanent');
   const watchRecurrence = watch('recurrence');
   const watchRecurrenceWeekdays = watch('recurrence_weekdays');
-  const watchTicketTypes = watch('ticket_types');
   const watchTags = watch('tags');
 
   // Redirect if not authenticated
@@ -229,7 +227,6 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
         location_type: getLocationType(event),
         online_link: event.online_link || '',
         tags: event.tags?.map((t: { name: string }) => t.name) || [],
-        ticket_types: [], // Will be populated separately if needed
       });
     }
   }, [event, reset]);
@@ -299,7 +296,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
         title: data.title,
         description: data.description,
         ...classification,
-        event_type: data.event_type,
+        event_type: event?.event_type === 'platform' ? 'platform' as const : data.event_type,
         is_permanent: data.is_permanent,
         recurrence: data.is_permanent ? '' : data.recurrence,
         recurrence_weekdays: data.recurrence_weekdays,
@@ -325,13 +322,6 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
         tags: data.tags,
         // Zamówiony plakat przygotowuje zespół IK — wtedy wyboru grafiki nie zmieniamy.
         ...(event?.needs_poster ? {} : { graphic_type: graphicType, ik_card_variant: ikCardVariant }),
-        ticket_types: data.event_type === 'platform' ? data.ticket_types.map(tt => ({
-          name: tt.name || '',
-          price: tt.price || 0,
-          quantity: tt.quantity || 100,
-          description: tt.description,
-          max_per_order: tt.max_per_order,
-        })) : undefined,
       };
       
       return eventsApi.updateEvent(eventId, eventData, graphicType === 'poster' ? imageFile ?? undefined : undefined);
@@ -479,19 +469,6 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
     }
   };
 
-  const addTicketType = () => {
-    const current = watchTicketTypes || [];
-    setValue('ticket_types', [
-      ...current,
-      { name: '', price: 0, quantity: 100, description: '', max_per_order: 5 },
-    ]);
-  };
-
-  const removeTicketType = (index: number) => {
-    const current = watchTicketTypes || [];
-    setValue('ticket_types', current.filter((_, i) => i !== index));
-  };
-
   const selectLocation = (item: any) => {
     const address = item.address || {};
     const city = address.city || address.town || address.village || '';
@@ -536,12 +513,6 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
           return false;
         }
         return watchNeedsVenue ? await trigger(['location_city']) : true;
-      case 5:
-        if (watchEventType === 'platform' && (!watchTicketTypes || watchTicketTypes.length === 0)) {
-          toast.error('Dodaj przynajmniej jeden typ biletu');
-          return false;
-        }
-        return true;
       case 6:
         return await trigger(['description']);
       default:
@@ -1231,6 +1202,12 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                 <div className="p-5 bg-gray-50 rounded-xl border-2 border-gray-200">
                   <h3 className="font-semibold text-gray-900 mb-4">Rodzaj wydarzenia</h3>
                   
+                  {event?.event_type === 'platform' ? (
+                    <div className="space-y-3">
+                      <p className="flex items-center gap-2"><Ticket className="w-5 h-5" /> Bilety przez platformę</p>
+                      <Link className="btn-secondary" href={`/bilety/organizator/zarzadzaj/${eventId}`}>Zarządzaj biletami</Link>
+                    </div>
+                  ) : (
                   <div className="space-y-3">
                     <label className={`
                       flex items-start gap-3 p-4 bg-white border-2 rounded-xl cursor-pointer transition-all
@@ -1269,28 +1246,6 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                         <p className="text-sm text-gray-500 mt-1">Uczestnicy mogą wesprzeć wydarzenie dowolną kwotą</p>
                       </div>
                     </label>
-
-                    {/* Platform Tickets - tymczasowo wylaczone */}
-                    {/*
-                    <label className={`
-                      flex items-start gap-3 p-4 bg-white border-2 rounded-xl cursor-pointer transition-all
-                      ${watchEventType === 'platform' ? 'border-primary-500 bg-primary-50' : 'border-gray-200 hover:border-primary-300'}
-                    `}>
-                      <input
-                        type="radio"
-                        value="platform"
-                        {...register('event_type')}
-                        className="mt-1 w-5 h-5 text-primary-500"
-                      />
-                      <div>
-                        <span className="font-medium text-gray-900 flex items-center gap-2">
-                          <Ticket className="w-5 h-5 text-primary-500" />
-                          Bilety przez naszą platformę
-                        </span>
-                        <p className="text-sm text-gray-500 mt-1">Sprzedawaj bilety bezpośrednio przez nasz system (prowizja 10%, min. 2 PLN)</p>
-                      </div>
-                    </label>
-                    */}
 
                     <label className={`
                       flex items-start gap-3 p-4 bg-white border-2 rounded-xl cursor-pointer transition-all
@@ -1351,94 +1306,8 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                       </label>
                     )}
                   </div>
+                  )}
                 </div>
-
-                {/* Platform Tickets */}
-                {watchEventType === 'platform' && (
-                  <div className="p-5 bg-gray-50 rounded-xl border-2 border-gray-200">
-                    <div className="flex items-center justify-between mb-4">
-                      <h3 className="font-semibold text-gray-900 flex items-center gap-2">
-                        <Euro className="w-5 h-5 text-primary-500" />
-                        Typy biletów
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={addTicketType}
-                        className="flex items-center gap-1 px-3 py-2 text-sm font-medium text-green-600 border-2 border-green-600 rounded-lg hover:bg-green-50 transition-colors"
-                      >
-                        <Plus className="w-4 h-4" />
-                        Dodaj typ
-                      </button>
-                    </div>
-
-                    <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg mb-4">
-                      <p className="text-sm text-blue-800">
-                        <Info className="w-4 h-4 inline mr-1" />
-                        Dodaj typy biletów, które chcesz sprzedawać. Możesz dodać wiele typów (np. Normalny, VIP, Ulgowy).
-                      </p>
-                    </div>
-
-                    {(!watchTicketTypes || watchTicketTypes.length === 0) ? (
-                      <div className="text-center py-8 border-2 border-dashed border-gray-300 rounded-lg">
-                        <Euro className="w-12 h-12 mx-auto text-gray-300 mb-2" />
-                        <p className="text-gray-500">Dodaj przynajmniej jeden typ biletu</p>
-                      </div>
-                    ) : (
-                      <div className="space-y-4">
-                        {watchTicketTypes.map((_, index) => (
-                          <div key={index} className="p-4 bg-white border-2 border-gray-200 rounded-xl">
-                            <div className="flex justify-between items-center mb-4">
-                              <h4 className="font-medium text-gray-900">Typ biletu #{index + 1}</h4>
-                              <button
-                                type="button"
-                                onClick={() => removeTicketType(index)}
-                                className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                              >
-                                <Trash2 className="w-5 h-5" />
-                              </button>
-                            </div>
-                            
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                              <div>
-                                <label className="block text-sm font-medium text-gray-600 mb-1">
-                                  Nazwa biletu *
-                                </label>
-                                <input
-                                  {...register(`ticket_types.${index}.name` as const)}
-                                  className="w-full px-3 py-2 border-2 border-gray-200 rounded-lg focus:border-primary-500 focus:ring-0"
-                                  placeholder="np. Bilet normalny"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-sm font-medium text-gray-600 mb-1">
-                                  Cena (PLN) *
-                                </label>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  {...register(`ticket_types.${index}.price` as const, { valueAsNumber: true })}
-                                  className="w-full px-3 py-2 border-2 border-gray-200 rounded-lg focus:border-primary-500 focus:ring-0"
-                                  placeholder="0.00"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-sm font-medium text-gray-600 mb-1">
-                                  Ilość *
-                                </label>
-                                <input
-                                  type="number"
-                                  {...register(`ticket_types.${index}.quantity` as const, { valueAsNumber: true })}
-                                  className="w-full px-3 py-2 border-2 border-gray-200 rounded-lg focus:border-primary-500 focus:ring-0"
-                                  placeholder="100"
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
 
                 {/* External Tickets */}
                 {watchEventType === 'paid' && (

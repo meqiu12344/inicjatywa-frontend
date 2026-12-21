@@ -22,7 +22,7 @@ import { authApi } from '@/lib/api/auth';
 import { paymentsApi } from '@/lib/api/payments';
 import { locationsApi, normalizeAddressQuery } from '@/lib/api/locations';
 import { getBackendUrl, getPublicApiBaseUrl } from '@/lib/env';
-import { TICKET_SALES_ENABLED } from '@/lib/ticketSales';
+import { MIN_NEW_TICKET_PRICE, TICKET_SALES_ENABLED, TICKET_TEST_ENABLED } from '@/lib/ticketSales';
 import { TAG_MAX_LENGTH, TAG_TOO_LONG_MESSAGE, mergeTags, parsePastedDateTime } from '@/lib/utils/datetime';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
@@ -1062,6 +1062,10 @@ export default function CreateEventPage() {
   };
 
   const onSubmit = (data: EventFormData) => {
+    if (data.event_type === 'platform' && !TICKET_SALES_ENABLED) {
+      toast.error('Sprzedaż przez platformę jest wyłączona. Wybierz inny rodzaj wydarzenia.');
+      return;
+    }
     // Ensure we're on the last step before submitting
     if (currentStep !== TOTAL_STEPS) {
       return;
@@ -1316,8 +1320,8 @@ export default function CreateEventPage() {
               toast.error(`Bilet #${i + 1}: Nazwa jest wymagana`);
               return false;
             }
-            if (!tt.price || !Number.isFinite(tt.price) || tt.price < 0.50) {
-              toast.error(`Bilet #${i + 1}: podaj cenę co najmniej 0,50 zł.`);
+            if (!tt.price || !Number.isFinite(tt.price) || tt.price < MIN_NEW_TICKET_PRICE) {
+              toast.error(`Cena biletu nr ${i + 1} musi wynosić co najmniej ${MIN_NEW_TICKET_PRICE} zł.`);
               return false;
             }
             if (!tt.quantity || !Number.isInteger(tt.quantity) || tt.quantity < 1
@@ -2401,7 +2405,10 @@ export default function CreateEventPage() {
                               <Ticket className="w-5 h-5 text-blue-500" />
                               Bilety przez naszą platformę
                             </span>
-                            <p className="text-sm text-gray-500 mt-1">Sprzedaż testowa. Kupujący nie zapłacą prawdziwymi pieniędzmi.</p>
+                            <p className="text-sm text-gray-500 mt-1">
+                              {TICKET_TEST_ENABLED ? 'Sprzedaż testowa. Kupujący nie zapłacą prawdziwymi pieniędzmi.'
+                                : 'Przyjmowanie płatności wymaga aktywnego konta Stripe organizatora.'}
+                            </p>
                           </div>
                         </div>
                       </label>
@@ -2475,7 +2482,7 @@ export default function CreateEventPage() {
                       </div>
                     )}
                   </div>
-                  {watchEventType === 'platform' && (
+                  {TICKET_SALES_ENABLED && watchEventType === 'platform' && (
                     <div className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
                       <Info className="w-4 h-4 mt-0.5" />
                       <span>
@@ -2486,7 +2493,7 @@ export default function CreateEventPage() {
                 </div>
 
                 {/* Platform Tickets */}
-                {watchEventType === 'platform' && (
+                {TICKET_SALES_ENABLED && watchEventType === 'platform' && (
                   <div className="bg-gray-50 rounded-xl p-5 border-2 border-gray-200">
                     <div className="flex items-center justify-between mb-4">
                       <h4 className="font-semibold text-gray-900 flex items-center gap-2">
@@ -2540,14 +2547,14 @@ export default function CreateEventPage() {
                                 />
                               </div>
                               <div>
-                                <label className="form-label-small">Cena (PLN) *</label>
+                                <label className="form-label-small">Cena (min. {MIN_NEW_TICKET_PRICE} zł) *</label>
                                 <input
                                   type="number"
                                   step="0.01"
-                                  min="0.50"
+                                  min={MIN_NEW_TICKET_PRICE}
                                   {...register(`ticket_types.${index}.price` as const, { valueAsNumber: true })}
                                   className="form-input"
-                                  placeholder="0.00"
+                                  placeholder="np. 20,00"
                                 />
                               </div>
                               <div>

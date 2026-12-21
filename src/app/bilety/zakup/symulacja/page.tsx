@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
-import { paymentNotice, TICKET_SALES_ENABLED } from '@/lib/ticketSales';
+import { paymentNotice, TICKET_TEST_ENABLED } from '@/lib/ticketSales';
 import { formatPln } from '@/lib/utils/polish';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 
@@ -24,13 +24,13 @@ function Simulation() {
   const validNumber = /^TKT-[a-zA-Z0-9-]+$/.test(number);
   const router = useRouter();
   const hydrated = useHydration();
-  const { profile, isAuthenticated } = useAuthStore();
+  const { profile, isAuthenticated, user } = useAuthStore();
   const verified = isAuthenticated && profile?.email_verified === true;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const orderUrl = `/tickets/order/${number}/`;
   const { data: order, isLoading, isError, refetch } = useQuery({
-    queryKey: ['simulation', number],
+    queryKey: ['simulation', number, user?.id],
     queryFn: async () => (await apiClient.get<Order>(orderUrl)).data,
     enabled: hydrated && verified && validNumber,
     staleTime: 0,
@@ -98,6 +98,6 @@ function Simulation() {
 }
 
 export default function TicketPaymentSimulationPage() {
-  if (!TICKET_SALES_ENABLED) return <p className="container-page">Symulacja płatności jest niedostępna.</p>;
+  if (!TICKET_TEST_ENABLED) return <p className="container-page">Symulacja płatności jest niedostępna.</p>;
   return <Suspense fallback={<p role="status">Ładowanie…</p>}><Simulation /></Suspense>;
 }

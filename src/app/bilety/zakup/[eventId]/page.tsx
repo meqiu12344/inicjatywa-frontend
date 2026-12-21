@@ -10,8 +10,12 @@ import { pl } from 'date-fns/locale';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-import { formatPln } from '@/lib/utils/polish';
-import { basketKey, basketTotal, checkoutBlock, minimumOrderMessage, paymentNotice, ticketLimit, type SaleTicket, type TicketCatalog } from '@/lib/ticketSales';
+import { formatPln, pluralPl } from '@/lib/utils/polish';
+import {
+  basketKey, basketTotal, checkoutBlock, minimumOrderMessage, paymentNotice, selectionLimit, ticketLimit,
+  TICKET_SALES_ENABLED, type SaleTicket, type TicketCatalog,
+} from '@/lib/ticketSales';
+import { SalesPaused } from '../SalesPaused';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -19,6 +23,7 @@ interface Props {
 
 export default function EventTicketsPage({ params }: Props) {
   const resolvedParams = use(params);
+  const validEvent = /^[1-9][0-9]*$/.test(resolvedParams.eventId);
   const router = useRouter();
   const [quantities, setQuantities] = useState<Record<number, number>>({});
   const [redirected, setRedirected] = useState(false);
@@ -28,12 +33,12 @@ export default function EventTicketsPage({ params }: Props) {
   // Redirect if not authenticated - but wait until user state is loaded
   useEffect(() => {
     // If user is defined (either logged in or not), we know auth is ready
-    if (hydrated && !isAuthenticated && !redirected) {
+    if (TICKET_SALES_ENABLED && validEvent && hydrated && !isAuthenticated && !redirected) {
       setRedirected(true);
       toast.error('Zaloguj się, aby kupić bilety.');
       router.push(`/logowanie?redirect=/bilety/zakup/${resolvedParams.eventId}`);
     }
-  }, [hydrated, isAuthenticated, redirected, router, resolvedParams.eventId]);
+  }, [validEvent, hydrated, isAuthenticated, redirected, router, resolvedParams.eventId]);
 
   const { data, isLoading, isFetching, isError } = useQuery({
     queryKey: ['ticket-catalog', Number(resolvedParams.eventId)],
@@ -41,7 +46,7 @@ export default function EventTicketsPage({ params }: Props) {
       const response = await apiClient.get(`/tickets/event/${resolvedParams.eventId}/types/`);
       return response.data as TicketCatalog;
     },
-    enabled: hydrated && isAuthenticated,
+    enabled: validEvent && hydrated && isAuthenticated,
     staleTime: 0,
   });
 
@@ -53,6 +58,8 @@ export default function EventTicketsPage({ params }: Props) {
   })).filter(item => item.quantity > 0), [data, quantities]);
   const total = basketTotal(items);
   const minimumMessage = data && minimumOrderMessage(data.checkout_mode, total);
+  const count = items.reduce((sum, item) => sum + item.quantity, 0);
+  const exceedsCapacity = data?.remaining_capacity != null && count > data.remaining_capacity;
 
   const getSalesStatusLabel = (tt: SaleTicket) => {
     if (tt.is_sold_out) return 'Wyprzedane';
@@ -73,6 +80,9 @@ export default function EventTicketsPage({ params }: Props) {
     return 'Sprzedaż niedostępna';
   };
 
+  if (!validEvent) return <p role="alert" className="container-page">Nieprawidłowy numer wydarzenia.</p>;
+  if (!TICKET_SALES_ENABLED && (!isAuthenticated || isError)) return <SalesPaused />;
+
   // Show loading while auth is being checked
   if (!hydrated) {
     return (
@@ -91,14 +101,16 @@ export default function EventTicketsPage({ params }: Props) {
   }
 
   const handleQuantityChange = (ticket: SaleTicket, value: number) => {
+    if (!data) return;
+    const limit = selectionLimit(ticket, data.remaining_capacity, items);
     setQuantities((prev) => ({
       ...prev,
-      [ticket.id]: Math.max(0, Math.min(ticketLimit(ticket), Math.trunc(value) || 0)),
+      [ticket.id]: Math.max(0, Math.min(limit, Math.trunc(value) || 0)),
     }));
   };
 
   const handleProceed = () => {
-    if (!user || !data || blocked || minimumMessage || !items.length || isFetching || isError) return;
+    if (!user || !data || blocked || minimumMessage || exceedsCapacity || !items.length || isFetching || isError) return;
     try {
       sessionStorage.setItem(basketKey(resolvedParams.eventId, user.id), JSON.stringify({
         items, checkout_key: crypto.randomUUID(),
@@ -147,6 +159,11 @@ export default function EventTicketsPage({ params }: Props) {
               </div>
 
               <div className="space-y-4">
+                {data.remaining_capacity != null && (
+                  <p aria-live="polite" className="text-sm text-gray-700">
+                    Wybrano {count} {pluralPl(count, ['bilet', 'bilety', 'biletów'])}. Wspólny limit dla wszystkich rodzajów biletów wynosi {data.remaining_capacity}.
+                  </p>
+                )}
                 {data.ticket_types.map((tt) => (
                   <div key={tt.id} className="border rounded-lg p-4">
                     <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -170,11 +187,11 @@ export default function EventTicketsPage({ params }: Props) {
                           type="number"
                           min={0}
                           aria-label={`Liczba biletów — ${tt.name}`}
-                          max={ticketLimit(tt)}
+                          max={selectionLimit(tt, data.remaining_capacity, items)}
                           value={Math.min(quantities[tt.id] || 0, ticketLimit(tt))}
                           onChange={(e) => handleQuantityChange(tt, Number(e.target.value))}
                           className="w-20 border rounded-md px-2 py-1"
-                          disabled={!!blocked || ticketLimit(tt) <= 0}
+                          disabled={!!blocked || (!quantities[tt.id] && selectionLimit(tt, data.remaining_capacity, items) <= 0)}
                         />
                       </div>
                     </div>
@@ -185,12 +202,15 @@ export default function EventTicketsPage({ params }: Props) {
               <div className="mt-6 flex flex-wrap gap-4 items-center justify-between">
                 <div aria-live="polite">
                   <p className="text-lg font-semibold">Suma: {formatPln(total)}</p>
+                  {!blocked && exceedsCapacity && (
+                    <p role="alert" className="text-sm text-amber-800">Dostępność miejsc się zmieniła. Zmniejsz liczbę biletów.</p>
+                  )}
                   {!blocked && minimumMessage && <p className="text-sm text-amber-800">{minimumMessage}</p>}
                 </div>
                 {!blocked && (
                   <button
                     onClick={handleProceed}
-                    disabled={!items.length || !!minimumMessage || isFetching}
+                    disabled={!items.length || !!minimumMessage || exceedsCapacity || isFetching}
                     className="btn-primary"
                   >
                     Przejdź do podsumowania

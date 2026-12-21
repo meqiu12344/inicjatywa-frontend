@@ -1,18 +1,33 @@
-import { getSiteUrl, IS_TEST_ENV } from '@/lib/env';
+import { getPublicApiBaseUrl, getSiteUrl, IS_TEST_ENV } from '@/lib/env';
 
-function isTestSite() {
-  try {
-    const { hostname, protocol } = new URL(getSiteUrl());
-    return (hostname === 'test.inicjatywakatolicka.pl' && protocol === 'https:')
-      || hostname === 'localhost' || hostname === '127.0.0.1';
-  } catch {
-    return false;
-  }
-}
+const site = getSiteUrl();
+const api = getPublicApiBaseUrl();
+const matchesBrowser = typeof window === 'undefined' || window.location.origin === site;
+const local = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/;
 
-export const TICKET_SALES_ENABLED = IS_TEST_ENV
+// Flaga testowa nigdy nie odblokowuje produkcji. Backend osobno zatwierdza każde zamówienie.
+export const TICKET_TEST_ENABLED = IS_TEST_ENV
   && process.env.NEXT_PUBLIC_TICKET_SALES_ENABLED === 'true'
-  && isTestSite();
+  && matchesBrowser
+  && ((site === 'https://test.inicjatywakatolicka.pl' && api === 'https://api-test.inicjatywakatolicka.pl')
+    || (local.test(site) && local.test(api)));
+
+const liveOrigin = process.env.NEXT_PUBLIC_APP_ENV === 'production'
+  && matchesBrowser
+  && !!process.env.NEXT_PUBLIC_SITE_URL
+  && !!(process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL)
+  && site === 'https://inicjatywakatolicka.pl'
+  && api === 'https://api.inicjatywakatolicka.pl';
+
+export const TICKET_LIVE_ENABLED = liveOrigin && process.env.NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED === 'true';
+export const TICKET_SALES_ENABLED = TICKET_TEST_ENABLED || TICKET_LIVE_ENABLED;
+export const MIN_NEW_TICKET_PRICE = 2;
+export const TICKET_SALES_DISABLED_MESSAGE = 'Zakup biletów jest tymczasowo wyłączony do czasu weryfikacji tej funkcji.';
+
+export function supportsTicketMode(mode: TicketCatalog['checkout_mode']) {
+  return mode === 'stripe_live' ? TICKET_LIVE_ENABLED
+    : (mode === 'simulation' || mode === 'stripe_test') && TICKET_TEST_ENABLED;
+}
 
 export interface SaleTicket {
   id: number;
@@ -36,9 +51,10 @@ export interface TicketCatalog {
     location: { name: string; city: string } | null;
   };
   ticket_types: SaleTicket[];
+  remaining_capacity: number | null;
   checkout_enabled: boolean;
   checkout_message?: string;
-  checkout_mode: 'simulation' | 'stripe_test' | 'disabled';
+  checkout_mode: 'simulation' | 'stripe_test' | 'stripe_live' | 'disabled';
 }
 
 export interface OrganizerPayouts {
@@ -54,9 +70,9 @@ export interface OrganizerPayouts {
 }
 
 export function payoutState(data: OrganizerPayouts) {
-  if (!TICKET_SALES_ENABLED) return 'disabled';
+  if (!supportsTicketMode(data.checkout_mode)) return 'disabled';
   if (data.checkout_mode === 'simulation') return 'simulation';
-  if (data.checkout_mode !== 'stripe_test' || data.stripe_available !== true) return 'disabled';
+  if (data.stripe_available !== true) return 'disabled';
   if (!data.payout_account?.connected) return 'new';
   if (data.payout_account.is_ready) return 'ready';
   return data.payout_account.details_submitted ? 'pending' : 'incomplete';
@@ -67,6 +83,7 @@ export function connectDestination(data: OrganizerPayouts, url: unknown) {
   if (state !== 'new' && state !== 'incomplete' && state !== 'pending') return null;
   if (typeof url !== 'string' || !/^https:\/\/(?:connect|accounts)\.stripe\.com\/(?!\/)/.test(url)
     || /[\\\s]/.test(url)) return null;
+  if (data.checkout_mode === 'stripe_live' && /(?:^|\/)test(?:_|[/?#]|$)/i.test(url)) return null;
   return url;
 }
 
@@ -87,10 +104,18 @@ export function ticketLimit(ticket: SaleTicket) {
     : 0;
 }
 
+// Poszczególne typy mogą korzystać z tej samej puli miejsc.
+export function selectionLimit(ticket: SaleTicket, capacity: TicketCatalog['remaining_capacity'], items: TicketBasket['items']) {
+  const limit = ticketLimit(ticket);
+  if (capacity == null) return limit;
+  const otherCount = items.reduce((sum, item) => item.ticket_type_id === ticket.id ? sum : sum + item.quantity, 0);
+  return Math.max(0, Math.min(limit, capacity - otherCount));
+}
+
 export function checkoutBlock(catalog: TicketCatalog, verified: boolean) {
-  if (!TICKET_SALES_ENABLED) return 'Zakup biletów jest tymczasowo wyłączony do czasu weryfikacji tej funkcji.';
+  if (!TICKET_SALES_ENABLED) return TICKET_SALES_DISABLED_MESSAGE;
   if (!verified) return 'Potwierdź adres e-mail na swoim koncie przed zakupem biletów.';
-  if (catalog.checkout_enabled !== true || !['simulation', 'stripe_test'].includes(catalog.checkout_mode)
+  if (catalog.checkout_enabled !== true || !supportsTicketMode(catalog.checkout_mode) || catalog.remaining_capacity === 0
     || !catalog.ticket_types.some(ticket => ticketLimit(ticket) > 0)) {
     return catalog.checkout_message || 'Sprzedaż biletów na to wydarzenie nie jest teraz dostępna.';
   }
@@ -98,6 +123,7 @@ export function checkoutBlock(catalog: TicketCatalog, verified: boolean) {
 }
 
 export function paymentNotice(mode: TicketCatalog['checkout_mode']) {
+  if (mode === 'stripe_live') return 'Płatność obsługuje Stripe. Po jej potwierdzeniu bilet znajdziesz w sekcji „Moje bilety”.';
   return mode === 'simulation'
     ? 'Symulacja zakupu. Nie pobierzemy pieniędzy ani danych karty.'
     : 'Testowa płatność Stripe. Użyj wyłącznie testowych danych karty.';
@@ -108,12 +134,30 @@ export interface TicketBasket {
   items: { ticket_type_id: number; quantity: number; price: string }[];
 }
 
+function cents(price: string) {
+  return Math.round(Number(price) * 100);
+}
+
+function basketTotalCents(items: TicketBasket['items']) {
+  return items.reduce((sum, item) => sum + item.quantity * cents(item.price), 0);
+}
+
 export function basketTotal(items: TicketBasket['items']) {
-  return items.reduce((sum, item) => sum + item.quantity * Math.round(Number(item.price) * 100), 0) / 100;
+  return basketTotalCents(items) / 100;
+}
+
+export function checkoutQuote(basket: TicketBasket) {
+  return {
+    checkout_key: basket.checkout_key,
+    expected_total_cents: basketTotalCents(basket.items),
+    items: basket.items.map(({ ticket_type_id, quantity, price }) => ({
+      ticket_type_id, quantity, expected_unit_price_cents: cents(price),
+    })),
+  };
 }
 
 export function minimumOrderMessage(mode: TicketCatalog['checkout_mode'], total: number) {
-  return mode === 'stripe_test' && total < 2
+  return (mode === 'stripe_test' || mode === 'stripe_live') && total < 2
     ? 'Minimalna wartość zamówienia przy płatności Stripe wynosi 2 zł.'
     : null;
 }
@@ -125,34 +169,91 @@ export function basketKey(eventId: string, userId: number) {
 export function validBasket(basket: TicketBasket | null, catalog: TicketCatalog): basket is TicketBasket {
   if (!basket?.checkout_key || !Array.isArray(basket.items) || !basket.items.length) return false;
   const seen = new Set<number>();
+  let count = 0;
   return basket.items.every(item => {
     const ticket = catalog.ticket_types.find(type => type.id === item?.ticket_type_id);
     if (!ticket || seen.has(ticket.id)) return false;
     seen.add(ticket.id);
-    return Number.isInteger(item.quantity) && item.quantity > 0 && item.quantity <= ticketLimit(ticket)
+    if (!Number.isInteger(item.quantity) || item.quantity <= 0 || item.quantity > ticketLimit(ticket)) return false;
+    count += item.quantity;
+    return (catalog.remaining_capacity == null || count <= catalog.remaining_capacity)
       && ticket.price === item.price;
   });
 }
 
-// W teście wolno przejść tylko do lokalnej symulacji danego zamówienia lub do Stripe w trybie testowym.
 export function checkoutDestination(mode: TicketCatalog['checkout_mode'], order: string, url: string) {
-  if (!TICKET_SALES_ENABLED || !/^TKT-[a-zA-Z0-9-]+$/.test(order)) return null;
+  return supportsTicketMode(mode) ? checkedDestination(mode, order, url) : null;
+}
+
+function checkedDestination(mode: TicketCatalog['checkout_mode'], order: string, url: string) {
+  if (typeof order !== 'string' || !/^TKT-[a-zA-Z0-9-]+$/.test(order)) return null;
   if (mode === 'simulation') {
     return url === `/bilety/zakup/symulacja?order_number=${order}` ? url : null;
   }
-  // Stripe Checkout używa ścieżek /c/pay/ i /g/pay/. Zachowaj fragment sesji bez modyfikacji.
-  if (mode === 'stripe_test' && typeof url === 'string'
-    && /^https:\/\/checkout\.stripe\.com\/[cg]\/pay\/cs_test_[a-zA-Z0-9]+(?:[?#]|$)/.test(url)) {
-    return url;
-  }
-  return null;
+  // Zachowaj pełny fragment sesji Stripe, ale wymagaj właściwego trybu płatności i hosta.
+  if (typeof url !== 'string' || /[\\\s]/.test(url)) return null;
+  const session = /^https:\/\/checkout\.stripe\.com\/[cg]\/pay\/cs_(test|live)_[a-zA-Z0-9]+(?:[?#].*)?$/.exec(url);
+  return session?.[1] === (mode === 'stripe_live' ? 'live' : 'test') ? url : null;
+}
+
+export interface ExistingPayment {
+  order_number: string;
+  status: string;
+  checkout_mode: TicketCatalog['checkout_mode'];
+  expires_at: string | null;
+  can_resume: boolean;
+  can_cancel: boolean;
+  payment_pending?: boolean;
+  payment_review?: boolean;
+}
+
+export function offsetTime(value: string | null | undefined) {
+  return value && /(?:Z|[+-]\d\d:\d\d)$/.test(value) ? Date.parse(value) : NaN;
+}
+
+export function warsawTime(value: string | null | undefined) {
+  const timestamp = offsetTime(value);
+  return Number.isFinite(timestamp)
+    ? new Intl.DateTimeFormat('pl-PL', { timeZone: 'Europe/Warsaw', dateStyle: 'medium', timeStyle: 'short' }).format(timestamp)
+    : null;
+}
+
+// Dotyczy wyłącznie powrotu do istniejącej sesji zatwierdzonej ponownie przez serwer.
+export function canResumePayment(order: ExistingPayment) {
+  return order.status === 'pending' && order.can_resume === true
+    && !order.payment_pending && !order.payment_review && offsetTime(order.expires_at) > Date.now()
+    && (order.checkout_mode === 'stripe_live' ? liveOrigin : supportsTicketMode(order.checkout_mode));
+}
+
+export function resumeDestination(order: ExistingPayment, session: {
+  order_number: string; checkout_mode: ExistingPayment['checkout_mode']; checkout_url: string;
+}) {
+  if (!canResumePayment(order) || session?.order_number !== order.order_number
+    || session.checkout_mode !== order.checkout_mode) return null;
+  return checkedDestination(session.checkout_mode, session.order_number, session.checkout_url);
 }
 
 export function isAwaitingPayment(status?: string) {
   return status === 'pending' || status === 'processing';
 }
 
-export function canRefundOrder(order: { status: string; event: { start_date: string }; tickets?: { status: string }[] }) {
-  return order.status === 'paid' && Date.parse(order.event.start_date) > Date.now() + 24 * 60 * 60 * 1000
+export function isRefundPending(value?: { status: string; tickets?: { status: string }[] }) {
+  // Zamówienie pozostaje opłacone do czasu potwierdzenia zwrotu przez Stripe.
+  return value?.status === 'refund_pending' || value?.tickets?.some(ticket => ticket.status === 'refund_pending') === true;
+}
+
+export function ticketQrPayload(ticket?: { status: string; order_status?: string; qr_code?: string | null }) {
+  if (ticket?.status !== 'valid' || (ticket.order_status && ticket.order_status !== 'paid')) return null;
+  // Brak danych QR z API nie pozwala zastąpić ich numerem biletu.
+  return typeof ticket.qr_code === 'string' && ticket.qr_code.trim() ? ticket.qr_code : null;
+}
+
+export interface RefundEligibility {
+  can_refund: boolean;
+  refund_deadline: string | null;
+}
+
+export function canRefundOrder(order: RefundEligibility & { status: string; tickets?: { status: string }[] }) {
+  return order.status === 'paid' && order.can_refund === true && offsetTime(order.refund_deadline) > Date.now()
     && (!order.tickets || (order.tickets.length > 0 && order.tickets.every(ticket => ticket.status === 'valid')));
 }

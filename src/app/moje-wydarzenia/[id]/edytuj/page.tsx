@@ -113,15 +113,17 @@ export default function EditEventPage({ params }: Props) {
     refetchOnMount: 'always',
   });
 
-  const { data: ticketTypes } = useQuery({
-    queryKey: ['organizer-ticket-types', resolvedParams.id],
+  const { data: ticketInventory } = useQuery({
+    queryKey: ['organizer-ticket-types', resolvedParams.id, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/tickets/organizer/event/${eventId}/`);
       return response.data;
     },
-    select: data => data.ticket_types || [],
-    enabled: !!eventId && event?.event_type === 'platform',
+    enabled: !!eventId && event?.event_type === 'platform' && !!user,
+    staleTime: 0,
   });
+  const ticketTypes = ticketInventory?.ticket_types;
+  const hasOpenReservations = ticketInventory?.has_open_reservations === true;
 
   const {
     register,
@@ -174,6 +176,8 @@ export default function EditEventPage({ params }: Props) {
   const watchAll = watch();
   const isTicketsDisabled = watchEventType !== 'platform';
   const hasSoldTickets = (ticketTypes || []).some((t: any) => (t.quantity_sold ?? 0) > 0);
+  const lockTicketType = event?.event_type === 'platform'
+    && (!TICKET_SALES_ENABLED || !ticketTypes || hasSoldTickets || hasOpenReservations);
 
   // ---- Date / time copy-paste support -------------------------------------
   // Native <input type="date|time"> do not accept pasted text in Chrome/Edge,
@@ -523,10 +527,13 @@ export default function EditEventPage({ params }: Props) {
 
   const updateMutation = useMutation({
     mutationFn: async (data: EditEventFormData) => {
+      if (!TICKET_SALES_ENABLED && event?.event_type !== 'platform' && data.event_type === 'platform') {
+        throw new Error('Sprzedaż przez platformę jest wyłączona.');
+      }
       const payload = {
         title: data.title,
         description: description,
-        event_type: data.event_type,
+        event_type: lockTicketType ? 'platform' as const : data.event_type,
         status: data.status,
         is_permanent: data.is_permanent,
         recurrence: data.is_permanent ? '' : data.recurrence,
@@ -693,7 +700,7 @@ export default function EditEventPage({ params }: Props) {
                       <select
                         {...register('event_type')}
                         className="input w-full"
-                        disabled={event?.event_type === 'platform' && hasSoldTickets}
+                        disabled={lockTicketType}
                       >
                         {EVENT_TYPE_CHOICES
                           .filter(({ value }) => value !== 'platform' || TICKET_SALES_ENABLED || event?.event_type === 'platform')
@@ -705,6 +712,11 @@ export default function EditEventPage({ params }: Props) {
                       {event?.event_type === 'platform' && hasSoldTickets && (
                         <p className="text-xs text-amber-700 mt-2">
                           Nie możesz zmienić rodzaju wydarzenia, ponieważ bilety zostały już sprzedane.
+                        </p>
+                      )}
+                      {event?.event_type === 'platform' && !hasSoldTickets && hasOpenReservations && (
+                        <p className="text-xs text-amber-700 mt-2">
+                          Nie możesz zmienić rodzaju wydarzenia, gdy trwa rezerwacja biletów.
                         </p>
                       )}
                     </div>
@@ -1242,10 +1254,12 @@ export default function EditEventPage({ params }: Props) {
                       <h2 className="text-lg font-semibold text-gray-900">Statystyki</h2>
                       <p className="text-sm text-gray-600">Podstawowe informacje o sprzedaży i ruchu</p>
                     </div>
-                    <Link href="/bilety/organizator/wyplaty" className="btn-secondary">
-                      <BarChart3 className="w-4 h-4" />
-                      Panel wypłat
-                    </Link>
+                    {TICKET_SALES_ENABLED && (
+                      <Link href="/bilety/organizator/wyplaty" className="btn-secondary">
+                        <BarChart3 className="w-4 h-4" />
+                        Panel wypłat
+                      </Link>
+                    )}
                   </div>
                   <div className="card p-4">
                     <div className="flex items-center gap-2 text-sm text-gray-600">
