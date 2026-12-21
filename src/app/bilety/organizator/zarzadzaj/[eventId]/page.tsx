@@ -1,6 +1,9 @@
 'use client';
 
 import Link from 'next/link';
+import { SettlementPanel, type SettlementSummary } from '../../Settlement';
+import { Attendance } from '../../Attendance';
+import type { TicketCounts } from '@/types';
 import { TicketCheck, AlertTriangle, Ticket, Plus, Trash2, Pencil, X, Check, ScanLine, DoorOpen } from 'lucide-react';
 import { use } from 'react';
 import { useEffect, useMemo, useState } from 'react';
@@ -8,7 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
-import { MIN_NEW_TICKET_PRICE, supportsTicketMode, TICKET_TEST_ENABLED, type TicketCatalog } from '@/lib/ticketSales';
+import { MIN_NEW_TICKET_PRICE, canConfigureTickets, TICKET_TEST_ENABLED, type TicketCatalog, warsawTime } from '@/lib/ticketSales';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -30,9 +33,12 @@ interface TicketType {
 }
 
 interface TicketTypesResponse {
+  ticket_counts?: TicketCounts;
+  settlement?: SettlementSummary;
   ticket_types: TicketType[];
   remaining_capacity: number | null;
   checkout_mode: TicketCatalog['checkout_mode'];
+  can_configure_tickets?: boolean;
   stripe_connected: boolean;
   can_manage_payouts: boolean;
 }
@@ -43,16 +49,6 @@ const formatCurrency = (value: number) => {
     currency: 'PLN',
     minimumFractionDigits: 2,
   }).format(value);
-};
-
-const formatDate = (value?: string | null) => {
-  if (!value) return '-';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('pl-PL', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date);
 };
 
 export default function OrganizerManageTicketsPage({ params }: Props) {
@@ -106,7 +102,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
     staleTime: 0,
   });
 
-  const canEdit = !!data && supportsTicketMode(data.checkout_mode);
+  const canEdit = canConfigureTickets(data);
 
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -173,6 +169,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
   });
 
   const handleEditStart = (type: TicketType) => {
+    // API podaje już datę i godzinę warszawską z przesunięciem UTC. Nie konwertuj do strefy urządzenia.
     const toDatePart = (iso?: string | null) => iso ? iso.slice(0, 10) : '';
     const toTimePart = (iso?: string | null) => iso ? iso.slice(11, 16) : '';
     setEditFormData({
@@ -301,8 +298,13 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
             </div>
           )}
 
-          {!isLoading && !isError && (
+          {!isLoading && !isError && data && (
             <>
+              {canEdit && data?.checkout_mode === 'disabled' && (
+                <p className="mb-4 rounded-lg bg-sky-50 p-4 text-sm text-sky-950">
+                  Przygotowujesz ofertę pilotażową. Możesz ustawić ceny i pule. Zakup biletów pozostaje wyłączony.
+                </p>
+              )}
               {!canEdit ? (
                 <p className="mb-6 rounded-lg bg-amber-50 p-4 text-sm text-amber-950">
                   Sprzedaż biletów przez platformę jest wyłączona. Możesz przeglądać dotychczasowe bilety i zamówienia.
@@ -403,7 +405,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Sprzedaż od</label>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Sprzedaż od (czas polski)</label>
                         <div className="grid grid-cols-2 gap-2">
                           <input
                             type="date"
@@ -420,7 +422,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                         </div>
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Sprzedaż do</label>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">Sprzedaż do (czas polski)</label>
                         <div className="grid grid-cols-2 gap-2">
                           <input
                             type="date"
@@ -472,6 +474,9 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                   )}
                 </div>
               </div>
+
+              {data.ticket_counts && <Attendance counts={data.ticket_counts} />}
+              {data?.settlement && <SettlementPanel data={data.settlement} />}
 
               {ticketTypes.length === 0 ? (
                 <div className="text-gray-600">Brak typów biletów dla tego wydarzenia.</div>
@@ -526,14 +531,14 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                           </div>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
-                              <label className="block text-sm font-medium text-gray-700 mb-1">Sprzedaż od</label>
+                              <label className="block text-sm font-medium text-gray-700 mb-1">Sprzedaż od (czas polski)</label>
                               <div className="grid grid-cols-2 gap-2">
                                 <input type="date" value={editFormData.sales_start_date} onChange={(e) => setEditFormData((p) => ({ ...p, sales_start_date: e.target.value }))} className="input w-full" />
                                 <input type="time" value={editFormData.sales_start_time} onChange={(e) => setEditFormData((p) => ({ ...p, sales_start_time: e.target.value }))} className="input w-full" />
                               </div>
                             </div>
                             <div>
-                              <label className="block text-sm font-medium text-gray-700 mb-1">Sprzedaż do</label>
+                              <label className="block text-sm font-medium text-gray-700 mb-1">Sprzedaż do (czas polski)</label>
                               <div className="grid grid-cols-2 gap-2">
                                 <input type="date" value={editFormData.sales_end_date} onChange={(e) => setEditFormData((p) => ({ ...p, sales_end_date: e.target.value }))} className="input w-full" />
                                 <input type="time" value={editFormData.sales_end_time} onChange={(e) => setEditFormData((p) => ({ ...p, sales_end_time: e.target.value }))} className="input w-full" />
@@ -607,7 +612,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                               Max na zamówienie: {type.max_per_order}
                             </div>
                             <div>
-                              Sprzedaż: {formatDate(type.sales_start)} – {formatDate(type.sales_end)}
+                              Sprzedaż: {warsawTime(type.sales_start) ?? '—'} – {warsawTime(type.sales_end) ?? '—'} (czas polski)
                             </div>
                           </div>
                         </>

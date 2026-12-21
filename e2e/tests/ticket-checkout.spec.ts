@@ -5,6 +5,44 @@ test.describe('Bilety ze Stripe – lokalne odpowiedzi testowe', () => {
   test.skip(!E2E.isLocal || process.env.E2E_TICKET_SALES !== 'simulation', 'Tylko lokalny frontend testowy');
   test.use({ storageState: storageStateFor('organizer') });
 
+  test('wpłata po zwolnieniu miejsca nie zachęca do ponownego zakupu', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const number = 'TKT-TEST-LATE';
+    const order = {
+      order_number: number, status: 'expired', late_payment_review: true, late_payment_resolved: false,
+      payment_review: true, can_resume: false, can_cancel: false, total: '100.00', tickets: [],
+      event: { id: 8, title: 'Warsztaty', start_date: '2030-10-10T12:00:00Z' },
+    };
+    await page.route(`**/api/tickets/order/${number}/`, route => route.fulfill({ json: order }));
+    await page.route('**/api/tickets/my/pending-orders/', route => route.fulfill({ json: [order] }));
+    await page.route('**/api/tickets/my/?history=1', route => route.fulfill({ json: [] }));
+
+    const check = async () => {
+      await expect(page.getByRole('heading', { name: 'Wpłata do wyjaśnienia' })).toBeVisible();
+      await expect(page.getByText('Nie płać ponownie.')).toBeVisible();
+      await expect(page.getByText(number, { exact: false })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'media@inicjatywakatolicka.pl' }).first())
+        .toHaveAttribute('href', new RegExp(`^mailto:.*subject=.*${number}`));
+      await expect(page.getByText(/Wybierz bilety|Wznów płatność|Anuluj zamówienie|Zamówienie wygasło/)).toHaveCount(0);
+    };
+    for (const result of ['sukces', 'anulowano']) {
+      await page.goto(`/bilety/zakup/${result}?order_number=${number}`);
+      await check();
+    }
+    await page.goto('/moje-bilety');
+    await check();
+    await page.getByRole('button', { name: /^Oczekujące/ }).click();
+    await check();
+    await page.getByRole('link', { name: 'Szczegóły zamówienia' }).click();
+    await expect(page).toHaveURL(new RegExp(`/bilety/zamowienie/${number}$`));
+    await check();
+    order.late_payment_review = false;
+    order.late_payment_resolved = true;
+    await page.getByRole('button', { name: 'Odśwież status' }).click();
+    await expect(page.getByRole('heading', { name: 'Zakończyliśmy wyjaśnianie wpłaty' })).toBeVisible();
+    await expect(page.getByText(/Zamówienie wygasło|Rezerwacja wygasła|Wybierz bilety/)).toHaveCount(0);
+  });
+
   test('organizator łączy konto i sprawdza jego status po powrocie ze Stripe', async ({ page, seed }) => {
     const url = 'https://accounts.stripe.com/setup/s/test';
     const id = seed.events.tickets.id;

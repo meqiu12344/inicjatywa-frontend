@@ -40,7 +40,7 @@ export const apiClient = axios.create({
 });
 
 // Endpoints that don't need authorization header
-const PUBLIC_ENDPOINTS = ['/auth/login/', '/auth/register/', '/auth/token/refresh/'];
+const PUBLIC_ENDPOINTS = ['/auth/login/', '/auth/register/', '/auth/token/refresh/', '/tickets/gate/'];
 
 const isPublicEndpointUrl = (url?: string) =>
   !!url && PUBLIC_ENDPOINTS.some((endpoint) => url.includes(endpoint));

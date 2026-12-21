@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
+import { entryEnded, entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { format, parseISO, isFuture } from 'date-fns';
-import { pl } from 'date-fns/locale';
+import { parseISO, isFuture } from 'date-fns';
+import { ticketStartLabel } from '@/lib/ticketTime';
 import QRCode from 'qrcode';
 import toast from 'react-hot-toast';
 import {
@@ -26,8 +27,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
-import { canRefundOrder, isAwaitingPayment, isRefundPending, ticketQrPayload, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
+import { canRefundOrder, isAwaitingPayment, isRefundPending, latePaymentState, ticketQrPayload, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
 import { formatPln } from '@/lib/utils/polish';
+import { LatePaymentNotice } from '@/app/bilety/LatePaymentNotice';
 import { PendingOrderActions } from '@/app/bilety/PendingOrderActions';
 import { useTicketDeadlines } from '@/app/bilety/useTicketDeadlines';
 
@@ -37,7 +39,7 @@ interface UserTicket extends RefundEligibility {
   qr_code?: string | null;
   order_number: string;
   order_status?: 'pending' | 'processing' | 'paid' | 'cancelled' | 'refunded' | 'partially_refunded' | 'failed';
-  status: 'valid' | 'used' | 'cancelled' | 'refund_pending' | 'refunded';
+  status: 'valid' | 'used' | 'expired' | 'cancelled' | 'refund_pending' | 'refunded';
   purchase_date: string;
   used_at: string | null;
   quantity?: number;
@@ -46,11 +48,12 @@ interface UserTicket extends RefundEligibility {
     name: string;
     price: number;
   };
-  event: {
+  event: EntryWindow & {
     id: number;
     title: string;
     slug: string;
     start_date: string;
+    start_time_unknown?: boolean;
     location: {
       name: string;
       city: string;
@@ -71,7 +74,7 @@ interface PendingOrderTicket {
 }
 
 interface PendingOrder extends ExistingPayment {
-  status: 'pending' | 'processing' | 'paid' | 'cancelled' | 'refunded' | 'partially_refunded' | 'failed';
+  status: 'pending' | 'processing' | 'paid' | 'cancelled' | 'expired' | 'refunded' | 'partially_refunded' | 'failed';
   total: string | number;
   created_at: string;
   event: {
@@ -79,6 +82,7 @@ interface PendingOrder extends ExistingPayment {
     title: string;
     slug: string;
     start_date: string;
+    start_time_unknown?: boolean;
     location: {
       name: string;
       city: string;
@@ -95,7 +99,9 @@ type FullTabType = TabType | PendingTabType;
 const TICKETS_PER_PAGE = 6;
 
 function belongsInUpcoming(ticket: UserTicket) {
-  return isFuture(parseISO(ticket.event.start_date)) && (ticket.status === 'valid' || isRefundPending(ticket));
+  const active = ticket.event.entry_closes_at === undefined
+    ? isFuture(parseISO(ticket.event.start_date)) : !entryEnded(ticket.event);
+  return active && (ticket.status === 'valid' || isRefundPending(ticket));
 }
 
 export default function MyTicketsPage() {
@@ -142,7 +148,9 @@ export default function MyTicketsPage() {
     enabled: hydrated && isAuthenticated && !!user,
     staleTime: 0,
     gcTime: 0,
-    refetchInterval: query => query.state.data?.some(o => isAwaitingPayment(o.status)) ? 15000 : false,
+    refetchOnWindowFocus: true,
+    refetchInterval: query => query.state.data?.some(o => isAwaitingPayment(o.status)) ? 15000
+      : query.state.data?.some(o => latePaymentState(o) === 'open') ? 60000 : false,
   });
 
   // Weryfikacja płatności może usunąć zamówienie z oczekujących już podczas pierwszego pobrania.
@@ -156,7 +164,7 @@ export default function MyTicketsPage() {
     previousOrders.current = numbers;
   }, [pendingOrders, queryClient]);
 
-  const selectedTicket = isError ? undefined : tickets?.find(ticket => ticket.ticket_code === selectedCode && !!ticketQrPayload(ticket));
+  const selectedTicket = isError ? undefined : tickets?.find(ticket => ticket.ticket_code === selectedCode && !entryEnded(ticket.event) && !!ticketQrPayload(ticket));
   const qrPayload = ticketQrPayload(selectedTicket);
   // Generate QR code when ticket is selected
   useEffect(() => {
@@ -179,7 +187,7 @@ export default function MyTicketsPage() {
   // Download ticket as image
   const handleDownloadTicket = useCallback(async (ticket: UserTicket) => {
     try {
-      const payload = ticketQrPayload(ticket);
+      const payload = entryEnded(ticket.event) ? null : ticketQrPayload(ticket);
       if (!payload) return;
       const qrUrl = await QRCode.toDataURL(payload, {
         width: 400,
@@ -222,12 +230,7 @@ export default function MyTicketsPage() {
       // Date and time
       ctx.fillStyle = '#d1d5db';
       ctx.font = '18px system-ui, sans-serif';
-      const eventDate = parseISO(ticket.event.start_date);
-      ctx.fillText(
-        format(eventDate, 'd MMMM yyyy, HH:mm', { locale: pl }),
-        canvas.width / 2,
-        150
-      );
+      ctx.fillText(ticketStartLabel(ticket.event), canvas.width / 2, 150, canvas.width - 40);
 
       // Location
       if (ticket.event.location) {
@@ -243,7 +246,7 @@ export default function MyTicketsPage() {
       qrImage.onload = () => {
         const current = queryClient.getQueryData<UserTicket[]>(['my-tickets', user?.id])
           ?.find(item => item.ticket_code === ticket.ticket_code);
-        if (ticketQrPayload(current) !== payload) return;
+        if (!current || entryEnded(current.event) || ticketQrPayload(current) !== payload) return;
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(150, 220, 300, 300);
         ctx.drawImage(qrImage, 160, 230, 280, 280);
@@ -286,6 +289,7 @@ export default function MyTicketsPage() {
 
   const allTickets = tickets || [];
   const allPendingOrders = pendingOrders || [];
+  const latePayments = allPendingOrders.filter(order => latePaymentState(order));
 
   const filteredTickets = allTickets.filter((ticket) => {
     switch (activeTab) {
@@ -307,13 +311,10 @@ export default function MyTicketsPage() {
     (visiblePage - 1) * TICKETS_PER_PAGE,
     visiblePage * TICKETS_PER_PAGE
   );
-  useTicketDeadlines(...paginatedTickets.map(ticket => ticket.refund_deadline));
+  useTicketDeadlines(...allTickets.flatMap(ticket => [ticket.refund_deadline, ticket.event.entry_closes_at]));
 
-  const counts = useMemo(() => {
-    const upcoming = allTickets.filter(belongsInUpcoming).length;
-    const past = allTickets.length - upcoming;
-    return { upcoming, past, all: allTickets.length, pending: allPendingOrders.length };
-  }, [allPendingOrders.length, allTickets]);
+  const upcoming = allTickets.filter(belongsInUpcoming).length;
+  const counts = { upcoming, past: allTickets.length - upcoming, all: allTickets.length, pending: allPendingOrders.length };
 
   const getOrderStatusConfig = (status: PendingOrder['status']) => {
     switch (status) {
@@ -332,6 +333,8 @@ export default function MyTicketsPage() {
 
   const getStatusConfig = (status: UserTicket['status']) => {
     switch (status) {
+      case 'expired':
+        return { text: 'Wygasły', className: 'bg-gray-500/20 text-gray-400 border border-gray-500/30', icon: Clock };
       case 'valid':
         return {
           text: 'Aktywny',
@@ -396,11 +399,19 @@ export default function MyTicketsPage() {
           </p>
         </div>
 
+        {activeTab !== 'pending' && latePayments.length > 0 && (
+          <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {latePayments.map(order => (
+              <LatePaymentNotice key={order.order_number} order={order} variant="card" />
+            ))}
+          </div>
+        )}
+
         {/* Tabs */}
         <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 mb-6 overflow-hidden">
           <nav aria-label="Widok biletów" className="grid grid-cols-2 md:grid-cols-4">
             {[
-              { id: 'upcoming', label: 'Nadchodzące', count: counts.upcoming },
+              { id: 'upcoming', label: 'Nadchodzące i trwające', count: counts.upcoming },
               { id: 'pending', label: 'Oczekujące', count: counts.pending },
               { id: 'past', label: 'Historia', count: counts.past },
               { id: 'all', label: 'Wszystkie', count: counts.all },
@@ -463,6 +474,9 @@ export default function MyTicketsPage() {
           ) : allPendingOrders.length > 0 ? (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {allPendingOrders.map((order) => {
+                if (latePaymentState(order)) {
+                  return <LatePaymentNotice key={order.order_number} order={order} variant="card" />;
+                }
                 const statusConfig = getOrderStatusConfig(order.status);
                 const ticketCounts = order.tickets.reduce<Record<string, number>>((acc, t) => {
                   acc[t.ticket_type.name] = (acc[t.ticket_type.name] || 0) + 1;
@@ -501,7 +515,7 @@ export default function MyTicketsPage() {
                             <div className="flex items-center gap-2 text-sm text-gray-400">
                               <Calendar className="w-4 h-4 text-amber-500/70" />
                               <span>
-                                {format(parseISO(order.event.start_date), 'd MMMM yyyy, HH:mm', { locale: pl })}
+                                {ticketStartLabel(order.event)}
                               </span>
                             </div>
                             {order.event.location && (
@@ -579,9 +593,8 @@ export default function MyTicketsPage() {
           <>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {paginatedTickets.map((ticket) => {
-                const eventDate = parseISO(ticket.event.start_date);
                 const isUpcoming = belongsInUpcoming(ticket);
-                const statusConfig = getStatusConfig(ticket.status);
+                const statusConfig = getStatusConfig(ticket.status === 'valid' && entryEnded(ticket.event) ? 'expired' : ticket.status);
                 const StatusIcon = statusConfig.icon;
 
                 return (
@@ -625,7 +638,7 @@ export default function MyTicketsPage() {
                             <div className="flex items-center gap-2 text-sm text-gray-400">
                               <Calendar className="w-4 h-4 text-amber-500/70" />
                               <span>
-                                {format(eventDate, 'd MMMM yyyy, HH:mm', { locale: pl })}
+                                {ticketStartLabel(ticket.event)}
                               </span>
                             </div>
                             {ticket.event.location && (
@@ -653,6 +666,7 @@ export default function MyTicketsPage() {
                         <Link className="hover:underline" href={`/bilety/${ticket.ticket_code}`}>Szczegóły biletu</Link>
                         <Link className="hover:underline" href={`/bilety/zamowienie/${ticket.order_number}`}>Szczegóły zamówienia</Link>
                       </div>
+                      {isUpcoming && <p className="text-sm text-slate-300">{entryWindowLabel(ticket.event)}</p>}
                       {ticket.status === 'used' && warsawTime(ticket.used_at) && (
                         <p className="mt-2 text-sm text-gray-300">Wejście {warsawTime(ticket.used_at)} (czas polski)</p>
                       )}
@@ -664,7 +678,7 @@ export default function MyTicketsPage() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          {ticketQrPayload(ticket) && (
+                          {!entryEnded(ticket.event) && ticketQrPayload(ticket) && (
                             <>
                               <button
                                 aria-label="Kod QR"
@@ -756,7 +770,7 @@ export default function MyTicketsPage() {
               </div>
             )}
           </>
-        ) : (
+        ) : latePayments.length > 0 && activeTab !== 'past' ? null : (
           /* Empty State */
           <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 p-12 text-center">
             <div className="w-20 h-20 mx-auto mb-6 rounded-full bg-gray-700/50 flex items-center justify-center">
@@ -840,20 +854,9 @@ export default function MyTicketsPage() {
                     <div className="p-2 bg-amber-500/20 rounded-lg">
                       <Calendar className="w-4 h-4 text-amber-500" />
                     </div>
-                    <span>
-                      {format(parseISO(selectedTicket.event.start_date), 'd MMMM yyyy', {
-                        locale: pl,
-                      })}
-                    </span>
+                    <span>{ticketStartLabel(selectedTicket.event)}</span>
                   </div>
-                  <div className="flex items-center gap-3 text-gray-300">
-                    <div className="p-2 bg-amber-500/20 rounded-lg">
-                      <Clock className="w-4 h-4 text-amber-500" />
-                    </div>
-                    <span>
-                      {format(parseISO(selectedTicket.event.start_date), 'HH:mm', { locale: pl })}
-                    </span>
-                  </div>
+                  <p className="text-sm text-slate-300">{entryWindowLabel(selectedTicket.event)}</p>
                   {selectedTicket.event.location && (
                     <div className="flex items-center gap-3 text-gray-300">
                       <div className="p-2 bg-amber-500/20 rounded-lg">
@@ -879,8 +882,8 @@ export default function MyTicketsPage() {
                   )}
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-400">Data zakupu</span>
-                    <span className="text-white font-medium">
-                      {format(parseISO(selectedTicket.purchase_date), 'd.MM.yyyy', { locale: pl })}
+                    <span className="text-right text-white font-medium">
+                      {warsawTime(selectedTicket.purchase_date) && `${warsawTime(selectedTicket.purchase_date)} (czas polski)`}
                     </span>
                   </div>
                   <div className="flex justify-between text-sm">

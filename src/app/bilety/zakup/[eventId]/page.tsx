@@ -1,21 +1,20 @@
 'use client';
 
 import { useMemo, useState, useEffect, use } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { catalogTime, useTicketCatalog } from '../../useTicketCatalog';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Ticket, Calendar, MapPin } from 'lucide-react';
-import { format, parseISO } from 'date-fns';
-import { pl } from 'date-fns/locale';
-import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 import { formatPln, pluralPl } from '@/lib/utils/polish';
 import {
   basketKey, basketTotal, checkoutBlock, minimumOrderMessage, paymentNotice, selectionLimit, ticketLimit,
-  TICKET_SALES_ENABLED, type SaleTicket, type TicketCatalog,
+  currentTicketTerms, warsawTime, TICKET_SALES_ENABLED, type SaleTicket,
 } from '@/lib/ticketSales';
 import { SalesPaused } from '../SalesPaused';
+import { ticketStartLabel } from '@/lib/ticketTime';
+import { PurchaseTerms } from '../../PurchaseTerms';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -40,41 +39,40 @@ export default function EventTicketsPage({ params }: Props) {
     }
   }, [validEvent, hydrated, isAuthenticated, redirected, router, resolvedParams.eventId]);
 
-  const { data, isLoading, isFetching, isError } = useQuery({
-    queryKey: ['ticket-catalog', Number(resolvedParams.eventId)],
-    queryFn: async () => {
-      const response = await apiClient.get(`/tickets/event/${resolvedParams.eventId}/types/`);
-      return response.data as TicketCatalog;
-    },
-    enabled: validEvent && hydrated && isAuthenticated,
-    staleTime: 0,
-  });
+  const { data, dataUpdatedAt, isLoading, isFetching, isError } = useTicketCatalog(
+    Number(resolvedParams.eventId), validEvent && hydrated && isAuthenticated,
+  );
 
   const blocked = data && checkoutBlock(data, profile?.email_verified === true);
   const items = useMemo(() => (data?.ticket_types ?? []).map(tt => ({
     ticket_type_id: tt.id,
-    quantity: Math.min(quantities[tt.id] || 0, ticketLimit(tt)),
+    quantity: quantities[tt.id] || 0,
     price: tt.price,
   })).filter(item => item.quantity > 0), [data, quantities]);
   const total = basketTotal(items);
   const minimumMessage = data && minimumOrderMessage(data.checkout_mode, total);
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
   const exceedsCapacity = data?.remaining_capacity != null && count > data.remaining_capacity;
+  // Nie zmniejszaj w tle zamówienia do dostępnej liczby biletów.
+  const staleSelection = !!data && Object.entries(quantities).some(([id, quantity]) => {
+    const ticket = data.ticket_types.find(tt => tt.id === Number(id));
+    return quantity > 0 && (!ticket || quantity > ticketLimit(ticket));
+  });
 
   const getSalesStatusLabel = (tt: SaleTicket) => {
     if (tt.is_sold_out) return 'Wyprzedane';
     if (tt.is_on_sale) return null;
-    const now = Date.now();
+    const now = catalogTime(data, dataUpdatedAt);
     if (tt.sales_start) {
       const start = Date.parse(tt.sales_start);
       if (!Number.isNaN(start) && now < start) {
-        return `Sprzedaż startuje: ${format(new Date(start), 'd MMMM yyyy, HH:mm', { locale: pl })}`;
+        return `Początek sprzedaży · ${warsawTime(new Date(start).toISOString())} (czas polski)`;
       }
     }
     if (tt.sales_end) {
       const end = Date.parse(tt.sales_end);
-      if (!Number.isNaN(end) && now > end) {
-        return `Sprzedaż zakończona: ${format(new Date(end), 'd MMMM yyyy, HH:mm', { locale: pl })}`;
+      if (!Number.isNaN(end) && now >= end) {
+        return `Koniec sprzedaży · ${warsawTime(new Date(end).toISOString())} (czas polski)`;
       }
     }
     return 'Sprzedaż niedostępna';
@@ -110,7 +108,7 @@ export default function EventTicketsPage({ params }: Props) {
   };
 
   const handleProceed = () => {
-    if (!user || !data || blocked || minimumMessage || exceedsCapacity || !items.length || isFetching || isError) return;
+    if (!user || !data || blocked || minimumMessage || exceedsCapacity || staleSelection || !items.length || isFetching || isError) return;
     try {
       sessionStorage.setItem(basketKey(resolvedParams.eventId, user.id), JSON.stringify({
         items, checkout_key: crypto.randomUUID(),
@@ -144,7 +142,7 @@ export default function EventTicketsPage({ params }: Props) {
                   <div className="flex items-center gap-2">
                     <Calendar className="w-4 h-4 text-indigo-500" />
                     <span>
-                      {format(parseISO(data.event.start_date), 'd MMMM yyyy, HH:mm', { locale: pl })}
+                      {ticketStartLabel(data.event)}
                     </span>
                   </div>
                   {data.event.location && (
@@ -159,6 +157,9 @@ export default function EventTicketsPage({ params }: Props) {
               </div>
 
               <div className="space-y-4">
+                {data.checkout_mode === 'stripe_live' && currentTicketTerms(data.purchase_terms) && (
+                  <PurchaseTerms terms={data.purchase_terms} compact />
+                )}
                 {data.remaining_capacity != null && (
                   <p aria-live="polite" className="text-sm text-gray-700">
                     Wybrano {count} {pluralPl(count, ['bilet', 'bilety', 'biletów'])}. Wspólny limit dla wszystkich rodzajów biletów wynosi {data.remaining_capacity}.
@@ -172,7 +173,7 @@ export default function EventTicketsPage({ params }: Props) {
                         {tt.description && (
                           <div className="text-sm text-gray-600 mt-1">{tt.description}</div>
                         )}
-                        <div className="text-sm text-gray-500 mt-1">
+                        <div aria-live="polite" className="text-sm text-gray-500 mt-1">
                           Dostępne: {tt.quantity_available} · Limit na zamówienie: {tt.max_per_order}
                         </div>
                         {!tt.is_on_sale && (
@@ -188,7 +189,7 @@ export default function EventTicketsPage({ params }: Props) {
                           min={0}
                           aria-label={`Liczba biletów — ${tt.name}`}
                           max={selectionLimit(tt, data.remaining_capacity, items)}
-                          value={Math.min(quantities[tt.id] || 0, ticketLimit(tt))}
+                          value={quantities[tt.id] || 0}
                           onChange={(e) => handleQuantityChange(tt, Number(e.target.value))}
                           className="w-20 border rounded-md px-2 py-1"
                           disabled={!!blocked || (!quantities[tt.id] && selectionLimit(tt, data.remaining_capacity, items) <= 0)}
@@ -202,7 +203,12 @@ export default function EventTicketsPage({ params }: Props) {
               <div className="mt-6 flex flex-wrap gap-4 items-center justify-between">
                 <div aria-live="polite">
                   <p className="text-lg font-semibold">Suma: {formatPln(total)}</p>
-                  {!blocked && exceedsCapacity && (
+                  {staleSelection ? (
+                    <p role="alert" className="text-sm text-amber-800">
+                      Dostępność wybranych biletów się zmieniła. Sprawdź liczbę biletów lub{' '}
+                      <button type="button" className="underline" onClick={() => setQuantities({})}>wyczyść wybór</button>.
+                    </p>
+                  ) : !blocked && exceedsCapacity && (
                     <p role="alert" className="text-sm text-amber-800">Dostępność miejsc się zmieniła. Zmniejsz liczbę biletów.</p>
                   )}
                   {!blocked && minimumMessage && <p className="text-sm text-amber-800">{minimumMessage}</p>}
@@ -210,7 +216,7 @@ export default function EventTicketsPage({ params }: Props) {
                 {!blocked && (
                   <button
                     onClick={handleProceed}
-                    disabled={!items.length || !!minimumMessage || exceedsCapacity || isFetching}
+                    disabled={!items.length || !!minimumMessage || exceedsCapacity || staleSelection || isFetching}
                     className="btn-primary"
                   >
                     Przejdź do podsumowania

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { SettlementPanel, type SettlementSummary } from '../Settlement';
 import { Suspense, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -8,9 +9,14 @@ import { isAxiosError } from 'axios';
 import { CheckCircle2, ExternalLink, RefreshCw, Wallet } from 'lucide-react';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
-import { connectDestination, connectErrorMessage, payoutState, TICKET_SALES_ENABLED, TICKET_TEST_ENABLED, type OrganizerPayouts } from '@/lib/ticketSales';
+import {
+  connectDestination, connectErrorMessage, isPayoutPilot, payoutState, TICKET_PILOT_ORIGIN,
+  TICKET_SALES_ENABLED, TICKET_TEST_ENABLED, type OrganizerPayouts,
+} from '@/lib/ticketSales';
 
-const unavailable = 'Płatności Stripe są obecnie niedostępne. Skontaktuj się z administratorem platformy.';
+const unavailable = TICKET_SALES_ENABLED
+  ? 'Płatności Stripe są obecnie niedostępne. Skontaktuj się z administratorem platformy.'
+  : 'Panel wypłat jest obecnie niedostępny.';
 const loading = <p role="status">Sprawdzamy status konta…</p>;
 
 function StripeStatus({ userId }: { userId: number }) {
@@ -21,13 +27,14 @@ function StripeStatus({ userId }: { userId: number }) {
   const status = useQuery({
     queryKey: ['organizer-payouts', userId],
     queryFn: async () => {
-      const { data } = await apiClient.get<OrganizerPayouts>('/tickets/organizer/payouts/', {
+      const { data } = await apiClient.get<OrganizerPayouts & { settlement?: SettlementSummary }>('/tickets/organizer/payouts/', {
         params: returned || manualRefresh.current ? { refresh: true } : undefined,
       });
       return data;
     },
     retry: false,
     staleTime: 0,
+    gcTime: 0,
     refetchOnWindowFocus: false,
   });
   const connect = useMutation({
@@ -57,6 +64,7 @@ function StripeStatus({ userId }: { userId: number }) {
   if (status.isFetching) return loading;
   const data = status.data;
   if (isAxiosError(status.error) && status.error.response?.status === 403) {
+    if (!TICKET_SALES_ENABLED) return <p>{unavailable}</p>;
     return <p role="alert">Do połączenia ze Stripe potrzebujesz zatwierdzonego konta organizatora i potwierdzonego adresu e-mail.</p>;
   }
   if (status.isError || !data) return (
@@ -71,9 +79,16 @@ function StripeStatus({ userId }: { userId: number }) {
   if (state === 'disabled') return <p>{unavailable}</p>;
 
   const account = data.payout_account;
+  const pilot = isPayoutPilot(data);
   return (
     <section className="space-y-4">
       <h2 className="text-xl font-semibold text-gray-900">Stripe Connect</h2>
+      {pilot && (
+        <div className="rounded-lg bg-sky-50 p-4 text-sm text-sky-950">
+          <p className="font-semibold">Pilotaż wypłat • Sprzedaż biletów jest wyłączona</p>
+          <p className="mt-1">Konfigurujesz rzeczywiste konto Stripe organizatora. Połączenie konta nie uruchomi sprzedaży biletów w portalu.</p>
+        </div>
+      )}
       {TICKET_TEST_ENABLED && (
         <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-950">
           Tryb testowy. W formularzu Stripe podawaj wyłącznie dane testowe. Płatności i wypłaty są symulowane.
@@ -83,24 +98,25 @@ function StripeStatus({ userId }: { userId: number }) {
         {state === 'ready' ? (
           <p className="flex items-center gap-2 font-semibold text-emerald-800">
             <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
-            {TICKET_TEST_ENABLED ? 'Konto jest gotowe do przyjmowania płatności testowych.' : 'Konto jest gotowe do przyjmowania płatności.'}
+            {pilot ? 'Konto Stripe jest przygotowane do pilotażu.'
+              : TICKET_TEST_ENABLED ? 'Konto jest gotowe do przyjmowania płatności testowych.' : 'Konto jest gotowe do przyjmowania płatności.'}
           </p>
         ) : expired ? (
           <p>Poprzedni link do Stripe wygasł lub został już użyty. Kliknij poniżej, aby uzyskać nowy link.</p>
         ) : state === 'new' ? (
-          <p>Aby sprzedawać bilety na platformie, połącz konto organizatora ze Stripe. Po wypełnieniu formularza Stripe wrócisz na tę stronę.</p>
+          <p>Połącz konto organizatora ze Stripe. Po wypełnieniu formularza Stripe wrócisz na tę stronę.</p>
         ) : state === 'pending' ? (
           <p>Stripe otrzymał dane. Konto czeka na aktywację. Sprawdź w Stripe, czy trzeba coś uzupełnić.</p>
         ) : (
-          <p>Konfiguracja konta jest niepełna. Dokończ formularz w Stripe, aby umożliwić zakup biletów.</p>
+          <p>Konfiguracja konta jest niepełna. Dokończ formularz w Stripe.</p>
         )}
       </div>
       {account?.connected && (
         <dl className="divide-y divide-gray-100 text-sm">
           {[
             { label: 'Dane organizatora', value: account.details_submitted ? 'Przesłane' : 'Do uzupełnienia' },
-            { label: 'Płatności', value: account.charges_enabled ? 'Aktywne' : 'Nieaktywne' },
-            { label: 'Wypłaty', value: account.payouts_enabled ? 'Aktywne' : 'Nieaktywne' },
+            { label: pilot ? 'Płatności na koncie Stripe' : 'Płatności', value: account.charges_enabled ? 'Aktywne' : 'Nieaktywne' },
+            { label: pilot ? 'Wypłaty z konta Stripe' : 'Wypłaty', value: account.payouts_enabled ? 'Aktywne' : 'Nieaktywne' },
           ].map(({ label, value }) => (
             <div className="flex flex-wrap justify-between gap-2 py-2" key={label}>
               <dt>{label}</dt>
@@ -128,6 +144,9 @@ function StripeStatus({ userId }: { userId: number }) {
         )}
         {refresh}
       </div>
+      {data.settlement && (state === 'ready' || data.settlement.orders > 0) && (
+        <SettlementPanel data={data.settlement} />
+      )}
     </section>
   );
 }
@@ -135,8 +154,11 @@ function StripeStatus({ userId }: { userId: number }) {
 function PayoutPanel() {
   const { user, isAuthenticated, isOrganizer, profile } = useAuthStore();
   const hydrated = useHydration();
-  if (!TICKET_SALES_ENABLED) return <p>Panel wypłat jest obecnie niedostępny.</p>;
+  if (!TICKET_SALES_ENABLED && !TICKET_PILOT_ORIGIN) return <p>{unavailable}</p>;
   if (!hydrated) return loading;
+  if (!TICKET_SALES_ENABLED && (!user || !isAuthenticated || !isOrganizer() || !profile?.email_verified)) {
+    return <p>{unavailable}</p>;
+  }
   if (!user || !isAuthenticated) return (
     <Link className="text-indigo-700 underline" href="/logowanie?redirect=/bilety/organizator/wyplaty">
       Zaloguj się, aby otworzyć panel wypłat.

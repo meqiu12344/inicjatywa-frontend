@@ -3,9 +3,12 @@
 import Link from 'next/link';
 import { ClipboardList, AlertTriangle, Ticket } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect } from 'react';
+import { OrderSettlement, SettlementPanel, type SettlementRow, type SettlementSummary } from '../../../Settlement';
+import { Attendance } from '../../../Attendance';
+import type { TicketCounts } from '@/types';
 import { useRouter } from 'next/navigation';
-import { isRefundPending } from '@/lib/ticketSales';
+import { isRefundPending, warsawTime } from '@/lib/ticketSales';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
 
@@ -19,22 +22,22 @@ interface TicketOrder {
   total: string | number;
   subtotal: string | number;
   service_fee: string | number;
-  platform_fee: string | number;
-  organizer_payout: string | number;
+  settlement?: SettlementRow | null;
   created_at: string;
   tickets: Array<{
     id: number;
-    ticket_code: string;
     status: string;
     ticket_type: {
-      id: number;
       name: string;
-      price: number;
+      price: string | number;
     };
   }>;
 }
 
 interface OrdersResponse {
+  ticket_counts?: TicketCounts;
+  event_title?: string;
+  settlement?: SettlementSummary;
   orders: TicketOrder[];
   total: number;
 }
@@ -50,16 +53,24 @@ const formatCurrency = (value: string | number) => {
 };
 
 const formatDateTime = (value: string) => {
-  if (!value) return '-';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('pl-PL', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date);
+  const when = warsawTime(value);
+  return when ? `${when} (czas polski)` : '—';
 };
 
+const ticketLabel: Record<string, string> = {
+  valid: 'Ważny', used: 'Wykorzystany', cancelled: 'Anulowany',
+  refunded: 'Zwrócony', refund_pending: 'Zwrot w toku', expired: 'Wygasły',
+};
+
+function paymentStatus(order: TicketOrder) {
+  if (order.settlement?.in_progress || isRefundPending(order)) return 'refund_pending';
+  const amounts = order.settlement;
+  if (amounts && amounts.refunded_cents > 0 && amounts.refunded_cents < amounts.gross_cents) return 'partially_refunded';
+  return order.status;
+}
+
 const statusLabel: Record<string, string> = {
+  refund_pending: 'Zwrot w toku',
   pending: 'Oczekujące',
   processing: 'Przetwarzane',
   expired: 'Wygasłe',
@@ -71,6 +82,7 @@ const statusLabel: Record<string, string> = {
 };
 
 const statusClass: Record<string, string> = {
+  refund_pending: 'bg-amber-50 text-amber-900',
   pending: 'bg-amber-100 text-amber-700',
   paid: 'bg-emerald-100 text-emerald-700',
   failed: 'bg-red-100 text-red-700',
@@ -98,39 +110,33 @@ export default function OrganizerOrdersPage({ params }: Props) {
     },
     enabled: hydrated && isAuthenticated && !!user && !!eventId,
     staleTime: 0,
-    refetchInterval: query => query.state.data?.orders.some(isRefundPending) ? 15000 : false,
+    refetchOnWindowFocus: true,
+    refetchInterval: query => query.state.data?.orders.some(order => paymentStatus(order) === 'refund_pending') ? 15000 : 60000,
   });
 
   const orders = data?.orders || [];
   const totalOrders = data?.total || 0;
-  const totalRevenue = useMemo(() => {
-    return orders.reduce((sum, order) => {
-      if (order.status !== 'paid') return sum;
-      const val = typeof order.total === 'string' ? Number(order.total) : order.total;
-      return sum + (Number.isNaN(val) ? 0 : val);
-    }, 0);
-  }, [orders]);
 
   if (!hydrated || !isAuthenticated) return null;
 
   return (
     <div className="min-h-screen bg-gray-50 py-12 px-4">
       <div className="max-w-5xl mx-auto">
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8">
+        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 sm:p-8 [overflow-wrap:anywhere]">
           <div className="flex items-center gap-3 mb-6">
             <ClipboardList className="w-8 h-8 text-indigo-600" />
-            <h1 className="text-3xl font-bold text-gray-900">Zamówienia biletów</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Zamówienia i bilety</h1>
           </div>
 
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
             <div className="text-sm text-gray-600">
-              Wydarzenie ID: <strong>{eventId}</strong>
+              <strong>{data?.event_title || `Wydarzenie #${eventId}`}</strong>
             </div>
             <Link
               href={`/bilety/organizator/zarzadzaj/${eventId}`}
               className="text-indigo-600 hover:underline"
             >
-              ← Wróć do zarządzania biletami
+              Zarządzaj biletami i bramkami
             </Link>
           </div>
 
@@ -147,16 +153,13 @@ export default function OrganizerOrdersPage({ params }: Props) {
 
           {!isLoading && !isError && (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-                <div className="rounded-lg border border-gray-200 p-4">
-                  <div className="text-sm text-gray-500">Łączna liczba zamówień</div>
-                  <div className="text-2xl font-semibold text-gray-900">{totalOrders}</div>
-                </div>
-                <div className="rounded-lg border border-gray-200 p-4">
-                  <div className="text-sm text-gray-500">Sprzedaż brutto (opłacone zamówienia)</div>
-                  <div className="text-2xl font-semibold text-gray-900">{formatCurrency(totalRevenue)}</div>
-                </div>
-              </div>
+              {data?.ticket_counts && <Attendance counts={data.ticket_counts} />}
+              {data?.settlement && <SettlementPanel data={data.settlement} />}
+              <h2 className="mb-2 text-lg font-semibold text-slate-950">Wszystkie zamówienia ({totalOrders})</h2>
+              <p className="mb-4 text-sm text-slate-600">
+                Lista obejmuje również zamówienia nieopłacone i zwrócone.
+                Kupujący może zgłosić zwrot w szczegółach zamówienia w sekcji „Moje bilety”.
+              </p>
 
               {orders.length === 0 ? (
                 <div className="text-gray-600">Brak zamówień dla tego wydarzenia.</div>
@@ -172,43 +175,20 @@ export default function OrganizerOrdersPage({ params }: Props) {
                         <div className="flex items-center gap-2">
                           <span
                             className={`px-2 py-1 rounded-full text-xs font-medium ${
-                              isRefundPending(order) ? 'bg-amber-50 text-amber-900' : statusClass[order.status] || 'bg-gray-100 text-gray-700'
+                              statusClass[paymentStatus(order)] || 'bg-gray-100 text-gray-700'
                             }`}
                           >
-                            {isRefundPending(order) ? 'Zwrot w toku' : statusLabel[order.status] || order.status}
+                            {statusLabel[paymentStatus(order)] || order.status}
                           </span>
                           <span className="text-sm text-gray-500">{formatDateTime(order.created_at)}</span>
                         </div>
                       </div>
 
-                      <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-5">
-                        <div>
-                          <div className="text-xs text-gray-600">Kwota zamówienia</div>
-                          <div className="font-medium text-gray-900">{formatCurrency(order.total)}</div>
-                        </div>
-                        <div>
-                          <div className="text-xs text-gray-600">W tym opłata kupującego</div>
-                          <div className="font-medium text-gray-900">{formatCurrency(order.service_fee)}</div>
-                        </div>
-                        <div>
-                          <div className="text-xs text-gray-600">Wartość biletów</div>
-                          <div className="font-medium text-gray-900">{formatCurrency(order.subtotal)}</div>
-                        </div>
-                        <div>
-                          <div className="text-xs text-gray-600">Prowizja IK</div>
-                          <div className="font-medium text-gray-900">{order.status === 'paid' && !isRefundPending(order) ? formatCurrency(order.platform_fee) : '—'}</div>
-                        </div>
-                        <div>
-                          <div className="text-xs text-gray-600">Szacowana kwota dla organizatora</div>
-                          <div className="font-semibold text-gray-900">{order.status === 'paid' && !isRefundPending(order) ? formatCurrency(order.organizer_payout) : '—'}</div>
-                        </div>
+                      <div className="mt-3 text-sm text-gray-600">
+                        Bilety {formatCurrency(order.subtotal)} · Opłata kupującego {formatCurrency(order.service_fee)}
+                        {!order.settlement && <> · Razem {formatCurrency(order.total)}</>}
                       </div>
-                      {order.status === 'paid' && !isRefundPending(order) && (
-                        <p className="mt-3 text-xs text-gray-600">
-                          Od wartości biletów odejmujemy prowizję IK. Kwota przelewu może się różnić ze względu na opłaty lub korekty Stripe.
-                          Status wypłaty sprawdzisz w Stripe.
-                        </p>
-                      )}
+                      {order.settlement && <OrderSettlement data={order.settlement} />}
 
                       <div className="mt-4">
                         <div className="flex items-center gap-2 text-sm text-gray-600 mb-2">
@@ -220,7 +200,7 @@ export default function OrganizerOrdersPage({ params }: Props) {
                             <div key={ticket.id} className="flex items-center justify-between rounded-md border border-gray-100 p-2">
                               <div>
                                 <div className="text-sm font-medium text-gray-900">{ticket.ticket_type.name}</div>
-                                {!isRefundPending(order) && <div className="text-xs text-gray-500">{ticket.ticket_code}</div>}
+                                <div className="text-xs text-gray-500">{ticketLabel[ticket.status] || 'Do sprawdzenia'}</div>
                               </div>
                               <div className="text-sm text-gray-700">{formatCurrency(ticket.ticket_type.price)}</div>
                             </div>

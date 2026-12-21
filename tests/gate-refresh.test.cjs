@@ -1,0 +1,181 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+const ts = require('typescript');
+
+const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+const scanner = ts.transpileModule(read('src/lib/gate/scanner.ts'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText;
+
+function device() {
+  const values = new Map(), localStorage = {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key),
+  };
+  const time = { now: Date.parse('2027-01-03T17:00:00Z') };
+  class Clock extends Date {
+    constructor(...args) { super(...(args.length ? args : [time.now])); }
+    static now() { return time.now; }
+  }
+  const navigator = { onLine: true };
+  const window = new EventTarget(), document = new EventTarget();
+  document.visibilityState = 'visible';
+  window.setInterval = (fn, delay) => { assert.equal(delay, 60_000); window.tick = fn; return 1; };
+  window.clearInterval = id => { assert.equal(id, 1); window.tick = null; };
+
+  const pair = crypto.generateKeyPairSync('ed25519');
+  const qr = tid => {
+    const message = Buffer.from(JSON.stringify({ tid, ev: 42, exp: 1900000000 })).toString('base64url');
+    return message + '.' + crypto.sign(null, Buffer.from(message), pair.privateKey).toString('base64url');
+  };
+  const list = (...ids) => ({
+    event_id: 42, valid_hashes: ids, valid_count: ids.length, signing_enabled: true,
+    public_key: pair.publicKey.export({ format: 'jwk' }).x,
+    generated_at: new Clock().toISOString(),
+    entry_opens_at: '2027-01-03T16:00:00+01:00', entry_closes_at: '2027-01-03T21:00:00+01:00',
+  });
+  const apiClient = { get: async () => ({ data: list('old') }) };
+  const open = () => {
+    const api = {};
+    vm.runInNewContext(scanner, {
+      exports: api, window, document, navigator, localStorage, Date: Clock,
+      atob, TextDecoder, TextEncoder, crypto: crypto.webcrypto, require: () => ({ apiClient }),
+    });
+    return api;
+  };
+  const gate = open();
+  gate.setDeviceToken(42, 'test');
+  return { gate, open, apiClient, time, qr, list, navigator, window, document, values };
+}
+
+test('reconnection picks up a purchase and a refund before the next outage, then reopens offline', async () => {
+  const { gate, open, apiClient, time, qr, list, navigator, window, document } = device();
+  let requests = 0, pending, valid = ['returned'];
+  apiClient.get = async () => { requests++; return { data: list(...valid) }; };
+  const stop = gate.watchGateConnection(online => { if (online) pending = gate.fetchManifest(42, 'test'); });
+  const connect = async online => {
+    navigator.onLine = online;
+    window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+    await pending;
+  };
+  await pending;
+  window.tick();
+  await pending;
+  await connect(false);
+  assert.equal((await gate.scan(42, qr('new'), { online: false })).admit, false);
+  assert.ok(gate.getCachedManifest(42).valid_hashes.includes('returned'));
+  valid = ['new'];
+  time.now += 60_000;
+  await connect(true);
+  await connect(false);
+  const reopened = open();
+  assert.equal((await reopened.scan(42, qr('returned'), { online: false })).admit, false);
+  assert.equal((await reopened.scan(42, qr('new'), { online: false })).admit, true);
+  assert.equal(open().getQueueLength(42), 1);
+  assert.equal(requests, 3);
+  navigator.onLine = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await pending;
+  assert.equal(requests, 4);
+  stop();
+  window.dispatchEvent(new Event('online'));
+  assert.equal(requests, 4);
+  assert.equal(window.tick, null);
+});
+
+test('exactly 30 minutes from list generation an offline scanner stops, including after relaunch', async () => {
+  const { gate, open, time, qr } = device();
+  await gate.fetchManifest(42, 'test');
+  time.now += 1_799_999;
+  assert.ok(open().getCachedManifest(42));
+  time.now++;
+  assert.equal(open().getCachedManifest(42), null);
+  assert.equal((await gate.scan(42, qr('old'), { online: false })).admit, false);
+  assert.equal(gate.getQueueLength(42), 0);
+});
+
+test('a late response cannot restore a refunded ticket or reopen a disconnected gate', async () => {
+  const { gate, apiClient, list, time } = device();
+  let release;
+  apiClient.get = () => new Promise(resolve => { release = resolve; });
+  const first = gate.fetchManifest(42, 'test');
+  const before = list('old');
+  time.now++;
+  apiClient.get = async () => ({ data: list('new') });
+  await gate.fetchManifest(42, 'test');
+  release({ data: before });
+  await assert.rejects(first);
+  assert.deepEqual(gate.getCachedManifest(42).valid_hashes.join(), 'new');
+  const last = gate.fetchManifest(42, 'test');
+  gate.clearDeviceToken(42);
+  await assert.rejects(last);
+  assert.equal(gate.getCachedManifest(42), null);
+});
+
+test('after reconciling duplicate and rejected scans only anonymous conflict totals survive a reload', async () => {
+  const { gate, open, apiClient, list, qr, values } = device();
+  apiClient.get = async () => ({ data: list('one', 'two') });
+  await gate.fetchManifest(42, 'test');
+  for (const id of ['one', 'two']) assert.ok((await gate.scan(42, qr(id), { online: false })).admit);
+  apiClient.post = async (_, { scans }) => ({
+    data: { results: scans.map((s, i) => ({ ...s, result: i ? 'duplicate' : 'unpaid' })) },
+  });
+  await gate.reconcile(42);
+  assert.equal(open().getQueueLength(42), 0);
+  assert.deepEqual({ ...open().conflicts(42) }, { duplicates: 1, rejected: 1 });
+  assert.equal(values.get('gate_conflicts_42'), '{"duplicates":1,"rejected":1}');
+  gate.dismissConflicts(42);
+  assert.deepEqual({ ...open().conflicts(42) }, { duplicates: 0, rejected: 0 });
+});
+
+test('installing from a gate also prepares the picker and its JS for a cold offline launch', async () => {
+  const listeners = {}, cache = new Map();
+  const origin = 'https://test.invalid';
+  const self = { location: { origin }, addEventListener(key, fn) { listeners[key] = fn; } };
+  const key = request => new URL(request.url || request, origin).href.slice(origin.length);
+  const caches = { open: async () => ({
+    put: async (req, res) => cache.set(key(req), res),
+    match: async req => cache.get(key(req)),
+  }) };
+  let online = true;
+  const fetch = async req => {
+    if (!online) throw new Error('offline');
+    assert.equal(req.credentials, 'omit');
+    const script = key(req).endsWith('/42') ? 'gate' : 'chooser';
+    const html = '<script src="/_next/static/' + script + '.js"></script>' +
+      '<script src="https://external.invalid/_next/static/remote.js"></script><link href="/api/profile">';
+    return { status: 200, ok: true, type: 'basic', text: async () => html, clone() { return this; } };
+  };
+  vm.runInNewContext(read('public/sw.js'), { self, Request, URL, caches, fetch });
+  let task;
+  listeners.message({ source: { url: origin + '/bilety/skaner/42' },
+    data: { type: 'gate-ready', resources: [origin + '/api/tickets/gate/manifest/'] },
+    waitUntil(p) { task = p; } });
+  await task;
+  assert.deepEqual([...cache.keys()].sort(), [
+    '/_next/static/chooser.js', '/_next/static/gate.js', '/bilety/skaner', '/bilety/skaner/42',
+  ]);
+  online = false;
+  for (const path of cache.keys()) {
+    listeners.fetch({
+      request: { url: origin + path, method: 'GET', mode: path.startsWith('/bilety/') ? 'navigate' : 'cors' },
+      respondWith(p) { task = p; },
+    });
+    assert.equal(await task, cache.get(path));
+  }
+  // Browsers append an empty query when submitting the event number by GET.
+  listeners.fetch({
+    request: { url: origin + '/bilety/skaner/42?', method: 'GET', mode: 'navigate' },
+    respondWith(p) { task = p; },
+  });
+  assert.equal(await task, cache.get('/bilety/skaner/42'));
+  listeners.fetch({
+    request: { url: origin + '/bilety/skaner/42?test=1', method: 'GET', mode: 'navigate' },
+    respondWith() { assert.fail('scanner cache must ignore URLs containing parameters'); },
+  });
+});

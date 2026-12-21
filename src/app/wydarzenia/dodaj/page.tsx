@@ -22,7 +22,7 @@ import { authApi } from '@/lib/api/auth';
 import { paymentsApi } from '@/lib/api/payments';
 import { locationsApi, normalizeAddressQuery } from '@/lib/api/locations';
 import { getBackendUrl, getPublicApiBaseUrl } from '@/lib/env';
-import { MIN_NEW_TICKET_PRICE, TICKET_SALES_ENABLED, TICKET_TEST_ENABLED } from '@/lib/ticketSales';
+import { MIN_NEW_TICKET_PRICE, TICKET_TEST_ENABLED } from '@/lib/ticketSales';
 import { TAG_MAX_LENGTH, TAG_TOO_LONG_MESSAGE, mergeTags, parsePastedDateTime } from '@/lib/utils/datetime';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
@@ -1062,8 +1062,8 @@ export default function CreateEventPage() {
   };
 
   const onSubmit = (data: EventFormData) => {
-    if (data.event_type === 'platform' && !TICKET_SALES_ENABLED) {
-      toast.error('Sprzedaż przez platformę jest wyłączona. Wybierz inny rodzaj wydarzenia.');
+    if (data.event_type === 'platform' && !TICKET_TEST_ENABLED) {
+      toast.error('Bilety IK można skonfigurować po zapisaniu wydarzenia i zaproszeniu przez IK.');
       return;
     }
     // Ensure we're on the last step before submitting
@@ -1305,8 +1305,8 @@ export default function CreateEventPage() {
 
         // Validate platform ticket types
         if (watchEventType === 'platform') {
-          if (!TICKET_SALES_ENABLED) {
-            toast.error('Sprzedaż przez platformę jest wyłączona.');
+          if (!TICKET_TEST_ENABLED) {
+            toast.error('Bilety IK wymagają zaproszenia dla zapisanego wydarzenia.');
             return false;
           }
           if (!watchTicketTypes || watchTicketTypes.length === 0) {
@@ -2389,7 +2389,7 @@ export default function CreateEventPage() {
                       </div>
                     </div>
 
-                    {TICKET_SALES_ENABLED && (
+                    {TICKET_TEST_ENABLED && (
                       <label
                         className={`event-type-option block ${watchEventType === 'platform' ? 'selected' : ''}`}
                       >
@@ -2406,8 +2406,7 @@ export default function CreateEventPage() {
                               Bilety przez naszą platformę
                             </span>
                             <p className="text-sm text-gray-500 mt-1">
-                              {TICKET_TEST_ENABLED ? 'Sprzedaż testowa. Kupujący nie zapłacą prawdziwymi pieniędzmi.'
-                                : 'Przyjmowanie płatności wymaga aktywnego konta Stripe organizatora.'}
+                              Sprzedaż testowa. Kupujący nie zapłacą prawdziwymi pieniędzmi.
                             </p>
                           </div>
                         </div>
@@ -2482,7 +2481,7 @@ export default function CreateEventPage() {
                       </div>
                     )}
                   </div>
-                  {TICKET_SALES_ENABLED && watchEventType === 'platform' && (
+                  {TICKET_TEST_ENABLED && watchEventType === 'platform' && (
                     <div className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
                       <Info className="w-4 h-4 mt-0.5" />
                       <span>
@@ -2493,7 +2492,7 @@ export default function CreateEventPage() {
                 </div>
 
                 {/* Platform Tickets */}
-                {TICKET_SALES_ENABLED && watchEventType === 'platform' && (
+                {TICKET_TEST_ENABLED && watchEventType === 'platform' && (
                   <div className="bg-gray-50 rounded-xl p-5 border-2 border-gray-200">
                     <div className="flex items-center justify-between mb-4">
                       <h4 className="font-semibold text-gray-900 flex items-center gap-2">

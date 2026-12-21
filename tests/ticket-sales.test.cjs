@@ -59,8 +59,112 @@ const prodSite = 'https://inicjatywakatolicka.pl';
 const prodApi = 'https://api.inicjatywakatolicka.pl';
 const liveConfig = { NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED: 'true', NEXT_PUBLIC_API_BASE_URL: prodApi };
 const liveCatalog = { ...catalog, checkout_mode: 'stripe_live' };
+test('Stripe TEST requires acceptance when terms are present, LIVE always requires it', () => {
+  const { requiresTicketTerms, currentTicketTerms } = sales();
+  const testCatalog = { ...catalog, checkout_mode: 'stripe_test' };
+  for (const purchase_terms of [undefined, null]) {
+    assert.equal(requiresTicketTerms({ ...testCatalog, purchase_terms }), false);
+    assert.equal(requiresTicketTerms({ ...liveCatalog, purchase_terms }), true);
+    assert.equal(currentTicketTerms(purchase_terms), false);
+  }
+  const incomplete = { version: 'test' };
+  assert.equal(requiresTicketTerms({ ...testCatalog, purchase_terms: incomplete }), true);
+  assert.equal(currentTicketTerms(incomplete), false);
+  assert.equal(requiresTicketTerms({ checkout_mode: 'simulation', purchase_terms: incomplete }), false);
+});
+
+test('checkout only accepts a complete seller and the current refund window', () => {
+  const { currentTicketTerms } = sales();
+  const terms = {
+    version: 'test', revision: 'a'.repeat(64), title: 'Warsztaty', support: 'portal@example.org',
+    starts_at: new Date(Date.now() + 129600000).toISOString(),
+    refund_before: new Date(Date.now() + 43200000).toISOString(), refund_open: true,
+    sections: [{ heading: 'Zwroty', text: 'Warunki zwrotu' }],
+    seller: { kind: 'business', registration: 'Rejestr', name: 'Firma', phone: '123456789',
+      email: 'bilety@example.org', address: 'Adres', withdrawal: 'Odstąpienie' },
+  };
+  assert.equal(currentTicketTerms(terms), true);
+  assert.equal(currentTicketTerms(null), false);
+  for (const patch of [
+    { revision: null }, { revision: 'old' }, { seller: null }, { sections: [] },
+    { seller: { ...terms.seller, registration: '' } }, { seller: { ...terms.seller, withdrawal: '' } },
+    { refund_before: new Date(Date.now() - 1).toISOString() }, { refund_open: undefined },
+  ]) assert.equal(currentTicketTerms({ ...terms, ...patch }), false);
+  assert.equal(currentTicketTerms({ ...terms, refund_open: false,
+    seller: { ...terms.seller, kind: 'private', registration: '' } }), true);
+});
 const liveSetup = { checkout_mode: 'stripe_live', stripe_available: true, payout_account: null };
 const liveCheckout = 'https://checkout.stripe.com/g/pay/cs_live_123abc#fragment';
+const pilotSetup = { ...liveSetup, checkout_mode: 'disabled', connect_mode: 'stripe_live' };
+
+test('configuration requires the exact event invitation and does not switch checkout on', () => {
+  for (const active of [false, true]) {
+    const api = sales(prodSite, 'production', 'false', {
+      ...liveConfig, NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED: String(active),
+    }, prodSite);
+    const grant = { checkout_mode: active ? 'stripe_live' : 'disabled', can_configure_tickets: true };
+    assert.equal(api.canConfigureTickets(grant), true);
+    assert.equal(api.canConfigureTickets(), false);
+    assert.equal(api.canConfigureTickets({ ...grant, can_configure_tickets: false }), false);
+    assert.equal(api.canConfigureTickets({ ...grant, has_signups: true }), false);
+    assert.equal(api.canConfigureTickets({ ...grant, checkout_mode: 'stripe_test' }), false);
+    assert.equal(api.TICKET_SALES_ENABLED, active);
+  }
+});
+const liveConnect = 'https://connect.stripe.com/setup/s/abc';
+
+test('an invited organizer can finish Connect on the production portal while checkout stays closed', () => {
+  const api = sales(prodSite, 'production', 'false', { NEXT_PUBLIC_API_BASE_URL: prodApi }, prodSite);
+  assert.equal(api.isPayoutPilot(pilotSetup), true);
+  assert.equal(api.payoutState(pilotSetup), 'new');
+  assert.equal(api.connectDestination(pilotSetup, liveConnect), liveConnect);
+  const data = { ...pilotSetup, payout_account: { connected: true, is_ready: false, details_submitted: false } };
+  assert.equal(api.payoutState(data), 'incomplete');
+  data.payout_account.details_submitted = true;
+  assert.equal(api.payoutState(data), 'pending');
+  assert.equal(api.connectDestination(data, liveConnect), liveConnect);
+  data.payout_account.is_ready = true;
+  assert.equal(api.payoutState(data), 'ready');
+  assert.equal(api.connectDestination(data, liveConnect), null);
+  assert.equal(api.TICKET_LIVE_ENABLED, false);
+  assert.equal(api.TICKET_SALES_ENABLED, false);
+  assert.equal(api.supportsTicketMode('stripe_live'), false);
+  assert.ok(api.checkoutBlock(liveCatalog, true));
+  assert.equal(api.checkoutDestination('stripe_live', order, liveCheckout), null);
+});
+
+test('closed sales never imply a Connect invitation, and pilot credentials cannot cross environments', () => {
+  const prod = { NEXT_PUBLIC_API_BASE_URL: prodApi };
+  const api = sales(prodSite, 'production', 'false', prod, prodSite);
+  for (const change of [
+    { connect_mode: undefined }, { connect_mode: 'disabled' }, { connect_mode: 'stripe_test' },
+    { stripe_available: false }, { stripe_available: 'true' }, { stripe_available: undefined },
+    { checkout_mode: undefined }, { checkout_mode: 'simulation' }, { checkout_mode: 'stripe_test' },
+    { checkout_mode: 'stripe_live' },
+  ]) {
+    const data = { ...pilotSetup, ...change };
+    assert.equal(api.isPayoutPilot(data), false);
+    assert.equal(api.payoutState(data), 'disabled');
+    assert.equal(api.connectDestination(data, liveConnect), null);
+  }
+  for (const invalid of ['https://connect.stripe.com/setup/s/test', 'https://accounts.stripe.com/test_/abc',
+    'https://connect.stripe.com.example.org/setup/s/abc', liveCheckout, 'http://connect.stripe.com/setup/s/abc']) {
+    assert.equal(api.connectDestination(pilotSetup, invalid), null);
+  }
+  for (const wrongOrigin of [
+    sales(), sales('http://127.0.0.1:3100'), sales(prodSite, 'test', 'false', prod),
+    sales(prodSite, 'production', 'false', prod, 'https://test.inicjatywakatolicka.pl'),
+    sales(prodSite, 'production', 'false', { NEXT_PUBLIC_API_BASE_URL: prodApi + '.example.org' }),
+    sales(prodSite, 'production', 'false', { NEXT_PUBLIC_API_BASE_URL: undefined }),
+    sales(prodSite, 'production', 'true', prod),
+  ]) {
+    assert.equal(wrongOrigin.isPayoutPilot(pilotSetup), false);
+    assert.equal(wrongOrigin.connectDestination(pilotSetup, liveConnect), null);
+  }
+  assert.equal(sales().payoutState({ ...pilotSetup, checkout_mode: 'stripe_test' }), 'disabled');
+  assert.equal(sales(prodSite, 'production', 'false', liveConfig, prodSite)
+    .payoutState({ ...liveSetup, connect_mode: 'disabled' }), 'disabled');
+});
 
 test('production is disabled by default and fails closed on mixed hosts, mode or build flags', () => {
   for (const api of [
@@ -262,6 +366,27 @@ test('only an existing approved session can be resumed after a pause on the matc
   assert.equal(sales(prodSite, 'production', 'false', { NEXT_PUBLIC_API_BASE_URL: prodApi }, 'http://localhost').resumeDestination(existing, session), null);
 });
 
+test('confirmed late payments stay separate from ordinary expired reservations and cannot be resumed', () => {
+  for (const api of [sales(prodSite, 'production', 'false', liveConfig, prodSite),
+    sales(prodSite, 'production', 'false', { NEXT_PUBLIC_API_BASE_URL: prodApi }, prodSite)]) {
+    assert.equal(api.latePaymentState(undefined), null);
+    assert.equal(api.latePaymentState({ payment_review: true }), null);
+    for (const status of ['expired', 'failed', 'cancelled', 'pending']) {
+      const base = { status, order_number: order, can_resume: true, checkout_mode: 'stripe_live',
+        expires_at: new Date(Date.now() + 100000).toISOString() };
+      assert.equal(api.latePaymentState(base), null);
+      for (const [flags, state] of [
+        [{ late_payment_review: true }, 'open'],
+        [{ late_payment_resolved: true }, 'resolved'],
+        [{ late_payment_review: true, late_payment_resolved: true }, 'open'],
+      ]) {
+        assert.equal(api.latePaymentState({ ...base, ...flags }), state);
+        assert.equal(api.canResumePayment({ ...base, ...flags }), false);
+      }
+    }
+  }
+});
+
 test('refunds require explicit approval and an unexpired, unambiguous deadline from the server', () => {
   const { canRefundOrder } = sales();
   const orderAt = (hours, status = 'paid') => ({ status, can_refund: true, refund_deadline: new Date(Date.now() + (hours - 24) * 3600000).toISOString() });
@@ -323,10 +448,12 @@ test('a scanner without signing needs a connection, even for known hashes', asyn
   assert.equal(offlineGate({ event_id: 43 }).getCachedManifest(42), null);
 });
 
-function signedGate(post) {
+function signedGate(post, window = {}) {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
   const gate = offlineGate({ signing_enabled: true, public_key: publicKey.export({ format: 'jwk' }).x,
-    valid_hashes: ['abcdef', 'second', 'third'] }, post);
+    generated_at: new Date().toISOString(), entry_opens_at: new Date(Date.now() - 3_600_000).toISOString(),
+    entry_closes_at: new Date(Date.now() + 3_600_000).toISOString(),
+    valid_hashes: ['abcdef', 'second', 'third'], ...window }, post);
   const scan = code => gate.scan(42, code, { online: false });
   const token = (ev, tid = 'abcdef', exp = 4_000_000_000) => {
     const message = Buffer.from(JSON.stringify({ tid, ev, exp })).toString('base64url');
@@ -334,6 +461,20 @@ function signedGate(post) {
   };
   return { gate, scan, token };
 }
+
+test('offline admission requires fresh data within the actual event window', async () => {
+  for (const window of [
+    { generated_at: new Date(Date.now() - 31 * 60_000).toISOString() },
+    { entry_opens_at: new Date(Date.now() + 60_000).toISOString() },
+    { entry_closes_at: new Date().toISOString() },
+    { entry_closes_at: null },
+    { entry_opens_at: undefined },
+  ]) {
+    const { gate, scan, token } = signedGate(undefined, window);
+    assert.equal((await scan(token(42))).admit, false);
+    assert.equal(gate.getQueueLength(42), 0);
+  }
+});
 
 test('signed offline scans sync and reconnecting does not allow reentry', async () => {
   const { gate, scan, token } = signedGate();

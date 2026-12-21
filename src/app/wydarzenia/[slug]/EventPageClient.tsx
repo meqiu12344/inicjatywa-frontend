@@ -1,4 +1,6 @@
 'use client';
+import { checkoutBlock, isRefundPending, TICKET_SALES_ENABLED, ticketLimit } from '@/lib/ticketSales';
+import { useTicketCatalog } from '@/app/bilety/useTicketCatalog';
 
 import { FIELD_LABELS, searchHref } from '@/lib/classification';
 import { use, useEffect, useState, type MouseEvent } from 'react';
@@ -35,6 +37,7 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { pl } from 'date-fns/locale';
+import { warsawClock, warsawDate } from '@/lib/ticketTime';
 import { clsx } from 'clsx';
 import { useEvent, useRegisterForEvent, useCancelRegistration } from '@/hooks/useEvents';
 import { useAuth } from '@/hooks/useAuth';
@@ -61,7 +64,6 @@ import {
 import { StatusBadgeLight, EventStateBadge } from '@/components/StatusBadge';
 import { linkifyHtml } from '@/lib/utils/linkify';
 import { formatPln } from '@/lib/utils/polish';
-import { checkoutBlock, isRefundPending, TICKET_SALES_ENABLED, ticketLimit, type TicketCatalog } from '@/lib/ticketSales';
 import { markScrollRestore, returnLabel, takeReturnContext, type ReturnContext } from '@/lib/returnContext';
 import type { Event, EventType, LocationType } from '@/types';
 
@@ -134,15 +136,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
   const [shareUrl, setShareUrl] = useState('');
   const API_BASE = (typeof window !== 'undefined') ? getPublicApiBaseUrl() : getBackendUrl();
 
-  const { data: catalog, isError: catalogFailed } = useQuery({
-    queryKey: ['ticket-catalog', event?.id],
-    queryFn: async () => {
-      const response = await apiClient.get<TicketCatalog>(`/tickets/event/${event?.id}/types/`);
-      return response.data;
-    },
-    enabled: !!event?.id && event.event_type === 'platform',
-    staleTime: 0,
-  });
+  const { data: catalog, isError: catalogFailed } = useTicketCatalog(event?.id, event?.event_type === 'platform');
 
   const { data: myTickets } = useQuery({
     queryKey: ['my-tickets', user?.id, event?.id],
@@ -266,6 +260,11 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
 
   const startDate = new Date(event.start_date);
   const endDate = event.end_date ? new Date(event.end_date) : null;
+  const portalTickets = event.event_type === 'platform';
+  const eventDate = (date: Date) => portalTickets ? warsawDate(date) : format(date, 'd MMMM yyyy', { locale: pl });
+  const eventClock = (date: Date) => portalTickets ? warsawClock(date) : format(date, 'HH:mm');
+  const zoneLabel = portalTickets ? ' (czas polski)' : '';
+  const dateRange = endDate && eventDate(startDate) !== eventDate(endDate);
   const externalSale = event.event_type === 'paid' ? areTicketsAvailable(event, new Date(saleClock)) : null;
 
   // Używamy logiki z eventUtils
@@ -315,30 +314,29 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
       return 'Wydarzenie trwa cały czas';
     }
 
-    const dateStr = format(startDate, 'd MMMM yyyy', { locale: pl });
-    const timeStr = format(startDate, 'HH:mm');
+    const dateStr = eventDate(startDate);
+    const timeStr = eventClock(startDate);
 
     // Cykliczne: reguła i godziny każdego spotkania zamiast daty pierwszego terminu.
     if (event.recurrence && event.recurrence_label) {
       const hours = event.start_time_unknown ? ''
-        : `, godz. ${timeStr}${endDate && !event.end_time_unknown ? ` - ${format(endDate, 'HH:mm')}` : ''}`;
-      return `${event.recurrence_label}${hours} (do ${format(endDate ?? startDate, 'd MMMM yyyy', { locale: pl })})`;
+        : `, godz. ${timeStr}${endDate && !event.end_time_unknown ? ` - ${eventClock(endDate)}` : ''}${zoneLabel}`;
+      return `${event.recurrence_label}${hours} (do ${eventDate(endDate ?? startDate)})`;
     }
 
     if (event.start_time_unknown) {
-      return endDate && startDate.toDateString() !== endDate.toDateString()
-        ? `${dateStr} - ${format(endDate, 'd MMMM yyyy', { locale: pl })}` : dateStr;
+      return endDate && dateRange ? `${dateStr} - ${eventDate(endDate)}` : dateStr;
     }
 
-    if (endDate && startDate.toDateString() !== endDate.toDateString()) {
-      return `${dateStr} - ${format(endDate, 'd MMMM yyyy', { locale: pl })}`;
+    if (endDate && dateRange) {
+      return `${dateStr} - ${eventDate(endDate)}`;
     }
     // Bez podanej godziny zakończenia pokazujemy sam początek, a nie „19:00–??”.
     if (endDate && !event.end_time_unknown) {
-      return `${dateStr}, godz. ${timeStr} - ${format(endDate, 'HH:mm')}`;
+      return `${dateStr}, godz. ${timeStr} - ${eventClock(endDate)}${zoneLabel}`;
     }
 
-    return `${dateStr}, godz. ${timeStr}`;
+    return `${dateStr}, godz. ${timeStr}${zoneLabel}`;
   };
 
   // Share handlers
@@ -472,7 +470,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
             <div className="card p-6">
               <div className="flex flex-wrap gap-3">
                 {/* Platform tickets */}
-                {event.event_type === 'platform' && !isClosed && !(isOngoing && !event.is_permanent) && ticketAction()}
+                {event.event_type === 'platform' && !isClosed && ticketAction()}
 
                 {/* External tickets */}
                 {event.ticket_url && externalSale?.available && !isClosed && (
@@ -502,7 +500,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                 {(event.event_type === 'platform' || (externalSale && !event.is_fully_booked)) && !isClosed && (
                   <div className="flex items-start gap-2 px-4 py-2 rounded-lg bg-amber-50 text-amber-800 text-sm border border-amber-200">
                     <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-                    <span>
+                    <span aria-live={event.event_type === 'platform' ? 'polite' : undefined}>
                       {event.event_type === 'platform'
                         ? ticketNotice
                         : externalSale?.reason ?? (opensSeller
@@ -807,12 +805,12 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                   {event.occurrences!.map((term) => (
                     <li key={term.start} className="flex items-center justify-between gap-4 py-2 text-sm">
                       <span className="font-medium text-slate-900 capitalize">
-                        {format(new Date(term.start), 'EEEE, d MMMM yyyy', { locale: pl })}
+                        {portalTickets ? warsawDate(new Date(term.start), 'weekday') : format(new Date(term.start), 'EEEE, d MMMM yyyy', { locale: pl })}
                       </span>
                       {!event.start_time_unknown && (
                         <span className="text-slate-500 whitespace-nowrap">
-                          {format(new Date(term.start), 'HH:mm')}
-                          {!event.end_time_unknown && ` - ${format(new Date(term.end), 'HH:mm')}`}
+                          {eventClock(new Date(term.start))}
+                          {!event.end_time_unknown && ` - ${eventClock(new Date(term.end))}`}{zoneLabel}
                         </span>
                       )}
                     </li>
@@ -938,23 +936,23 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                         <div className="font-medium text-slate-900">{event.recurrence_label}</div>
                         {event.next_occurrence && (
                           <div className="text-sm text-slate-500">
-                            najbliżej {format(new Date(event.next_occurrence.start), 'EEEE, d MMMM', { locale: pl })}
+                            najbliżej {portalTickets ? warsawDate(new Date(event.next_occurrence.start), 'dayMonth') : format(new Date(event.next_occurrence.start), 'EEEE, d MMMM', { locale: pl })}
                           </div>
                         )}
                         {endDate && (
                           <div className="text-sm text-slate-500">
-                            ostatni termin {format(endDate, 'd MMMM yyyy', { locale: pl })}
+                            ostatni termin {eventDate(endDate)}
                           </div>
                         )}
                       </>
                     ) : (
                       <>
                         <div className="font-medium text-slate-900">
-                          {format(startDate, 'd MMMM yyyy', { locale: pl })}
+                          {eventDate(startDate)}
                         </div>
-                        {endDate && startDate.toDateString() !== endDate.toDateString() && (
+                        {endDate && dateRange && (
                           <div className="text-sm text-slate-500">
-                            do {format(endDate, 'd MMMM yyyy', { locale: pl })}
+                            do {eventDate(endDate)}
                           </div>
                         )}
                       </>
@@ -968,8 +966,8 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                     <div>
                       <div className="text-sm text-slate-500">Godzina</div>
                       <div className="font-medium text-slate-900">
-                        {format(startDate, 'HH:mm')}
-                        {endDate && !event.end_time_unknown && ` - ${format(endDate, 'HH:mm')}`}
+                        {eventClock(startDate)}
+                        {endDate && !event.end_time_unknown && ` - ${eventClock(endDate)}`}{zoneLabel}
                       </div>
                     </div>
                   </div>
@@ -1054,7 +1052,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
 
               {/* Quick action buttons */}
               <div className="mt-6 pt-6 border-t border-slate-200 space-y-3">
-                {event.event_type === 'platform' && !isClosed && !(isOngoing && !event.is_permanent) && ticketAction(true)}
+                {event.event_type === 'platform' && !isClosed && ticketAction(true)}
 
                 {event.can_register && !event.is_registered && !event.is_fully_booked && !isClosed && !['paid', 'platform'].includes(event.event_type) && !(isOngoing && !event.is_permanent) && (
                   <button
@@ -1093,15 +1091,17 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
 
                 <div className="grid grid-cols-1 sm:grid-cols-1 gap-3">
                   <Link
-                    href={`/moje-wydarzenia/${event.id}/rejestracje`}
+                    href={event.event_type === 'platform'
+                      ? `/bilety/organizator/zarzadzaj/${event.id}/zamowienia`
+                      : `/moje-wydarzenia/${event.id}/rejestracje`}
                     className="flex items-center justify-start gap-2 px-4 py-3 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors font-medium"
                   >
-                    {typeof event.registrations_count === 'number' && (
+                    {event.event_type !== 'platform' && typeof event.registrations_count === 'number' && (
                       <span className="px-1 py-0.2 rounded-full bg-primary-100 text-primary-700 text-sm">
                         {event.registrations_count}
                       </span>
                     )}
-                    Zarządzaj rejestracjami
+                    {event.event_type === 'platform' ? 'Zamówienia i bilety' : 'Zarządzaj rejestracjami'}
                   </Link>
 
                   <Link

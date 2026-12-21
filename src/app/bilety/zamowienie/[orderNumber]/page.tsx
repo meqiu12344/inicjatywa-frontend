@@ -8,15 +8,20 @@ import { FileText } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-import { canRefundOrder, isAwaitingPayment, isRefundPending, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
+import { canRefundOrder, isAwaitingPayment, isRefundPending, latePaymentState, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
+import { LatePaymentNotice } from '../../LatePaymentNotice';
+import { PurchaseTerms } from '../../PurchaseTerms';
+import { ticketStartLabel, type TicketStart } from '@/lib/ticketTime';
+import type { TicketPurchaseTerms } from '@/lib/ticketSales';
 import { PendingOrderActions } from '../../PendingOrderActions';
 import { useTicketDeadlines } from '../../useTicketDeadlines';
 import { formatPln } from '@/lib/utils/polish';
 
 interface OrderDetail extends ExistingPayment, RefundEligibility {
+  purchase_terms?: TicketPurchaseTerms | null;
   total: string;
   created_at: string;
-  event: { title: string; slug: string; start_date: string };
+  event: TicketStart & { title: string; slug: string };
   tickets: Array<{ status: string; ticket_code: string; ticket_type: { name: string; price: number } }>;
 }
 
@@ -50,7 +55,9 @@ export default function OrderDetailsPage({ params }: Props) {
     enabled: hydrated && isAuthenticated && !!user && /^[A-Za-z0-9_-]+$/.test(resolvedParams.orderNumber),
     staleTime: 0,
     gcTime: 0,
-    refetchInterval: query => isRefundPending(query.state.data) ? 15000
+    refetchOnWindowFocus: true,
+    refetchInterval: query => latePaymentState(query.state.data) === 'open' ? 60000
+      : isRefundPending(query.state.data) ? 15000
       : isAwaitingPayment(query.state.data?.status) ? 15000 : false,
   });
   useTicketDeadlines(data?.refund_deadline);
@@ -83,6 +90,12 @@ export default function OrderDetailsPage({ params }: Props) {
 
           {isLoading ? (
             <div className="text-gray-600">Ładowanie zamówienia...</div>
+          ) : data && latePaymentState(data) ? (
+            <div className="space-y-3">
+              <LatePaymentNotice order={data} />
+              {isError && <p role="alert" className="text-sm text-red-800">Nie udało się odświeżyć statusu.</p>}
+              <button type="button" className="text-sm underline" onClick={() => refetch()}>Odśwież status</button>
+            </div>
           ) : isError ? (
             <div role="alert">Nie udało się pobrać zamówienia. <button className="underline" onClick={() => refetch()}>Spróbuj ponownie</button></div>
           ) : data ? (
@@ -123,6 +136,15 @@ export default function OrderDetailsPage({ params }: Props) {
               
               <div className="text-sm text-gray-600">Suma: {formatPln(data.total)}</div>
               <div className="text-sm text-gray-600">Wydarzenie: {data.event.title}</div>
+              <p className="text-sm text-gray-600">{ticketStartLabel(data.event)}</p>
+              {data.purchase_terms?.accepted_at && (
+                <details>
+                  <summary className="cursor-pointer py-2 text-sm font-medium text-indigo-700 underline">
+                    Sprzedawca i warunki z chwili zamówienia
+                  </summary>
+                  <PurchaseTerms terms={data.purchase_terms} />
+                </details>
+              )}
               {canRefundOrder(data) && (
                 <p className="text-sm">Zgłoś zwrot przed {warsawTime(data.refund_deadline)} (czas polski).</p>
               )}

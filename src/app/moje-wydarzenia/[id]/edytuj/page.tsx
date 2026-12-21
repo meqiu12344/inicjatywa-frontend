@@ -1,5 +1,5 @@
 'use client';
-import { TICKET_SALES_ENABLED } from '@/lib/ticketSales';
+import { canConfigureTickets, TICKET_PILOT_ORIGIN, TICKET_TEST_ENABLED, type TicketEligibility } from '@/lib/ticketSales';
 
 import { useEffect, useState } from 'react';
 import type { KeyboardEvent, ClipboardEvent } from 'react';
@@ -122,6 +122,15 @@ export default function EditEventPage({ params }: Props) {
     enabled: !!eventId && event?.event_type === 'platform' && !!user,
     staleTime: 0,
   });
+  const { data: invitation } = useQuery<TicketEligibility>({
+    queryKey: ['ticket-eligibility', eventId, user?.id],
+    queryFn: async () => (await apiClient.get(`/tickets/organizer/event/${eventId}/eligibility/`)).data,
+    enabled: !!eventId && !!user && !!event && event.event_type !== 'platform'
+      && (TICKET_PILOT_ORIGIN || TICKET_TEST_ENABLED),
+    staleTime: 0, gcTime: 0, retry: false, refetchOnWindowFocus: true,
+  });
+  const eligibility = event?.event_type === 'platform' ? ticketInventory : invitation;
+  const canConfigure = canConfigureTickets(eligibility);
   const ticketTypes = ticketInventory?.ticket_types;
   const hasOpenReservations = ticketInventory?.has_open_reservations === true;
 
@@ -177,7 +186,7 @@ export default function EditEventPage({ params }: Props) {
   const isTicketsDisabled = watchEventType !== 'platform';
   const hasSoldTickets = (ticketTypes || []).some((t: any) => (t.quantity_sold ?? 0) > 0);
   const lockTicketType = event?.event_type === 'platform'
-    && (!TICKET_SALES_ENABLED || !ticketTypes || hasSoldTickets || hasOpenReservations);
+    && (!canConfigure || !ticketTypes || hasSoldTickets || hasOpenReservations);
 
   // ---- Date / time copy-paste support -------------------------------------
   // Native <input type="date|time"> do not accept pasted text in Chrome/Edge,
@@ -527,8 +536,8 @@ export default function EditEventPage({ params }: Props) {
 
   const updateMutation = useMutation({
     mutationFn: async (data: EditEventFormData) => {
-      if (!TICKET_SALES_ENABLED && event?.event_type !== 'platform' && data.event_type === 'platform') {
-        throw new Error('Sprzedaż przez platformę jest wyłączona.');
+      if (!canConfigure && event?.event_type !== 'platform' && data.event_type === 'platform') {
+        throw new Error('Nie można skonfigurować biletów IK dla tego wydarzenia. Odśwież formularz.');
       }
       const payload = {
         title: data.title,
@@ -703,12 +712,22 @@ export default function EditEventPage({ params }: Props) {
                         disabled={lockTicketType}
                       >
                         {EVENT_TYPE_CHOICES
-                          .filter(({ value }) => value !== 'platform' || TICKET_SALES_ENABLED || event?.event_type === 'platform')
+                          .filter(({ value }) => value !== 'platform' || canConfigure || event?.event_type === 'platform')
                           .filter(({ value }) => value !== 'unknown' || user?.is_staff || event?.event_type === 'unknown')
                           .map(({ value, label }) => (
                             <option key={value} value={value}>{label}</option>
                           ))}
                       </select>
+                      {eligibility?.has_signups && (
+                        <p className="mt-2 text-sm text-amber-800">Przed przejściem na bilety IK uzgodnij z obsługą, co zrobić z dotychczasowymi zapisami.</p>
+                      )}
+                      {canConfigure && !TICKET_TEST_ENABLED && (
+                        <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
+                          <strong>Wydarzenie objęte pilotażem IK</strong>
+                          <p className="mt-1">Połącz konto w <Link className="underline" href="/bilety/organizator/wyplaty">panelu wypłat</Link>. Wybierz bilety przez platformę, zapisz wydarzenie i dodaj rodzaje biletów. IK musi zatwierdzić dane sprzedawcy.</p>
+                          {eligibility?.checkout_mode === 'disabled' && <p className="mt-1 font-medium">Sprzedaż jest nadal wyłączona.</p>}
+                        </div>
+                      )}
                       {event?.event_type === 'platform' && hasSoldTickets && (
                         <p className="text-xs text-amber-700 mt-2">
                           Nie możesz zmienić rodzaju wydarzenia, ponieważ bilety zostały już sprzedane.
@@ -1254,7 +1273,7 @@ export default function EditEventPage({ params }: Props) {
                       <h2 className="text-lg font-semibold text-gray-900">Statystyki</h2>
                       <p className="text-sm text-gray-600">Podstawowe informacje o sprzedaży i ruchu</p>
                     </div>
-                    {TICKET_SALES_ENABLED && (
+                    {canConfigure && (
                       <Link href="/bilety/organizator/wyplaty" className="btn-secondary">
                         <BarChart3 className="w-4 h-4" />
                         Panel wypłat

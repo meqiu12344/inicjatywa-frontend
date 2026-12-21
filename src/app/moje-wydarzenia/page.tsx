@@ -8,7 +8,7 @@ import {
   Calendar, MapPin, Users, Edit, Trash2, Eye, 
   Plus, Search, Star, AlertCircle, Clock,
   ChevronLeft, ChevronRight, CalendarX, Megaphone,
-  FileText, EyeOff, Lock, CheckCircle,
+  FileText, EyeOff, Lock, CheckCircle, Ticket,
   ChevronDown, BarChart3, Settings, ScanLine
 } from 'lucide-react';
 import Link from 'next/link';
@@ -321,10 +321,22 @@ export default function MyEventsPage() {
 
                             {/* Stats */}
                             <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
-                              <div className="flex items-center gap-1.5 text-gray-400">
-                                <Users className="w-4 h-4" />
-                                <span>{event.registrations_count || 0} zapisanych</span>
-                              </div>
+                              {event.event_type === 'platform' ? (
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sky-200">
+                                  <Ticket className="h-4 w-4" aria-hidden />
+                                  {event.ticket_counts ? <>
+                                    <span>Kupujący {event.ticket_counts.buyers}</span>
+                                    <span>Zamówienia {event.ticket_counts.orders}</span>
+                                    <span>Bilety {event.ticket_counts.tickets}</span>
+                                    <span>Wejścia {event.ticket_counts.entries}</span>
+                                  </> : <span>Bilety IK</span>}
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-1.5 text-gray-400">
+                                  <Users className="w-4 h-4" />
+                                  <span>{event.registrations_count || 0} zapisanych</span>
+                                </div>
+                              )}
                               <div className="flex items-center gap-1.5 text-gray-400">
                                 <Eye className="w-4 h-4" />
                                 <span title="Wejścia w szczegóły wydarzenia z całego okresu; jedna sesja lub konto raz na 30 minut">{event.views_count ?? 0} wejść w szczegóły (łącznie)</span>
@@ -352,11 +364,14 @@ export default function MyEventsPage() {
                         Edytuj
                       </Link>
                       <Link
-                        href={`/moje-wydarzenia/${event.id}/rejestracje`}
+                        href={event.event_type === 'platform'
+                          ? `/bilety/organizator/zarzadzaj/${event.id}/zamowienia`
+                          : `/moje-wydarzenia/${event.id}/rejestracje`}
                         className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-gray-300 bg-gray-700/50 hover:bg-gray-700 rounded-lg transition-colors"
                       >
-                        <Users className="w-4 h-4" />
-                        Rejestracje
+                        {event.event_type === 'platform'
+                          ? <><Ticket className="w-4 h-4" />Zamówienia i bilety</>
+                          : <><Users className="w-4 h-4" />Rejestracje</>}
                       </Link>
                       <Link
                         href={`/moje-wydarzenia/${event.id}/statystyki`}
@@ -365,13 +380,13 @@ export default function MyEventsPage() {
                         <BarChart3 className="w-4 h-4" />
                         Statystyki
                       </Link>
-                      <Link
+                      {event.event_type === 'platform' && <Link
                         href={`/bilety/skaner/${event.id}`}
                         className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 rounded-lg transition-colors"
                       >
                         <ScanLine className="w-4 h-4" />
                         Skanuj bilety
-                      </Link>
+                      </Link>}
                       
                       {/* Status Dropdown */}
                       {getOrganizerStatus(event).allowed_transitions.some(value => value !== event.status) && (

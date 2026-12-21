@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import {
-  canResumePayment, isAwaitingPayment, resumeDestination, warsawTime, type ExistingPayment,
+  canResumePayment, isAwaitingPayment, latePaymentState, resumeDestination, warsawTime, type ExistingPayment,
 } from '@/lib/ticketSales';
 import { useTicketDeadlines } from './useTicketDeadlines';
 
@@ -37,7 +37,7 @@ export function PendingOrderActions({ order, dark = false }: { order: ExistingPa
         .map(key => client.invalidateQueries({ queryKey: [key] })));
     },
   });
-  if (!isAwaitingPayment(order.status)) return null;
+  if (latePaymentState(order) || !isAwaitingPayment(order.status)) return null;
 
   return (
     <div className={dark ? 'mt-4 space-y-3 text-sm text-gray-200' : 'space-y-3 rounded-lg bg-amber-50 p-4 text-sm text-amber-950'}>

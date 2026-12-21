@@ -6,7 +6,8 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { CheckCircle, Clock, AlertCircle } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
-import { isAwaitingPayment, isRefundPending, TICKET_SALES_ENABLED, TICKET_TEST_ENABLED, type ExistingPayment } from '@/lib/ticketSales';
+import { isAwaitingPayment, isRefundPending, latePaymentState, TICKET_SALES_ENABLED, TICKET_TEST_ENABLED, type ExistingPayment } from '@/lib/ticketSales';
+import { LatePaymentNotice } from '../LatePaymentNotice';
 import { PendingOrderActions } from '../PendingOrderActions';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 
@@ -34,21 +35,24 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
     staleTime: 0,
     gcTime: 0,
     retry: false,
-    refetchInterval: query => isRefundPending(query.state.data) ? 15000
+    refetchOnWindowFocus: true,
+    refetchInterval: query => latePaymentState(query.state.data) === 'open' ? 60000
+      : isRefundPending(query.state.data) ? 15000
       : isAwaitingPayment(query.state.data?.status) && query.state.dataUpdateCount < 15 ? 3000 : false,
   });
   const status = order.data?.status;
+  const late = latePaymentState(order.data);
   const refundPending = isRefundPending(order.data);
-  const paid = !order.isError && !refundPending && status === 'paid';
-  const waiting = isAwaitingPayment(status);
-  const stopped = status === 'cancelled' || status === 'expired' || status === 'failed';
+  const paid = !late && !order.isError && !refundPending && status === 'paid';
+  const waiting = !late && isAwaitingPayment(status);
+  const stopped = !late && !order.isError && (status === 'cancelled' || status === 'expired' || status === 'failed');
   const retryUrl = `/bilety/zakup/${cancelled ? 'anulowano' : 'sukces'}?order_number=${number}`;
   useEffect(() => {
     if (!status || waiting) return;
     for (const key of ['my-tickets', 'my-pending-orders', 'ticket-catalog', 'order-detail']) {
       void client.invalidateQueries({ queryKey: [key] });
     }
-  }, [status, waiting, client, refundPending]);
+  }, [status, waiting, client, refundPending, late]);
 
   let title = 'Sprawdzamy status płatności';
   let message = 'Poczekaj chwilę…';
@@ -69,7 +73,7 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
     message = TICKET_TEST_ENABLED ? 'Testowa płatność została potwierdzona. Nie pobraliśmy pieniędzy.' : 'Płatność została potwierdzona.';
   } else if (stopped) {
     title = status === 'failed' ? 'Płatność odrzucona' : status === 'expired' ? 'Zamówienie wygasło' : 'Zakup anulowany';
-    message = TICKET_SALES_ENABLED ? 'Możesz ponownie wybrać bilety.' : 'Sprawdź szczegóły swojego zamówienia.';
+    message = 'Jeśli pieniądze zostały pobrane, nie płać ponownie. Sprawdź status w sekcji „Moje bilety”.';
   } else if (waiting) {
     title = order.data?.payment_review && !order.data.can_cancel ? 'Płatność wymaga wyjaśnienia'
       : cancelled && order.data?.can_cancel ? 'Zamówienie nadal oczekuje na płatność' : 'Czekamy na potwierdzenie płatności';
@@ -82,13 +86,17 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
   const Icon = paid ? CheckCircle : waiting || refundPending || order.isLoading ? Clock : AlertCircle;
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 py-12 px-4 flex items-center justify-center">
-      <div className="max-w-lg bg-slate-800 border border-slate-700 rounded-2xl p-8 text-center text-slate-200">
+      <div className="min-w-0 max-w-lg bg-slate-800 border border-slate-700 rounded-2xl p-8 text-center text-slate-200">
         <Icon className={`w-12 h-12 mx-auto mb-6 ${paid ? 'text-green-400' : 'text-amber-400'}`} />
-        <div role="status">
-          <h1 className="text-2xl font-bold text-white mb-3">{title}</h1>
-          <p>{message}</p>
-          {order.data && <p className="mt-4 text-sm">{order.data.event.title} · {order.data.order_number}</p>}
-        </div>
+        {late && order.data ? (
+          <LatePaymentNotice order={order.data} variant="result" />
+        ) : (
+          <div role="status">
+            <h1 className="text-2xl font-bold text-white mb-3">{title}</h1>
+            <p>{message}</p>
+            {order.data && <p className="mt-4 text-sm">{order.data.event.title} · {order.data.order_number}</p>}
+          </div>
+        )}
         {cancelled && waiting && order.data && !order.isError && (!order.data.payment_review || order.data.can_cancel) && (
           <PendingOrderActions order={order.data} dark />
         )}
@@ -99,7 +107,7 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
           {stopped && TICKET_SALES_ENABLED && order.data && (
             <Link className="btn-primary" href={`/bilety/zakup/${order.data.event.id}`}>Wybierz bilety</Link>
           )}
-          {(waiting || refundPending || order.isError) && (
+          {(late === 'open' || waiting || refundPending || order.isError) && (
             <button type="button" className="underline" disabled={order.isFetching} onClick={() => order.refetch()}>Odśwież status</button>
           )}
           {order.data && <Link className="underline" href={`/bilety/zamowienie/${number}`}>Szczegóły zamówienia</Link>}

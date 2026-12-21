@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { DoorOpen, Plus, ScanLine, Copy, Check, ShieldAlert } from 'lucide-react';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
+import { entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -20,27 +21,41 @@ interface GateDevice {
   created_at: string;
 }
 
-interface GateListResponse {
+interface GateHistory {
+  id: number;
+  mode: string;
+  gate: string;
+  result: string;
+  label: string;
+  scanned_at: string;
+  received_at: string;
+}
+
+interface GateListResponse extends EntryWindow {
   devices: GateDevice[];
+  recent_scans: GateHistory[];
+  recent_conflicts: GateHistory[];
 }
 
 const formatDate = (value?: string | null) => {
   if (!value) return '—';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  return new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Europe/Warsaw' }).format(date) + ' (czas polski)';
 };
 
 export default function OrganizerGatesPage({ params }: Props) {
   const resolvedParams = use(params);
   const eventId = resolvedParams.eventId;
   const router = useRouter();
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, user } = useAuthStore();
+  const [copyMessage, setCopyMessage] = useState('');
+  const [conflicts, setConflicts] = useState(false);
   const hydrated = useHydration();
   const queryClient = useQueryClient();
 
   const [newName, setNewName] = useState('');
-  const [issuedToken, setIssuedToken] = useState<{ name: string; token: string } | null>(null);
+  const [issuedToken, setIssuedToken] = useState<{ id: number; name: string; token: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -51,12 +66,24 @@ export default function OrganizerGatesPage({ params }: Props) {
   }, [hydrated, isAuthenticated, router]);
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['gate-devices', eventId],
+    queryKey: ['gate-devices', eventId, user?.id],
     queryFn: async () => {
       const res = await apiClient.get(`/tickets/organizer/event/${eventId}/gates/`);
       return res.data as GateListResponse;
     },
-    enabled: isAuthenticated && !!eventId,
+    enabled: hydrated && isAuthenticated && !!eventId,
+    refetchInterval: 30_000,
+    gcTime: 0,
+  });
+
+  const revoke = useMutation({
+    mutationFn: (id: number) => apiClient.patch(`/tickets/organizer/event/${eventId}/gates/`, { device_id: id }),
+    onSuccess: (_, id) => {
+      if (issuedToken?.id === id) setIssuedToken(null);
+      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ['gate-devices', eventId] });
+    },
+    onError: (error) => setFormError(getErrorMessage(error, 'Nie udało się odłączyć bramki.')),
   });
 
   const createMutation = useMutation({
@@ -67,7 +94,7 @@ export default function OrganizerGatesPage({ params }: Props) {
       return res.data as { id: number; name: string; token: string };
     },
     onSuccess: (created) => {
-      setIssuedToken({ name: created.name, token: created.token });
+      setIssuedToken(created);
       setNewName('');
       setFormError(null);
       queryClient.invalidateQueries({ queryKey: ['gate-devices', eventId] });
@@ -88,13 +115,14 @@ export default function OrganizerGatesPage({ params }: Props) {
     }
   };
 
-  if (!hydrated) return null;
+  if (!hydrated || !isAuthenticated) return null;
 
   const devices = data?.devices ?? [];
+  const recent = (conflicts ? data?.recent_conflicts : data?.recent_scans) ?? [];
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-8">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap gap-3 items-center justify-between mb-6">
         <div className="flex items-center gap-2">
           <DoorOpen className="w-7 h-7 text-indigo-600" />
           <h1 className="text-2xl font-bold text-gray-900">Bramki skanujące</h1>
@@ -108,10 +136,20 @@ export default function OrganizerGatesPage({ params }: Props) {
         </Link>
       </div>
 
-      <p className="text-sm text-gray-600 mb-6">
-        Każda bramka ma własny token, którym uwierzytelnia się skaner. Token umożliwia skanowanie
-        biletów tego wydarzenia (również offline) bez logowania na konto organizatora.
-      </p>
+      <section className="mb-6 space-y-2 rounded-xl bg-indigo-50 p-4 text-sm text-indigo-950">
+        {data && <p className="font-semibold">{entryWindowLabel(data)}</p>}
+        <p>Wejście otwiera się 2 godziny przed startem, a przy samym dniu od północy.
+          Bez godziny zakończenia bilety obowiązują do końca ostatniego dnia.
+          Wydarzenia stałe wymagają połączenia z internetem.</p>
+        <p>Utwórz osobną bramkę dla każdego urządzenia. Przekaż obsłudze link i osobno token.
+          Pracownik może sprawdzać bilety bez logowania na Twoje konto.</p>
+        <button type="button" className="font-semibold text-indigo-700 underline" onClick={async () => {
+          const link = window.location.origin + '/bilety/skaner/' + eventId;
+          try { await navigator.clipboard.writeText(link); setCopyMessage('Skopiowano sam link.'); }
+          catch { setCopyMessage(link); }
+        }}>Kopiuj link do skanera</button>
+        <p role="status" className="break-all">{copyMessage}</p>
+      </section>
 
       {/* Issued token banner (shown once) */}
       {issuedToken && (
@@ -181,7 +219,7 @@ export default function OrganizerGatesPage({ params }: Props) {
           {devices.map((d) => (
             <li
               key={d.id}
-              className="flex items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-3"
+              className="flex flex-wrap items-center gap-3 justify-between rounded-xl border border-gray-200 bg-white px-4 py-3"
             >
               <div>
                 <p className="font-medium text-gray-900">{d.name}</p>
@@ -196,10 +234,30 @@ export default function OrganizerGatesPage({ params }: Props) {
               >
                 {d.is_active ? 'Aktywna' : 'Nieaktywna'}
               </span>
+              {d.is_active && <button type="button" disabled={revoke.isPending}
+                className="rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 disabled:opacity-50"
+                onClick={() => {
+                  if (window.confirm(`Wyłączyć bramkę „${d.name}”? Token przestanie działać. Najpierw wyślij skany. Urządzenie bez internetu może działać do 30 minut od pobrania listy.`)) revoke.mutate(d.id);
+                }}>Wyłącz bramkę</button>}
             </li>
           ))}
         </ul>
       )}
+
+      {data && <section className="mt-8 rounded-xl border border-gray-200 bg-white p-4">
+        <h2 className="font-semibold text-gray-900">Historia wejść</h2>
+        <p className="mb-3 text-sm text-gray-600">Do 20 ostatnich prób według czasu odbioru. Przy konflikcie liczy się pierwsze wejście potwierdzone na serwerze. Sprawdź odrzucone skany z obsługą.</p>
+        <div className="mb-3 flex flex-wrap gap-2">
+          {['Ostatnie skany', 'Konflikty offline'].map((title, i) => <button key={title} type="button"
+            className="rounded-lg border px-3 py-2 text-sm aria-pressed:bg-indigo-700 aria-pressed:text-white"
+            aria-pressed={conflicts === !!i} onClick={() => setConflicts(!!i)}>{title}</button>)}
+        </div>
+        {!recent.length && <p className="text-sm text-gray-500">{conflicts ? 'Brak konfliktów offline.' : 'Brak skanów.'}</p>}
+        <ul className="divide-y text-sm">{recent.map(row => <li key={row.id} className="py-2">
+          <strong className={row.result === 'admit' ? 'text-green-700' : 'text-red-700'}>{row.label}</strong> · {row.gate} · {row.mode}
+          <div className="text-gray-600">Skan {formatDate(row.scanned_at)} · odbiór {formatDate(row.received_at)}</div>
+        </li>)}</ul>
+      </section>}
 
       <div className="mt-8">
         <Link
