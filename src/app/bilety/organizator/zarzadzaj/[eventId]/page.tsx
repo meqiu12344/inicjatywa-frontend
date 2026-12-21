@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { SettlementPanel, type SettlementSummary } from '../../Settlement';
+import { TicketFeePreview } from '../../TicketFeePreview';
 import { Attendance } from '../../Attendance';
 import type { TicketCounts } from '@/types';
 import { TicketCheck, AlertTriangle, Ticket, Plus, Trash2, Pencil, X, Check, ScanLine, DoorOpen } from 'lucide-react';
@@ -232,6 +233,9 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
   };
 
   const ticketTypes = data?.ticket_types || [];
+  const previousPrice = Number(ticketTypes.find(type => type.id === editingId)?.price);
+  const editMinimum = Number(editFormData.price) === previousPrice
+    ? Math.min(previousPrice, MIN_NEW_TICKET_PRICE) : MIN_NEW_TICKET_PRICE;
 
   const totals = useMemo(() => {
     return ticketTypes.reduce(
@@ -343,10 +347,12 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Cena (min. {MIN_NEW_TICKET_PRICE} zł)</label>
+                        <label htmlFor="ticket-price" className="block text-sm font-medium text-gray-700 mb-2">Cena (min. {MIN_NEW_TICKET_PRICE} zł)</label>
                         <input
+                          id="ticket-price"
                           type="number"
                           step="0.01"
+                          max="999999.99"
                           required min={MIN_NEW_TICKET_PRICE} value={formData.price}
                           onChange={(e) => setFormData((prev) => ({ ...prev, price: e.target.value }))}
                           className="input w-full"
@@ -354,6 +360,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                         />
                       </div>
                     </div>
+                    <TicketFeePreview price={formData.price} />
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Opis</label>
                       <input
@@ -498,13 +505,13 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                               <input value={editFormData.name} onChange={(e) => setEditFormData((p) => ({ ...p, name: e.target.value }))} className="input w-full" />
                             </div>
                             <div>
-                              <label className="block text-sm font-medium text-gray-700 mb-1">Cena (PLN)</label>
-                              <input type="number" step="0.01" required
-                                min={Number(editFormData.price) === Number(type.price) ? Math.min(Number(type.price), MIN_NEW_TICKET_PRICE) : MIN_NEW_TICKET_PRICE}
+                              <label htmlFor="edit-ticket-price" className="block text-sm font-medium text-gray-700 mb-1">Cena (PLN)</label>
+                              <input id="edit-ticket-price" type="number" step="0.01" required max="999999.99" min={editMinimum}
                                 value={editFormData.price} onChange={(e) => setEditFormData((p) => ({ ...p, price: e.target.value }))} className="input w-full" />
                               <p className="mt-1 text-xs text-gray-600">Nowa cena musi wynosić co najmniej {MIN_NEW_TICKET_PRICE} zł.</p>
                             </div>
                           </div>
+                          <TicketFeePreview price={editFormData.price} minimum={editMinimum} />
                           <div>
                             <label className="block text-sm font-medium text-gray-700 mb-1">Opis</label>
                             <input value={editFormData.description} onChange={(e) => setEditFormData((p) => ({ ...p, description: e.target.value }))} className="input w-full" placeholder="Krótki opis" />

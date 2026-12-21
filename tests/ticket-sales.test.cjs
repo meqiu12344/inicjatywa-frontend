@@ -86,6 +86,10 @@ test('checkout only accepts a complete seller and the current refund window', ()
       email: 'bilety@example.org', address: 'Adres', withdrawal: 'Odstąpienie' },
   };
   assert.equal(currentTicketTerms(terms), true);
+  const next = { ...terms, version: 'IK-B2', participation: 'Stacjonarne', ends_at: null };
+  assert.equal(currentTicketTerms(next), true);
+  assert.equal(currentTicketTerms({ ...next, ends_at: 'unknown' }), false);
+  assert.equal(currentTicketTerms({ ...next, participation: '' }), false);
   assert.equal(currentTicketTerms(null), false);
   for (const patch of [
     { revision: null }, { revision: 'old' }, { seller: null }, { sections: [] },

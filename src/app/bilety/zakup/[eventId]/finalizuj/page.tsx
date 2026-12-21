@@ -243,9 +243,12 @@ function CheckoutForm({ params }: Props) {
                     const tt = data?.ticket_types.find((t) => t.id === item.ticket_type_id);
                     if (!tt) return null;
                     return (
-                      <li key={tt.id} className="flex justify-between">
-                        <span>{tt.name} × {item.quantity}</span>
-                        <span>{formatPln(item.quantity * parseFloat(tt.price))}</span>
+                      <li key={tt.id} className="flex justify-between gap-3">
+                        <div className="min-w-0 [overflow-wrap:anywhere]">
+                          <span>{tt.name} × {item.quantity}</span>
+                          {tt.description && <p className="whitespace-pre-line text-sm text-slate-600">{tt.description}</p>}
+                        </div>
+                        <span className="shrink-0">{formatPln(item.quantity * parseFloat(tt.price))}</span>
                       </li>
                     );
                   })}

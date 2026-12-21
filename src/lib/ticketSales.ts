@@ -81,6 +81,13 @@ export interface TicketPurchaseTerms {
   title: string;
   starts_at: string;
   start_time_unknown?: boolean;
+  ends_at?: string | null;
+  end_time_unknown?: boolean;
+  participation?: string;
+  location?: {
+    city: string; address: string; postal_code: string; region: string; country: string;
+  } | null;
+  items?: { id: number; name: string; description: string; price: string; quantity: number }[];
   accepted_at?: string;
   refund_before: string | null;
   refund_open: boolean;
@@ -101,6 +108,8 @@ export interface TicketPurchaseTerms {
 export function currentTicketTerms(terms?: TicketPurchaseTerms | null): terms is TicketPurchaseTerms {
   const seller = terms?.seller;
   return !!terms && !!seller && !!terms.version && /^[a-f0-9]{64}$/.test(terms.revision)
+    && (terms.version !== 'IK-B2' || (!!terms.participation &&
+      (terms.ends_at === null || Number.isFinite(offsetTime(terms.ends_at)))))
     && !!terms.title && !!terms.support && Number.isFinite(offsetTime(terms.starts_at))
     && typeof terms.refund_open === 'boolean' && (!terms.refund_open || offsetTime(terms.refund_before) > Date.now())
     && !!seller.name && !!seller.email && !!seller.address && !!seller.phone && !!seller.withdrawal
