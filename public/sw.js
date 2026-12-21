@@ -62,13 +62,16 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     if (!navigation) return (await cache.match(request)) || fresh(cache, request);
+    // Formularz GET bez nazwanych pól dodaje pusty „?”. Cache API rozróżnia
+    // ten adres i zwykły link do tej samej bramki. Parametry odrzucamy powyżej.
+    const gateUrl = new URL(url.pathname, url.origin).href;
     // Przy każdym połączeniu pobierz aktualną wersję ekranu.
     try {
-      const response = await fresh(cache, new Request(request.url, {credentials: 'omit'}));
+      const response = await fresh(cache, new Request(gateUrl, {credentials: 'omit'}));
       if (response.status < 500) return response;
-      return (await cache.match(request)) || response;
+      return (await cache.match(gateUrl)) || response;
     } catch {
-      return (await cache.match(request)) || (await cache.match('/bilety/skaner')) || Response.error();
+      return (await cache.match(gateUrl)) || (await cache.match('/bilety/skaner')) || Response.error();
     }
   })());
 });

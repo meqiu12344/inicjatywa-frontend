@@ -137,7 +137,7 @@ test('installing from a gate also prepares the picker and its JS for a cold offl
   const listeners = {}, cache = new Map();
   const origin = 'https://test.invalid';
   const self = { location: { origin }, addEventListener(key, fn) { listeners[key] = fn; } };
-  const key = request => new URL(request.url || request, origin).pathname;
+  const key = request => new URL(request.url || request, origin).href.slice(origin.length);
   const caches = { open: async () => ({
     put: async (req, res) => cache.set(key(req), res),
     match: async req => cache.get(key(req)),
@@ -168,4 +168,14 @@ test('installing from a gate also prepares the picker and its JS for a cold offl
     });
     assert.equal(await task, cache.get(path));
   }
+  // Browsers append an empty query when submitting the event number by GET.
+  listeners.fetch({
+    request: { url: origin + '/bilety/skaner/42?', method: 'GET', mode: 'navigate' },
+    respondWith(p) { task = p; },
+  });
+  assert.equal(await task, cache.get('/bilety/skaner/42'));
+  listeners.fetch({
+    request: { url: origin + '/bilety/skaner/42?test=1', method: 'GET', mode: 'navigate' },
+    respondWith() { assert.fail('scanner cache must ignore URLs containing parameters'); },
+  });
 });
