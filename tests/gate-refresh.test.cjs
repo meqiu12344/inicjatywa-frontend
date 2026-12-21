@@ -53,6 +53,44 @@ function device() {
   return { gate, open, apiClient, time, qr, list, navigator, window, document, values };
 }
 
+test('a short device clock lag waits for issue time without extending offline access', async () => {
+  const { gate, apiClient, list, time, window } = device();
+  const issued = time.now + 375;
+  const data = { ...list('ok'), generated_at: new Date(issued).toISOString() };
+  apiClient.get = async () => ({ data });
+  window.setTimeout = (resolve, ms) => {
+    assert.equal(gate.getCachedManifest(42), null);
+    assert.ok(ms >= 375 && ms <= 380);
+    time.now += ms;
+    resolve();
+  };
+  assert.equal((await gate.fetchManifest(42, 'test')).signing_enabled, true);
+  assert.equal(gate.getCachedManifest(42).valid_count, 1);
+  time.now = issued + 30 * 60_000;
+  assert.equal(gate.getCachedManifest(42), null);
+});
+
+test('a future list cannot be used with a stopped clock or excessive drift', async () => {
+  const { gate, apiClient, list, time, window } = device();
+  let timers = 0;
+  window.setTimeout = resolve => { timers++; resolve(); };
+  for (const lag of [400, 2001]) {
+    apiClient.get = async () => ({ data: { ...list('ok'), generated_at: new Date(time.now + lag).toISOString() } });
+    assert.equal((await gate.fetchManifest(42, 'test')).signing_enabled, false);
+    assert.equal(gate.getCachedManifest(42), null);
+  }
+  assert.equal(timers, 1);
+});
+
+test('revoking a gate while waiting for the clock cannot restore its list', async () => {
+  const { gate, apiClient, list, time, window } = device();
+  apiClient.get = async () => ({ data: { ...list('ok'), generated_at: new Date(time.now + 400).toISOString() } });
+  window.setTimeout = (resolve, ms) => { time.now += ms; gate.clearDeviceToken(42); resolve(); };
+  await assert.rejects(gate.fetchManifest(42, 'test'), gate.SupersededRefresh);
+  assert.equal(gate.getCachedManifest(42), null);
+  assert.equal(gate.getDeviceToken(42), null);
+});
+
 test('reconnection picks up a purchase and a refund before the next outage, then reopens offline', async () => {
   const { gate, open, apiClient, time, qr, list, navigator, window, document } = device();
   let requests = 0, pending, valid = ['returned'];
