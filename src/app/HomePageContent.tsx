@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { ArrowRight, Clock, MapPin, Search, Star, TrendingUp } from 'lucide-react';
+import { ArrowRight, Clock, Map, MapPin, Search, Star, TrendingUp } from 'lucide-react';
 import { CategoryGrid, EventSlider, GoldBanner } from '@/components/events';
 import AdBanner from '@/components/ads/AdBanner';
 import PopupAd from '@/components/ads/PopupAd';
@@ -65,23 +65,24 @@ function HeroSection() {
   };
 
   return (
-    <section className="relative bg-[#050B14] text-white overflow-hidden min-h-[90vh] lg:min-h-screen flex items-center">
+    <section className="relative bg-[#050B14] text-white overflow-hidden min-h-[90vh] lg:min-h-[min(90vh,calc(100vh-80px))] 2xl:min-h-[88vh] flex items-center">
       <PopupAd />
-      <div className="absolute inset-0 z-0"><HeroPolandMap /></div>
-      <div className="absolute inset-0 z-0 bg-gradient-to-r from-[#050B14] via-[#050B14]/80 to-transparent pointer-events-none" />
-      <div className="absolute inset-0 z-0 bg-gradient-to-t from-[#050B14] via-transparent to-transparent pointer-events-none" />
-      <div className="relative w-full max-w-7xl 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 2xl:px-12 py-12 lg:py-20 z-10 pointer-events-none">
-        <div className="max-w-3xl pointer-events-auto">
+      <div className="absolute inset-x-0 bottom-0 z-0 h-[380px] lg:h-full"><HeroPolandMap /></div>
+      <Link href="/mapa" prefetch={false} className="absolute bottom-6 left-1/2 -translate-x-1/2 lg:left-auto lg:right-8 lg:bottom-8 lg:translate-x-0 z-20 bg-[#050B14]/85 backdrop-blur-md px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap text-white border border-white/20 inline-flex min-h-11 items-center gap-2 shadow-xl hover:bg-primary-800">
+        <Map className="size-4 text-primary-300" aria-hidden /> Otwórz pełną mapę <ArrowRight className="size-4" aria-hidden />
+      </Link>
+      <div className="relative w-full max-w-7xl 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 2xl:px-12 pt-12 pb-[368px] lg:py-20 z-10 pointer-events-none">
+        <div className="max-w-3xl lg:max-w-[46vw] 2xl:max-w-3xl">
           <div className="inline-block mb-6 px-4 py-2 rounded-full border border-primary-500/30 bg-primary-900/30 backdrop-blur-md">
             <span className="text-sm font-medium tracking-wide text-primary-100">Odkrywaj świat katolickich wydarzeń</span>
           </div>
-          <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl 2xl:text-7xl font-bold tracking-tight mb-6 drop-shadow-xl">
+          <h1 className="font-display text-4xl sm:text-5xl lg:text-[4.65vw] lg:leading-none xl:text-6xl 2xl:text-7xl font-bold tracking-tight mb-6 drop-shadow-xl">
             Odkryj wydarzenia<span className="block text-primary-300">katolickie w Polsce</span>
           </h1>
           <p className="text-lg sm:text-xl 2xl:text-2xl text-slate-300 mb-8 max-w-2xl drop-shadow-md">
             Rekolekcje, pielgrzymki, spotkania modlitewne, koncerty i wiele więcej. Znajdź wydarzenia w swojej okolicy lub online.
           </p>
-          <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-3 max-w-xl">
+          <form onSubmit={handleSearch} className="pointer-events-auto flex flex-col sm:flex-row gap-3 max-w-xl">
             <div className="relative flex-1">
               <Search className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input value={cityInput} onChange={(event) => setCityInput(event.target.value)} placeholder="Szukaj wydarzeń..." className="w-full pl-12 pr-4 py-3 bg-white/10 border border-white/20 text-white placeholder-slate-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-400 backdrop-blur-md shadow-2xl" />
@@ -90,7 +91,7 @@ function HeroSection() {
               Szukaj <ArrowRight className="w-5 h-5" />
             </button>
           </form>
-          <a href="#okolica" className="mt-4 inline-flex items-center gap-2 min-h-11 rounded-lg text-sm font-semibold text-primary-100 hover:text-white hover:underline underline-offset-4">
+          <a href="#okolica" className="pointer-events-auto mt-4 inline-flex items-center gap-2 min-h-11 rounded-lg text-sm font-semibold text-primary-100 hover:text-white hover:underline underline-offset-4">
             <MapPin className="h-4 w-4" aria-hidden /> Wydarzenia w okolicy
           </a>
         </div>

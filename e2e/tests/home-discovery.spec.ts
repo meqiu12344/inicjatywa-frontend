@@ -23,6 +23,12 @@ const scopes = [
 ] as const;
 const cityError = 'Nie udało się ustalić położenia. Sprawdź nazwę miejscowości i spróbuj ponownie.';
 
+test.beforeEach(async ({ page }) => {
+  await page.route(url => url.hostname.endsWith('tile.openstreetmap.org'), route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>',
+  }));
+});
+
 function event(id: number, title: string) {
   return {
     id, title, slug: 'spotkanie-' + id, place: 'Kraków', start: new Date(Date.now() + 86400_000).toISOString(),
@@ -46,13 +52,21 @@ async function guest(page: Page) {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const url = new URL(req.url());
+    const params = url.searchParams;
+    // Mapa Polski w nagłówku ładuje publiczne dane niezależnie od wyboru okolicy.
+    if (url.pathname === base + 'map/' && req.method() === 'GET' && !req.headers().authorization &&
+        params.get('scope') === 'all' && params.get('page') === '1' && !params.has('city') && !params.has('radius_km')) {
+      return route.fulfill({ headers, json: {
+        owner_id: null, has_preferences: false, city: '', center: null, events: [], next: null,
+      } });
+    }
     if (url.pathname !== local || req.method() !== 'GET' || req.headers().authorization) {
       privateCalls.push(req.method() + ' ' + url.pathname);
       return route.fulfill({ status: 403, headers, json: {} });
     }
-    const city = url.searchParams.get('city') || '';
-    const radius = url.searchParams.get('radius_km') || '';
-    const scope = url.searchParams.get('scope') || '';
+    const city = params.get('city') || '';
+    const radius = params.get('radius_km') || '';
+    const scope = params.get('scope') || '';
     requests.push({ city, radius, scope });
     if (city === 'Nieznanowo') return route.fulfill({ status: 400, headers, json: { city: cityError } });
     const index = scopes.findIndex(([key]) => key === scope);

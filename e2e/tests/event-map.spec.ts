@@ -112,9 +112,17 @@ test('Mapa na stronie głównej zachowuje okolicę i obsługuje wspólny adres',
     contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>',
   }));
   await page.route(url => url.pathname.startsWith('/api/auth/initiative/'), route => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    const url = new URL(route.request().url());
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const url = new URL(req.url());
     const params = url.searchParams;
+    // Oddzielamy mapę Polski w nagłówku od mapy okolicy i jej filtrów.
+    if (url.pathname === '/api/auth/initiative/map/' && req.method() === 'GET' && !req.headers().authorization &&
+        params.get('scope') === 'all' && params.get('page') === '1' && !params.has('city') && !params.has('radius_km')) {
+      return route.fulfill({ headers, json: {
+        owner_id: null, has_preferences: false, city: '', center: null, events: [gdansk], next: null,
+      } });
+    }
     if (params.get('city') !== 'Kraków' || params.get('radius_km') !== '10') {
       return route.fulfill({ status: 400, headers, json: {} });
     }

@@ -1,3 +1,22 @@
+/* Keep the hero gradients below Leaflet controls and the map attribution. */
+.heroMap :global(.leaflet-map-pane) {
+  isolation: isolate;
+}
+.heroMap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 800;
+  pointer-events: none;
+  background: linear-gradient(to bottom, #050b14, transparent 56px),
+              linear-gradient(to top, #050b14, transparent 96px);
+}
+@media (min-width: 1024px) {
+  .heroMap::after {
+    background: linear-gradient(to right, #050b14, #050b14cc 46%, transparent 72%),
+                linear-gradient(to top, #050b14, transparent 96px);
+  }
+}
 :global(.leaflet-marker-icon).pin {
   display: grid;
   place-items: center;

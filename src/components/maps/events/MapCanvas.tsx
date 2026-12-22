@@ -5,6 +5,7 @@ import { Maximize2 } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { MapEvent, Point } from '@/lib/api/eventMap';
+import { groupEvents, zoomGroup } from './groups';
 import styles from './map.module.css';
 
 type Props = {
@@ -14,34 +15,6 @@ type Props = {
   selected: number;
   onPick: (ids: number[]) => void;
 };
-type Group = { point: L.Point; events: MapEvent[] };
-
-// Group in projected (world) pixels so dragging the map never reshuffles markers.
-function groupEvents(map: L.Map, events: MapEvent[]) {
-  const size = 48;
-  const cells = new Map<string, Group[]>();
-  const groups: Group[] = [];
-  for (const event of events) {
-    const point = map.project(event);
-    const x = Math.floor(point.x / size);
-    const y = Math.floor(point.y / size);
-    let match: Group | undefined;
-    for (let dx = -1; dx <= 1 && !match; dx++) {
-      for (let dy = -1; dy <= 1 && !match; dy++) {
-        match = cells.get((x + dx) + ':' + (y + dy))?.find(g => point.distanceTo(g.point) < size);
-      }
-    }
-    if (match) {
-      match.events.push(event);
-    } else {
-      const group = { point, events: [event] };
-      groups.push(group);
-      const key = x + ':' + y;
-      cells.set(key, [...(cells.get(key) ?? []), group]);
-    }
-  }
-  return groups;
-}
 
 const symbols = {
   music: 'M9 18V5l12-3v13M9 18a3 3 0 1 1-3-3h3M21 15a3 3 0 1 1-3-3h3',
@@ -134,14 +107,7 @@ export default function MapCanvas({ events, center, radius, selected, onPick }: 
         marker.getElement()?.setAttribute('aria-label', title);
         marker.getElement()?.setAttribute('aria-pressed', String(active));
         marker.on('click', () => {
-          if (points.length > 1 && map.getZoom() < 18) {
-            const bounds = L.latLngBounds(points.map(e => L.latLng(e.lat, e.lng)));
-            if (!bounds.getNorthEast().equals(bounds.getSouthWest())) {
-              const zoom = Math.max(map.getZoom() + 1, map.getBoundsZoom(bounds, false, L.point(90, 90)));
-              map.setView(bounds.getCenter(), Math.min(18, zoom), { animate: false });
-              return;
-            }
-          }
+          if (zoomGroup(map, points)) return;
           // Co-located events remain reachable via the card arrows, even at max zoom.
           handler.current(points.map(e => e.id));
         });
