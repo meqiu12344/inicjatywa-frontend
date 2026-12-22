@@ -29,7 +29,7 @@ async function scanner(t, organizer = false, overrides = {}) {
   };
   const mocks = {
     react: { ...React, use: params => params },
-    'next/dynamic': () => props => { camera = props; return null; },
+    '@/components/QRScanner': props => { camera = props; return null; },
     'next/link': props => React.createElement('a', props),
     '@/lib/auth/store': { useHydration: () => true, useAuthStore: () => organizer },
     '@/lib/api/client': { apiClient: { post: (path, body) => send(path, body.code) } },
