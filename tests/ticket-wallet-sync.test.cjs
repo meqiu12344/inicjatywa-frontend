@@ -37,7 +37,7 @@ const mocks = {
   'next/navigation': { useRouter: () => ({}) },
   'next/link': props => React.createElement('a', props),
   'react-hot-toast': { error() {} },
-  qrcode: { toDataURL: async () => 'data:image/png;base64,QUJD' },
+  '@/lib/ticketQr': load('src/lib/ticketQr.ts'),
   '@/lib/api/client': { apiClient: mockApi },
   '@/lib/utils/polish': polish, '@/lib/ticketSales': sales,
   '@/lib/gate/entryWindow': load('src/lib/gate/entryWindow.ts'),

@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Calendar, MapPin, QrCode } from 'lucide-react';
 import { ticketStartLabel } from '@/lib/ticketTime';
-import QRCode from 'qrcode';
+import { ticketQrUrl } from '@/lib/ticketQr';
 import { isRefundPending, ticketQrPayload, warsawTime, type RefundInfo } from '@/lib/ticketSales';
 import { apiClient } from '@/lib/api/client';
 import { entryEnded, entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
@@ -83,7 +83,7 @@ export default function TicketViewPage({ params }: Props) {
     setQr(null);
     if (!hydrated || !isAuthenticated || !qrPayload) return;
     let active = true;
-    QRCode.toDataURL(qrPayload, { width: 320, margin: 4 })
+    ticketQrUrl(qrPayload)
       .then(url => { if (active) setQr({ payload: qrPayload, url }); })
       .catch(() => { if (active) setQr(null); });
     return () => { active = false; };
@@ -109,7 +109,7 @@ export default function TicketViewPage({ params }: Props) {
   return (
     <div className="min-h-screen bg-gray-50 py-12 px-4">
       <div className="max-w-3xl mx-auto">
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8">
+        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 sm:p-8">
           <div className="flex items-center gap-3 mb-6">
             <QrCode className="w-8 h-8 text-indigo-600" />
             <h1 className="text-3xl font-bold text-gray-900">Podgląd biletu</h1>
@@ -134,9 +134,9 @@ export default function TicketViewPage({ params }: Props) {
               ) : qrPayload ? (
                 <div className="flex items-center justify-center">
                   {qr?.payload === qrPayload ? (
-                    <img src={qr.url} alt="Kod QR biletu" className="w-48 h-48" />
+                    <img src={qr.url} alt="Kod QR biletu" width={276} height={276} className="h-auto max-w-full" />
                   ) : (
-                    <div className="w-48 h-48 flex items-center justify-center bg-gray-100 rounded">
+                    <div className="w-[276px] max-w-full aspect-square flex items-center justify-center bg-gray-100 rounded">
                       <QrCode className="w-16 h-16 text-gray-400" />
                     </div>
                   )}
