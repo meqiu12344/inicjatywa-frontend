@@ -7,6 +7,15 @@ const crypto = require('node:crypto');
 const ts = require('typescript');
 
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+test('czytnik QR jest zależnością pierwszego ekranu, zanim bramka przejdzie offline', () => {
+  // Osobny import next/dynamic wymagał dodatkowego pliku dopiero po połączeniu bramki.
+  const page = read('src/app/bilety/skaner/[eventId]/page.tsx');
+  const source = ts.createSourceFile('page.tsx', page, ts.ScriptTarget.Latest, true);
+  assert.ok(source.statements.some(statement => ts.isImportDeclaration(statement)
+    && statement.moduleSpecifier.text === '@/components/QRScanner'
+    && statement.importClause?.name && !statement.importClause.isTypeOnly));
+});
+
 const scanner = ts.transpileModule(read('src/lib/gate/scanner.ts'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;

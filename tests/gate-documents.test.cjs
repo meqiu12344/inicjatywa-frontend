@@ -73,7 +73,7 @@ async function view(t, options) {
   let camera;
   const Page = loadPage({
     react: { ...React, use: params => params },
-    'next/dynamic': () => props => { camera = props; return null; },
+    '@/components/QRScanner': props => { camera = props; return null; },
     'next/link': props => React.createElement('a', props),
     '@/lib/auth/store': { useHydration: () => true, useAuthStore: () => !!options.organizer },
     '@/lib/api/client': { apiClient: f.apiClient },

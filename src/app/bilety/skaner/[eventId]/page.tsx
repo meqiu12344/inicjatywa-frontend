@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef, use } from 'react';
-import dynamic from 'next/dynamic';
+// Czytnik musi być częścią strony zapisanej offline, także przed połączeniem bramki.
+// Dostęp do aparatu następuje dopiero po zamontowaniu komponentu w przeglądarce.
+import QRScanner from '@/components/QRScanner';
 import Link from 'next/link';
 import { entryWindowLabel } from '@/lib/gate/entryWindow';
 import { ScanLine, CheckCircle, XCircle, Camera, Keyboard, Wifi, WifiOff, Settings, RefreshCw, IdCard, Ban } from 'lucide-react';
@@ -10,9 +12,6 @@ import { useAuthStore, useHydration } from '@/lib/auth/store';
 import * as gate from '@/lib/gate/scanner';
 import toast from 'react-hot-toast';
 import { TICKET_FORMS, pluralPl } from '@/lib/utils/polish';
-
-// Obsługa aparatu wymaga przeglądarki.
-const QRScanner = dynamic(() => import('@/components/QRScanner'), { ssr: false });
 
 type ScanPhase = 'scanning' | 'manual' | 'setup' | 'loading' | 'document' | 'denied' | 'success' | 'error';
 
@@ -158,7 +157,7 @@ function GateScanner({ eventId }: { eventId: number }) {
     let active = true;
     let reply: MessagePort | null = null;
     const prepare = async () => {
-      await Promise.all([navigator.serviceWorker.register('/sw.js'), import('@/components/QRScanner')]);
+      await navigator.serviceWorker.register('/sw.js');
       const registration = await navigator.serviceWorker.ready;
       if (!active || !registration.active) return;
       const resources = performance.getEntriesByType('resource').map(item => item.name)
