@@ -48,6 +48,7 @@ export interface CreateEventPaymentData {
     price: number;
     quantity: number;
     description?: string;
+    required_document?: string;
     max_per_order?: number;
   }[];
 }

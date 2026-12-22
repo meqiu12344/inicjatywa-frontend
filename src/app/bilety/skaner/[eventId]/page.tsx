@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef, use } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { entryWindowLabel } from '@/lib/gate/entryWindow';
-import { ScanLine, CheckCircle, XCircle, Camera, Keyboard, Wifi, WifiOff, Settings, RefreshCw } from 'lucide-react';
+import { ScanLine, CheckCircle, XCircle, Camera, Keyboard, Wifi, WifiOff, Settings, RefreshCw, IdCard, Ban } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/lib/auth/store';
 import * as gate from '@/lib/gate/scanner';
@@ -14,7 +14,18 @@ import { TICKET_FORMS, pluralPl } from '@/lib/utils/polish';
 // Obsługa aparatu wymaga przeglądarki.
 const QRScanner = dynamic(() => import('@/components/QRScanner'), { ssr: false });
 
-type ScanPhase = 'scanning' | 'manual' | 'setup' | 'loading' | 'success' | 'error';
+type ScanPhase = 'scanning' | 'manual' | 'setup' | 'loading' | 'document' | 'denied' | 'success' | 'error';
+
+interface DocumentPrompt {
+  eventId: number;
+  token: string | null;
+  code: string;
+  tid: string;
+  type: string;
+  required_document: string;
+  unitPrice?: string;
+  offline: boolean;
+}
 
 function canChangeInput(phase: ScanPhase) {
   return phase === 'scanning' || phase === 'manual' || phase === 'setup';
@@ -49,6 +60,11 @@ function conflictNotice({ duplicates, rejected, review }: { duplicates: number; 
 export default function TicketScannerPage({ params }: Props) {
   const resolvedParams = use(params);
   const eventId = Number(resolvedParams.eventId);
+  // Nie przenoś niedokończonej kontroli ani odpowiedzi API między wydarzeniami.
+  return <GateScanner key={eventId} eventId={eventId} />;
+}
+
+function GateScanner({ eventId }: { eventId: number }) {
   const hydrated = useHydration();
   const isOrganizer = useAuthStore((state) => state.can('isOrganizer'));
   const signedIn = useAuthStore((state) => state.isAuthenticated);
@@ -64,6 +80,12 @@ export default function TicketScannerPage({ params }: Props) {
   const [errorMessage, setErrorMessage] = useState('');
   const [ticketDetails, setTicketDetails] = useState<TicketDetails | null>(null);
   const [scanCount, setScanCount] = useState(0);
+  const [prompt, setPrompt] = useState<DocumentPrompt | null>(null);
+  const promptHeading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (phase === 'document') promptHeading.current?.focus();
+  }, [phase]);
 
   // Manual code input
   const [manualCode, setManualCode] = useState('');
@@ -81,6 +103,20 @@ export default function TicketScannerPage({ params }: Props) {
   const [syncWarning, setSyncWarning] = useState('');
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [offlinePage, setOfflinePage] = useState<'waiting' | 'ready' | 'failed'>('waiting');
+
+  useEffect(() => {
+    if (phase !== 'document' || !prompt) return;
+    const invalidate = () => {
+      if (currentPhase.current !== 'document') return;
+      if (prompt.token === gate.getDeviceToken(eventId) && (prompt.token || isOrganizer)) return;
+      setPrompt(null);
+      setErrorMessage('Zmieniło się połączenie z bramką. Zeskanuj bilet ponownie.');
+      setPhase('error');
+    };
+    invalidate();
+    window.addEventListener('storage', invalidate);
+    return () => window.removeEventListener('storage', invalidate);
+  }, [eventId, gateToken, isOrganizer, phase, prompt, setPhase]);
 
   const toggleInput = (mode: 'manual' | 'setup') => {
     if (syncing || !canChangeInput(currentPhase.current)) return;
@@ -311,18 +347,43 @@ export default function TicketScannerPage({ params }: Props) {
   }, [eventId, setPhase]);
 
   const processTicket = useCallback(
-    async (code: string, source: 'scanning' | 'manual') => {
+    async (code: string, source: 'scanning' | 'manual' | 'document') => {
       if (currentPhase.current !== source) return;
-      if (!isOrganizer && !gate.getDeviceToken(eventId)) return;
+      code = code.trim();
+      const token = gate.getDeviceToken(eventId);
+      const decision = source === 'document' ? prompt : null;
+      if (source === 'document' && (!decision || decision.eventId !== eventId ||
+          decision.code !== code || decision.token !== token || (!token && !isOrganizer))) {
+        setPrompt(null);
+        setErrorMessage('Zmieniło się połączenie z bramką. Zeskanuj bilet ponownie.');
+        setPhase('error');
+        return;
+      }
+      if (!isOrganizer && !token) return;
       setPhase('loading');
+      setPrompt(null);
       setManualCode('');
       setErrorMessage('');
       setTicketDetails(null);
 
+      const askForDocument = (type?: string, documentName?: string, tid?: string, offline = false, price?: string) => {
+        if (typeof type !== 'string' || !type.trim() || typeof documentName !== 'string' ||
+            !documentName.trim() || typeof tid !== 'string' || !tid || decision || gate.getDeviceToken(eventId) !== token) {
+          setErrorMessage('Nie udało się potwierdzić wymagań biletu. Zeskanuj go ponownie.');
+          setPhase('error');
+          return;
+        }
+        const unitPrice = typeof price === 'string' && /^\d+\.\d{2}$/.test(price) ? price.replace('.', ',') : undefined;
+        setPrompt({ eventId, code, token, tid, type, required_document: documentName, offline, unitPrice });
+        setPhase('document');
+      };
+
       // ── GATE MODE: pojedynczy atomowy skan + obsługa offline ──
-      if (gate.getDeviceToken(eventId)) {
+      if (token) {
         try {
-          const outcome = await gate.scan(eventId, code, { online: navigator.onLine });
+          const outcome = await gate.scan(eventId, code, {
+            online: navigator.onLine, confirmation: decision || undefined,
+          });
           if (!gate.getDeviceToken(eventId)) {
             setGateToken(null);
             setGateInfo(null);
@@ -334,6 +395,12 @@ export default function TicketScannerPage({ params }: Props) {
           }
           setPendingCount(gate.getQueueLength(eventId));
           if (!gate.getCachedManifest(eventId)) setManifestInfo(null);
+
+          if (outcome.result === 'document_required') {
+            askForDocument(outcome.ticket?.type, outcome.ticket?.required_document, outcome.ticket?.tid,
+              outcome.offline, outcome.ticket?.unit_price);
+            return;
+          }
 
           const details: TicketDetails = {
             attendee_name: outcome.ticket?.attendee,
@@ -372,6 +439,17 @@ export default function TicketScannerPage({ params }: Props) {
         });
 
         const data = verifyRes.data;
+        // Po decyzji ponownie sprawdź ten sam bilet i obowiązujący dokument.
+        if (decision && (decision.tid !== data.ticket_code || decision.type !== data.ticket_type ||
+            decision.required_document !== data.required_document || gate.getDeviceToken(eventId))) {
+          setErrorMessage('Dane biletu lub bramki uległy zmianie. Zeskanuj bilet ponownie.');
+          setPhase('error');
+          return;
+        }
+        if (data.required_document && !decision) {
+          askForDocument(data.ticket_type, data.required_document, data.ticket_code, false, data.unit_price);
+          return;
+        }
         const details: TicketDetails = {
           attendee_name: data.attendee_name,
           ticket_code: data.ticket_code,
@@ -381,7 +459,9 @@ export default function TicketScannerPage({ params }: Props) {
         };
 
         // Step 2: Mark as used
-        const markRes = await apiClient.post('/tickets/mark-used/', { code: data.ticket_code || code, event_id: eventId });
+        const markRes = await apiClient.post('/tickets/mark-used/', {
+          code: data.ticket_code || code, event_id: eventId, ...(decision && { document_verified: true }),
+        });
 
         if (markRes.data?.success) {
           setTicketDetails(details);
@@ -415,7 +495,7 @@ export default function TicketScannerPage({ params }: Props) {
         setPhase('error');
       }
     },
-    [eventId, isOrganizer, setPhase]
+    [eventId, isOrganizer, prompt, setPhase]
   );
 
   const handleScan = useCallback(
@@ -429,10 +509,16 @@ export default function TicketScannerPage({ params }: Props) {
   };
 
   const handleScanNext = () => {
-    if (currentPhase.current !== 'success' && currentPhase.current !== 'error') return;
+    if (!['success', 'error', 'denied'].includes(currentPhase.current)) return;
     setPhase('scanning');
     setErrorMessage('');
     setTicketDetails(null);
+  };
+
+  const denyEntry = () => {
+    if (currentPhase.current !== 'document') return;
+    setPrompt(null);
+    setPhase('denied');
   };
 
   // Auth loading
@@ -520,7 +606,42 @@ export default function TicketScannerPage({ params }: Props) {
   const inputDisabled = syncing || !canChangeInput(phase);
 
   return (
-    <div className="min-h-screen bg-gray-900 flex flex-col relative">
+    <>
+    {phase === 'document' && prompt && (
+      <section role="alertdialog" aria-modal="true" aria-labelledby="check-heading" aria-describedby="check-details"
+        onKeyDown={event => { if (event.key === 'Escape') denyEntry(); }}
+        className="fixed inset-0 z-50 overflow-y-auto bg-amber-100 px-5 py-6 text-amber-950">
+        <div className="mx-auto flex min-h-full max-w-sm flex-col justify-center gap-5">
+          <div className="text-center">
+            <IdCard className="mx-auto mb-2 h-14 w-14" aria-hidden="true" />
+            <h2 id="check-heading" ref={promptHeading} tabIndex={-1}
+              className="text-3xl font-bold outline-none">Sprawdź dokument</h2>
+            <p className="mt-2 text-sm">{prompt.offline ? 'Offline · ' : ''}Wejście czeka na Twoją decyzję.</p>
+          </div>
+          <div id="check-details" className="space-y-3 rounded-2xl bg-white/80 p-5 [overflow-wrap:anywhere]">
+            <p className="text-lg font-semibold">{prompt.type}
+              {prompt.unitPrice && <span className="whitespace-nowrap"> · {prompt.unitPrice} zł</span>}
+            </p>
+            <div className="border-t border-amber-200 pt-3">
+              <p className="text-sm">Poproś o okazanie dokumentu</p>
+              <p className="mt-1 text-xl font-bold">{prompt.required_document}</p>
+            </div>
+            <p className="text-sm">Sprawdź ważność dokumentu i uprawnienie do tego biletu. Nie zapisuj danych z dokumentu.</p>
+          </div>
+          <div className="space-y-3">
+            <button type="button" onClick={() => void processTicket(prompt.code, 'document')}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-3 py-4 text-lg font-bold text-white active:bg-emerald-950">
+              <CheckCircle aria-hidden="true" /> Potwierdź i wpuść
+            </button>
+            <button type="button" onClick={denyEntry}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-red-800 bg-white px-3 py-3 text-lg font-bold text-red-800 active:bg-red-50">
+              <Ban aria-hidden="true" /> Odmów wejścia
+            </button>
+          </div>
+        </div>
+      </section>
+    )}
+    <div inert={phase === 'document'} className="min-h-screen bg-gray-900 flex flex-col relative">
       {/* Header */}
       <div className="bg-gray-900/90 backdrop-blur-sm px-4 py-3 flex flex-wrap gap-y-2 items-center justify-between z-10 border-b border-gray-700">
         <div className="flex items-center gap-2">
@@ -714,6 +835,22 @@ export default function TicketScannerPage({ params }: Props) {
           </div>
         )}
 
+        {phase === 'denied' && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-gray-900/95 p-5 text-center text-white">
+            <div className="my-auto max-w-sm">
+              <Ban className="mx-auto mb-3 h-16 w-16 text-red-300" aria-hidden="true" />
+              <div role="status">
+                <h2 className="text-3xl font-bold">Odmowa wejścia</h2>
+                <p className="mt-2">Bilet nie został wykorzystany. Można go zeskanować ponownie po okazaniu dokumentu.</p>
+              </div>
+              <button type="button" onClick={handleScanNext}
+                className="mt-6 w-full rounded-xl bg-white px-3 py-4 text-lg font-bold text-gray-900">
+                Skanuj kolejny
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Success overlay */}
         {phase === 'success' && (
           <div className="absolute inset-0 bg-green-600/95 backdrop-blur-sm flex items-center justify-center z-20">
@@ -812,5 +949,6 @@ export default function TicketScannerPage({ params }: Props) {
         </Link>
       </div>
     </div>
+    </>
   );
 }

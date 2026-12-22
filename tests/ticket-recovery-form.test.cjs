@@ -49,6 +49,7 @@ test('formularz po utracie odpowiedzi najpierw sprawdza zamówienie, również p
     throw Error('offline');
   } };
   const Checkout = load('src/app/bilety/zakup/[eventId]/finalizuj/page.tsx', {
+    '@/app/bilety/TicketDocument': load('src/app/bilety/TicketDocument.tsx'),
     react: { ...React, use: params => params }, 'next/navigation': { useRouter: () => router },
     'next/link': props => React.createElement('a', props),
     '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: async () => {} }) },

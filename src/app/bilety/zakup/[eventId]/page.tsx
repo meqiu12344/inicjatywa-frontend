@@ -1,5 +1,7 @@
 'use client';
 
+import { TicketDocumentNotice } from '@/app/bilety/TicketDocument';
+
 import { useMemo, useState, useEffect, use } from 'react';
 import { catalogTime, useTicketCatalog } from '../../useTicketCatalog';
 import { useRouter } from 'next/navigation';
@@ -168,11 +170,12 @@ export default function EventTicketsPage({ params }: Props) {
                 {data.ticket_types.map((tt) => (
                   <div key={tt.id} className="border rounded-lg p-4">
                     <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                      <div>
+                      <div className="min-w-0">
                         <div className="text-lg font-semibold text-gray-900">{tt.name}</div>
                         {tt.description && (
                           <div className="text-sm text-gray-600 mt-1">{tt.description}</div>
                         )}
+                        <TicketDocumentNotice name={tt.required_document} />
                         <div aria-live="polite" className="text-sm text-gray-500 mt-1">
                           Dostępne: {tt.quantity_available} · Limit na zamówienie: {tt.max_per_order}
                         </div>

@@ -35,6 +35,7 @@ import { useTicketDeadlines } from '@/app/bilety/useTicketDeadlines';
 
 import { RefundNotice } from '@/app/bilety/RefundNotice';
 import { TicketSync, ticketSyncOptions, useTicketSync } from '@/app/bilety/TicketSync';
+import { TicketDocumentNotice } from '@/app/bilety/TicketDocument';
 
 interface UserTicket extends RefundEligibility {
   id: number;
@@ -50,6 +51,7 @@ interface UserTicket extends RefundEligibility {
     id: number;
     name: string;
     price: number;
+    required_document?: string;
   };
   event: EntryWindow & {
     id: number;
@@ -224,8 +226,9 @@ export default function MyTicketsPage() {
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
+      const documentLines = ticket.ticket_type.required_document?.trim().match(/.{1,45}(?:\s+|$)|.{1,45}/gu) ?? [];
       canvas.width = 600;
-      canvas.height = 800;
+      canvas.height = 800 + documentLines.length * 24;
 
       // Background gradient
       const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
@@ -285,17 +288,24 @@ export default function MyTicketsPage() {
       // Ticket type
       ctx.fillStyle = '#d1d5db';
       ctx.font = '16px system-ui, sans-serif';
-      ctx.fillText(`Typ: ${ticket.ticket_type.name}`, canvas.width / 2, 640);
+      ctx.fillText(`Typ: ${ticket.ticket_type.name}`, canvas.width / 2, 640, canvas.width - 40);
 
       // Quantity if available
       if (ticket.quantity && ticket.quantity > 1) {
         ctx.fillText(`Ilość: ${ticket.quantity}`, canvas.width / 2, 670);
       }
 
+      if (documentLines.length) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = 'bold 17px system-ui, sans-serif';
+        ctx.fillText('Wymagany dokument przy wejściu', canvas.width / 2, 700);
+        documentLines.forEach((line, i) => ctx.fillText(line.trim(), canvas.width / 2, 724 + 24 * i, canvas.width - 40));
+      }
+
       // Footer
       ctx.fillStyle = '#6b7280';
       ctx.font = '12px system-ui, sans-serif';
-      ctx.fillText('Pokaż ten kod przy wejściu na wydarzenie', canvas.width / 2, 750);
+      ctx.fillText('Pokaż ten kod przy wejściu na wydarzenie', canvas.width / 2, canvas.height - 50);
 
       // Download
       const link = document.createElement('a');
@@ -706,6 +716,7 @@ export default function MyTicketsPage() {
                         </div>
                       </div>
 
+                      <TicketDocumentNotice name={ticket.ticket_type.required_document} dark />
                       <RefundNotice value={ticket} dark />
                       <div className="mt-3 flex flex-wrap gap-3 text-sm text-amber-300">
                         <Link className="hover:underline" href={`/bilety/${ticket.ticket_code}`}>Szczegóły biletu</Link>
@@ -928,6 +939,7 @@ export default function MyTicketsPage() {
                     <span className="text-gray-400">Typ biletu</span>
                     <span className="text-white font-medium">{selectedTicket.ticket_type.name}</span>
                   </div>
+                  <TicketDocumentNotice name={selectedTicket.ticket_type.required_document} dark />
                   {selectedTicket.quantity && selectedTicket.quantity > 1 && (
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-400">Ilość</span>

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { SettlementPanel, type SettlementSummary } from '../../Settlement';
 import { TicketFeePreview } from '../../TicketFeePreview';
+import { documentError, documentLocked, TicketDocumentField, TicketDocumentNotice } from '@/app/bilety/TicketDocument';
 import { TicketInventory, PoolInventory, type Inventory } from './TicketInventory';
 import { saleWindow } from './saleWindow';
 import { Attendance } from '../../Attendance';
@@ -24,6 +25,8 @@ interface TicketType {
   id: number;
   name: string;
   description?: string;
+  required_document?: string;
+  document_locked?: boolean;
   price: number;
   quantity_total: number;
   quantity_sold: number;
@@ -70,6 +73,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
   const [editFormData, setEditFormData] = useState({
     name: '',
     description: '',
+    required_document: null as string | null,
     price: '',
     quantity: '',
     max_per_order: '5',
@@ -83,6 +87,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
   const [formData, setFormData] = useState({
     name: '',
     description: '',
+    required_document: null as string | null,
     price: '',
     quantity: '',
     max_per_order: '5',
@@ -121,6 +126,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
       const payload = {
         name: formData.name.trim(),
         description: formData.description.trim(),
+        required_document: formData.required_document?.trim() ?? '',
         price: Number(formData.price || 0),
         quantity_total: Number(formData.quantity || 0),
         max_per_order: Number(formData.max_per_order || 5),
@@ -135,6 +141,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
       setFormData({
         name: '',
         description: '',
+        required_document: null,
         price: '',
         quantity: '',
         max_per_order: '5',
@@ -186,6 +193,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
     setEditFormData({
       name: type.name,
       description: type.description || '',
+      required_document: type.required_document || null,
       price: String(type.price),
       quantity: String(type.quantity_total),
       max_per_order: String(type.max_per_order),
@@ -207,7 +215,15 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
       setFormMessage({ type: 'error', text: 'Podaj nazwę biletu.' });
       return;
     }
-    const dates = saleWindow(editFormData, data?.ticket_types.find(type => type.id === typeId));
+    const type = data?.ticket_types.find(item => item.id === typeId);
+    if (!type) return;
+    const requiredDocument = documentLocked(type) ? type.required_document || null : editFormData.required_document;
+    const invalidDocument = documentError(requiredDocument);
+    if (invalidDocument) {
+      setFormMessage({ type: 'error', text: invalidDocument });
+      return;
+    }
+    const dates = saleWindow(editFormData, type);
     if (!dates.values) {
       setFormMessage({ type: 'error', text: dates.error });
       return;
@@ -215,6 +231,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
     const payload = {
       name: editFormData.name.trim(),
       description: editFormData.description.trim(),
+      required_document: requiredDocument?.trim() ?? '',
       price: Number(editFormData.price || 0),
       quantity_total: Number(editFormData.quantity || 0),
       max_per_order: Number(editFormData.max_per_order || 5),
@@ -230,6 +247,11 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
     setFormMessage(null);
     if (!formData.name.trim()) {
       setFormMessage({ type: 'error', text: 'Podaj nazwę biletu.' });
+      return;
+    }
+    const invalidDocument = documentError(formData.required_document);
+    if (invalidDocument) {
+      setFormMessage({ type: 'error', text: invalidDocument });
       return;
     }
     const dates = saleWindow(formData);
@@ -373,6 +395,10 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                         placeholder="Krótki opis"
                       />
                     </div>
+                    <TicketDocumentField
+                      value={formData.required_document}
+                      onChange={required_document => setFormData(prev => ({ ...prev, required_document }))}
+                    />
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Pula</label>
@@ -508,6 +534,11 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                             <label className="block text-sm font-medium text-gray-700 mb-1">Opis</label>
                             <input value={editFormData.description} onChange={(e) => setEditFormData((p) => ({ ...p, description: e.target.value }))} className="input w-full" placeholder="Krótki opis" />
                           </div>
+                          <TicketDocumentField
+                            locked={documentLocked(type)}
+                            value={documentLocked(type) ? type.required_document || null : editFormData.required_document}
+                            onChange={required_document => setEditFormData(prev => ({ ...prev, required_document }))}
+                          />
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                             <div>
                               <label className="block text-sm font-medium text-gray-700 mb-1">Pula</label>
@@ -562,6 +593,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                             <div>
                               <div className="text-sm text-gray-500">Typ biletu</div>
                               <div className="font-semibold text-gray-900">{type.name}</div>
+                              <TicketDocumentNotice name={type.required_document} />
                             </div>
                             <div className="flex items-center gap-3">
                               <div className="text-sm text-gray-600">{formatCurrency(type.price)}</div>

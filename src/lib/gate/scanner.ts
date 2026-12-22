@@ -16,6 +16,7 @@ import { apiClient } from '@/lib/api/client';
 
 export type GateResult =
   | 'admit'
+  | 'document_required'
   | 'already_used'
   | 'duplicate'
   | 'not_found'
@@ -33,9 +34,17 @@ export interface GateScanOutcome {
     code?: string;
     tid?: string;
     type?: string;
+    required_document?: string;
+    unit_price?: string;
     attendee?: string;
     used_at?: string | null;
   };
+}
+
+interface DocumentCheck {
+  type: string;
+  required_document: string;
+  unit_price?: string;
 }
 
 export interface GateManifest {
@@ -50,6 +59,8 @@ export interface GateManifest {
   signing_enabled: boolean;
   valid_count: number;
   valid_hashes: string[];
+  // Tych identyfikatorów nie ma w valid_hashes. Stare skanery nie wpuszczą ich offline.
+  document_checks?: Record<string, DocumentCheck>;
   clock?: { received: number; elapsed: number; monotonic?: number; origin?: number };
 }
 
@@ -59,6 +70,7 @@ interface QueuedScan {
   client_nonce: string;
   device_id?: number;
   time_uncertain?: boolean;
+  document_verified?: true;
 }
 
 // ── localStorage keys ─────────────────────────────────────
@@ -248,12 +260,19 @@ async function importPublicKey(publicKeyB64: string): Promise<CryptoKey | null> 
   }
 }
 
-/**
- * Weryfikuje zeskanowany kod offline na podstawie manifestu.
- * Zwraca { tid } gdy ważny, albo null.
- *
- * Kod bez podpisu można sprawdzić wyłącznie online.
- */
+/** Niejasny, niepełny albo sprzeczny wpis nigdy nie zezwala na wejście. */
+function admissionRule(manifest: GateManifest, tid: string): DocumentCheck | 'standard' | null {
+  const checks = manifest.document_checks;
+  const standard = manifest.valid_hashes.includes(tid);
+  if (checks !== undefined && (!checks || typeof checks !== 'object' || Array.isArray(checks))) return null;
+  if (!checks || !Object.prototype.hasOwnProperty.call(checks, tid)) return standard ? 'standard' : null;
+  const entry = checks[tid];
+  if (standard || typeof entry?.type !== 'string' || !entry.type.trim() ||
+      typeof entry.required_document !== 'string' || !entry.required_document.trim()) return null;
+  return entry;
+}
+
+/** Podpis sprawdzamy ponownie po decyzji obsługi, zanim zapiszemy skan. */
 async function verifyOffline(
   code: string,
   manifest: GateManifest,
@@ -270,7 +289,7 @@ async function verifyOffline(
     { name: 'Ed25519' }, key, b64urlToBytes(sig) as BufferSource,
     new TextEncoder().encode(message) as BufferSource
   );
-  return ok && manifest.valid_hashes.includes(payload.tid) ? { tid: payload.tid, exp: payload.exp } : null;
+  return ok && admissionRule(manifest, payload.tid) ? { tid: payload.tid, exp: payload.exp } : null;
 }
 
 // ── Offline queue ─────────────────────────────────────────
@@ -315,7 +334,7 @@ function rememberUse(eventId: number, tid: string): void {
 export async function scan(
   eventId: number,
   code: string,
-  opts: { online: boolean }
+  opts: { online: boolean; confirmation?: DocumentCheck & { tid: string; code: string } }
 ): Promise<GateScanOutcome> {
   const token = getDeviceToken(eventId);
   if (!token) {
@@ -323,6 +342,11 @@ export async function scan(
   }
 
   code = code.trim();
+  const confirmation = opts.confirmation;
+  if (confirmation && (confirmation.code !== code || !confirmation.tid || !confirmation.required_document.trim())) {
+    return { result: 'invalid', admit: false, is_duplicate: false, offline: !opts.online,
+      message: 'Zeskanuj bilet ponownie i sprawdź dokument.' };
+  }
   if (getQueue(eventId).some(item => item.code === code)) {
     return { result: 'already_used', admit: false, is_duplicate: true, offline: true,
       message: 'Bilet został już zeskanowany na tym urządzeniu i czeka na synchronizację.' };
@@ -336,7 +360,8 @@ export async function scan(
     try {
       const res = await apiClient.post(
         '/tickets/gate/scan/',
-        { code, scanned_at: scannedAt, mode: 'online', client_nonce: nonce },
+        { code, scanned_at: scannedAt, mode: 'online', client_nonce: nonce,
+          ...(confirmation && { document_verified: true }) },
         { headers: { 'X-Gate-Token': token }, timeout: 10_000 }
       );
       const outcome = res.data as GateScanOutcome;
@@ -374,19 +399,29 @@ export async function scan(
   // Podczas weryfikacji mogła nadejść lista po zwrocie lub minąć czas ważności.
   const latest = getCachedManifest(eventId);
   const checkedAt = latest && serverTime(latest);
+  const rule = latest && admissionRule(latest, verified.tid);
+  const previous = admissionRule(manifest, verified.tid);
   if (getDeviceToken(eventId) !== token || !latest || !checkedAt || latest.public_key !== manifest.public_key ||
       verified.exp < Math.floor(checkedAt.latest / 1000) ||
-      at < Date.parse(latest.entry_opens_at) || !latest.valid_hashes.includes(verified.tid)) {
+      at < Date.parse(latest.entry_opens_at) || !rule || latest.device_id !== manifest.device_id ||
+      (rule === 'standard' && previous !== 'standard') ||
+      (confirmation && (rule === 'standard' || confirmation.tid !== verified.tid ||
+        confirmation.type !== rule.type || confirmation.required_document !== rule.required_document))) {
     return { result: 'invalid', admit: false, is_duplicate: false, offline: true,
       message: 'Lista biletów zmieniła się lub wygasła. Sprawdź bilet online.' };
   }
   if (localUses(eventId).includes(verified.tid)) {
     return { result: 'already_used', admit: false, is_duplicate: true, offline: true, message: 'Bilet już zeskanowany na tej bramce (offline)' };
   }
+  if (rule !== 'standard' && !confirmation) {
+    return { result: 'document_required', admit: false, is_duplicate: false, offline: true,
+      ticket: { tid: verified.tid, type: rule.type, required_document: rule.required_document, unit_price: rule.unit_price } };
+  }
   try {
     saveQueue(eventId, [...getQueue(eventId), {
       code, scanned_at: scannedAt, client_nonce: nonce, device_id: manifest.device_id,
       time_uncertain: clock.uncertain || checkedAt.uncertain,
+      ...(confirmation && { document_verified: true }),
     }]);
   } catch {
     return { result: 'invalid', admit: false, is_duplicate: false, offline: true,
@@ -394,6 +429,7 @@ export async function scan(
   }
   rememberUse(eventId, verified.tid);
   return { result: 'admit', admit: true, is_duplicate: false, offline: true,
+    ...(confirmation && { ticket: { tid: verified.tid, type: confirmation.type } }),
     message: clock.uncertain || checkedAt.uncertain
       ? 'Niepewny czas skanu. Po synchronizacji organizator musi sprawdzić to wejście.'
       : 'Skan zapisany offline. Czeka na potwierdzenie serwera.' };
@@ -469,7 +505,7 @@ async function flush(eventId: number, transfer: boolean): Promise<SyncResult | n
             || accepted.has(row.client_nonce)) continue;
         if (row.result === 'review') summary.review++;
         else if (row.result === 'duplicate' || row.result === 'already_used') summary.duplicates++;
-        else if (['not_found', 'wrong_event', 'unpaid', 'invalid'].includes(row.result)) summary.rejected++;
+        else if (['not_found', 'wrong_event', 'unpaid', 'invalid', 'document_required'].includes(row.result)) summary.rejected++;
         else if (row.result !== 'admit') continue;
         accepted.add(row.client_nonce);
       }
