@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useCallback } from 'react';
-import { Html5Qrcode, Html5QrcodeScannerState } from 'html5-qrcode';
+import { useEffect, useRef, useState } from 'react';
+import { FRAME_RATIO, readTicketFrame } from '../lib/gate/qrReader';
 
 interface QRScannerProps {
   onScan: (decodedText: string) => void;
@@ -9,103 +9,112 @@ interface QRScannerProps {
   className?: string;
 }
 
-const SCANNER_ELEMENT_ID = 'qr-scanner-region';
-
 export default function QRScanner({ onScan, paused, className }: QRScannerProps) {
-  const scannerRef = useRef<Html5Qrcode | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const onScanRef = useRef(onScan);
-  onScanRef.current = onScan;
+  const [cameraError, setCameraError] = useState(false);
+  const [ready, setReady] = useState(false);
 
-  const pausedRef = useRef(paused);
-  pausedRef.current = paused;
+  useEffect(() => { onScanRef.current = onScan; }, [onScan]);
 
-  const startScanner = useCallback(async (scanner: Html5Qrcode) => {
-    try {
-      const devices = await Html5Qrcode.getCameras();
-      // Prefer rear camera on mobile
-      const rearCamera = devices.find(
-        (d) =>
-          /back|rear|environment/i.test(d.label)
-      );
-      const cameraId = rearCamera?.id || devices[0]?.id;
-
-      if (!cameraId) {
-        console.error('No cameras found');
-        return;
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || cameraError) return;
+    let active = true;
+    let stream: MediaStream | undefined;
+    function stop() {
+      stream?.getTracks().forEach(track => track.stop());
+      if (video && video.srcObject === stream) video.srcObject = null;
+    }
+    function failed() {
+      stop();
+      if (active) {
+        setReady(false);
+        setCameraError(true);
       }
-
-      await scanner.start(
-        cameraId,
-        {
-          fps: 10,
-          qrbox: { width: 250, height: 250 },
-          aspectRatio: 1,
-        },
-        (decodedText) => {
-          if (!pausedRef.current) {
-            onScanRef.current(decodedText);
-          }
-        },
-        () => {
-          // Ignore scan failures (no QR in frame)
-        }
-      );
-    } catch (err) {
-      // Fallback: use facingMode constraint if camera enumeration failed
+    }
+    async function start(target: HTMLVideoElement) {
+      setReady(false);
       try {
-        await scanner.start(
-          { facingMode: 'environment' },
-          {
-            fps: 10,
-            qrbox: { width: 250, height: 250 },
-            aspectRatio: 1,
-          },
-          (decodedText) => {
-            if (!pausedRef.current) {
-              onScanRef.current(decodedText);
-            }
-          },
-          () => {}
-        );
-      } catch (fallbackErr) {
-        console.error('Failed to start QR scanner:', fallbackErr);
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        });
+        if (!active) return stop();
+        stream.getVideoTracks()[0]?.addEventListener('ended', failed, { once: true });
+        target.srcObject = stream;
+        await target.play();
+        if (active) setReady(true);
+      } catch {
+        failed();
       }
     }
-  }, []);
-
-  useEffect(() => {
-    const scanner = new Html5Qrcode(SCANNER_ELEMENT_ID);
-    scannerRef.current = scanner;
-
-    startScanner(scanner);
-
+    void start(video);
     return () => {
-      const state = scanner.getState();
-      if (
-        state === Html5QrcodeScannerState.SCANNING ||
-        state === Html5QrcodeScannerState.PAUSED
-      ) {
-        scanner.stop().catch(() => {});
-      }
+      active = false;
+      stop();
     };
-  }, [startScanner]);
+  }, [cameraError]);
 
-  // Pause/resume camera based on paused prop
   useEffect(() => {
-    const scanner = scannerRef.current;
-    if (!scanner) return;
-    const state = scanner.getState();
-
-    if (paused && state === Html5QrcodeScannerState.SCANNING) {
-      scanner.pause(true); // pause with video freeze
-    } else if (!paused && state === Html5QrcodeScannerState.PAUSED) {
-      scanner.resume();
+    const video = videoRef.current;
+    if (!video || !ready || paused) return;
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    if (!ctx) {
+      setReady(false);
+      setCameraError(true);
+      return;
     }
-  }, [paused]);
+    let timer: number;
+    let attempt = 0;
+    let failures = 0;
+    function scan() {
+      if (!video || !ctx) return;
+      if (!document.hidden) {
+        let code: string | null = null;
+        try {
+          code = readTicketFrame(ctx, video, attempt++);
+          failures = 0;
+        } catch {
+          // Zmiana orientacji może chwilowo przerwać dostęp do klatek.
+          if (++failures >= 3) {
+            setReady(false);
+            setCameraError(true);
+            return;
+          }
+        }
+        if (code) {
+          // Po odczycie czekaj na wznowienie przez obsługę bramki.
+          onScanRef.current(code);
+          return;
+        }
+      }
+      timer = window.setTimeout(scan, 100);
+    }
+    timer = window.setTimeout(scan, 0);
+    return () => window.clearTimeout(timer);
+  }, [ready, paused]);
 
   return (
     <div className={className}>
-      <div id={SCANNER_ELEMENT_ID} className="w-full overflow-hidden rounded-xl" />
+      <div className="relative mx-auto aspect-square w-full max-w-[min(30rem,66dvh)] overflow-hidden rounded-xl bg-black">
+        <video ref={videoRef} muted autoPlay playsInline className="h-full w-full object-cover" />
+        {cameraError ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gray-900 p-4 text-center text-sm text-white">
+            <p role="alert">Nie udało się uruchomić aparatu. Sprawdź dostęp do kamery lub wpisz kod ręcznie.</p>
+            <button type="button" onClick={() => setCameraError(false)}
+              className="rounded-lg bg-indigo-600 px-4 py-2 font-semibold">Spróbuj ponownie</button>
+          </div>
+        ) : !paused && (
+          <div aria-hidden="true" className="pointer-events-none absolute rounded-xl border-2 border-indigo-300 shadow-[0_0_0_100vmax_rgba(0,0,0,0.45)]"
+            style={{ inset: ((1 - FRAME_RATIO) * 50) + '%' }} />
+        )}
+      </div>
+      {!paused && !cameraError && (
+        <p className="mt-3 text-center text-sm text-gray-200">
+          {ready ? 'Umieść cały kod QR w ramce' : 'Uruchamianie aparatu…'}
+        </p>
+      )}
     </div>
   );
 }

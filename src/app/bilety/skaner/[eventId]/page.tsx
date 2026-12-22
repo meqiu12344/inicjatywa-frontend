@@ -11,7 +11,7 @@ import * as gate from '@/lib/gate/scanner';
 import toast from 'react-hot-toast';
 import { TICKET_FORMS, pluralPl } from '@/lib/utils/polish';
 
-// Dynamically import QRScanner to avoid SSR issues with html5-qrcode
+// Obsługa aparatu wymaga przeglądarki.
 const QRScanner = dynamic(() => import('@/components/QRScanner'), { ssr: false });
 
 type ScanPhase = 'scanning' | 'loading' | 'success' | 'error';
@@ -582,24 +582,8 @@ export default function TicketScannerPage({ params }: Props) {
         <QRScanner
           onScan={handleScan}
           paused={isPaused}
-          className="w-full h-full"
+          className="w-full py-3"
         />
-
-        {/* Scanning overlay - crosshair guide */}
-        {phase === 'scanning' && (
-          <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-            <div className="w-64 h-64 border-2 border-white/40 rounded-2xl relative">
-              {/* Corner accents */}
-              <div className="absolute -top-0.5 -left-0.5 w-8 h-8 border-t-4 border-l-4 border-indigo-400 rounded-tl-xl" />
-              <div className="absolute -top-0.5 -right-0.5 w-8 h-8 border-t-4 border-r-4 border-indigo-400 rounded-tr-xl" />
-              <div className="absolute -bottom-0.5 -left-0.5 w-8 h-8 border-b-4 border-l-4 border-indigo-400 rounded-bl-xl" />
-              <div className="absolute -bottom-0.5 -right-0.5 w-8 h-8 border-b-4 border-r-4 border-indigo-400 rounded-br-xl" />
-            </div>
-            <p className="absolute bottom-8 text-white/70 text-sm">
-              Skieruj kamerę na kod QR biletu
-            </p>
-          </div>
-        )}
 
         {/* Loading overlay */}
         {phase === 'loading' && (

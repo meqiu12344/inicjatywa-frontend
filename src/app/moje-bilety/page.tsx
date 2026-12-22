@@ -5,7 +5,7 @@ import { entryEnded, entryWindowLabel, type EntryWindow } from '@/lib/gate/entry
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { parseISO, isFuture } from 'date-fns';
 import { ticketStartLabel } from '@/lib/ticketTime';
-import QRCode from 'qrcode';
+import { drawTicketQr, ticketQrUrl } from '@/lib/ticketQr';
 import toast from 'react-hot-toast';
 import {
   Ticket,
@@ -175,14 +175,7 @@ export default function MyTicketsPage() {
     setQr(null);
     if (!qrPayload) return;
     let active = true;
-    QRCode.toDataURL(qrPayload, {
-      width: 280,
-      margin: 4,
-      color: {
-        dark: '#1f2937',
-        light: '#ffffff',
-      },
-    })
+    ticketQrUrl(qrPayload)
       .then(url => { if (active) setQr({ payload: qrPayload, url }); })
       .catch(() => { if (active) setQr(null); });
     return () => { active = false; };
@@ -213,11 +206,6 @@ export default function MyTicketsPage() {
     try {
       const payload = await checkQr(ticket);
       if (!payload || !user?.id) return;
-      const qrUrl = await QRCode.toDataURL(payload, {
-        width: 400,
-        margin: 4,
-      });
-
       // Create canvas for ticket
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d');
@@ -265,48 +253,42 @@ export default function MyTicketsPage() {
         );
       }
 
-      // QR Code
-      const qrImage = new Image();
-      qrImage.onload = () => {
-        const state = queryClient.getQueryState<UserTicket[]>(['my-tickets', user.id]);
-        if (!navigator.onLine || document.hidden || state?.fetchStatus !== 'idle' || state.status !== 'success') return;
-        const current = state.data
-          ?.find(item => item.ticket_code === ticket.ticket_code);
-        if (!current || entryEnded(current.event) || isRefundPending(current) || ticketQrPayload(current) !== payload) return;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(150, 220, 300, 300);
-        ctx.drawImage(qrImage, 160, 230, 280, 280);
+      // Ostatnia kontrola przed zapisaniem obrazu na urządzeniu.
+      const state = queryClient.getQueryState<UserTicket[]>(['my-tickets', user.id]);
+      if (!navigator.onLine || document.hidden || state?.fetchStatus !== 'idle' || state.status !== 'success') return;
+      const current = state.data
+        ?.find(item => item.ticket_code === ticket.ticket_code);
+      if (!current || entryEnded(current.event) || isRefundPending(current) || ticketQrPayload(current) !== payload) return;
+      drawTicketQr(ctx, payload, 150, 220, 300);
 
-        // Ticket code
-        ctx.fillStyle = '#9ca3af';
-        ctx.font = '14px system-ui, sans-serif';
-        ctx.fillText('Kod biletu:', canvas.width / 2, 560);
-        ctx.fillStyle = '#f59e0b';
-        ctx.font = 'bold 20px monospace';
-        ctx.fillText(ticket.ticket_code, canvas.width / 2, 590);
+      // Ticket code
+      ctx.fillStyle = '#9ca3af';
+      ctx.font = '14px system-ui, sans-serif';
+      ctx.fillText('Kod biletu:', canvas.width / 2, 560);
+      ctx.fillStyle = '#f59e0b';
+      ctx.font = 'bold 20px monospace';
+      ctx.fillText(ticket.ticket_code, canvas.width / 2, 590);
 
-        // Ticket type
-        ctx.fillStyle = '#d1d5db';
-        ctx.font = '16px system-ui, sans-serif';
-        ctx.fillText(`Typ: ${ticket.ticket_type.name}`, canvas.width / 2, 640);
+      // Ticket type
+      ctx.fillStyle = '#d1d5db';
+      ctx.font = '16px system-ui, sans-serif';
+      ctx.fillText(`Typ: ${ticket.ticket_type.name}`, canvas.width / 2, 640);
 
-        // Quantity if available
-        if (ticket.quantity && ticket.quantity > 1) {
-          ctx.fillText(`Ilość: ${ticket.quantity}`, canvas.width / 2, 670);
-        }
+      // Quantity if available
+      if (ticket.quantity && ticket.quantity > 1) {
+        ctx.fillText(`Ilość: ${ticket.quantity}`, canvas.width / 2, 670);
+      }
 
-        // Footer
-        ctx.fillStyle = '#6b7280';
-        ctx.font = '12px system-ui, sans-serif';
-        ctx.fillText('Pokaż ten kod przy wejściu na wydarzenie', canvas.width / 2, 750);
+      // Footer
+      ctx.fillStyle = '#6b7280';
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.fillText('Pokaż ten kod przy wejściu na wydarzenie', canvas.width / 2, 750);
 
-        // Download
-        const link = document.createElement('a');
-        link.download = `bilet-${ticket.ticket_code}.png`;
-        link.href = canvas.toDataURL('image/png');
-        link.click();
-      };
-      qrImage.src = qrUrl;
+      // Download
+      const link = document.createElement('a');
+      link.download = `bilet-${ticket.ticket_code}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
     } catch {
       toast.error('Nie udało się pobrać biletu. Spróbuj ponownie.');
     }
@@ -847,15 +829,15 @@ export default function MyTicketsPage() {
               </div>
 
               {/* QR Code Section */}
-              <div className="p-6 bg-gradient-to-b from-amber-500/10 to-transparent flex flex-col items-center">
+              <div className="px-3 py-6 sm:px-6 bg-gradient-to-b from-amber-500/10 to-transparent flex flex-col items-center">
                 <TicketSync sync={sync} dark />
                 {qrPayload ? (
                   <>
-                    <div className="bg-white p-4 rounded-2xl shadow-xl">
+                    <div className="max-w-full bg-white p-1 rounded-xl shadow-xl">
                       {qr?.payload === qrPayload ? (
-                        <img src={qr.url} alt="Kod QR biletu" className="w-56 h-56" />
+                        <img src={qr.url} alt="Kod QR biletu" width={276} height={276} className="h-auto max-w-full" />
                       ) : (
-                        <div className="w-56 h-56 flex flex-col items-center justify-center bg-gray-100 rounded-xl text-center px-4">
+                        <div className="w-[276px] max-w-full aspect-square flex flex-col items-center justify-center bg-gray-100 rounded-xl text-center px-4">
                           <QrCode className="w-16 h-16 text-gray-400 mb-3" />
                           <div className="text-xs text-gray-500">Generowanie kodu...</div>
                         </div>
