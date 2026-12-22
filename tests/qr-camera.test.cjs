@@ -19,7 +19,7 @@ function fixture() {
         import QRCode from 'qrcode';
         import QRScanner from './src/components/QRScanner';
         import { ticketQrUrl, drawTicketQr } from './src/lib/ticketQr';
-        import { readTicketFrame } from './src/lib/gate/qrReader';
+        import { readTicketFrame, sampleWidths } from './src/lib/gate/qrReader';
 
         window.checkScales = async ticket => {
           const legacy = await QRCode.toCanvas(ticket, {width: 320, margin: 4});
@@ -34,7 +34,7 @@ function fixture() {
           const sample = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
           const misses = [];
           for (const [kind, image] of Object.entries({legacy, wallet, file})) {
-            for (const size of [192, 250, 288, 320, 345, 384, 414, 576, 640]) {
+            for (const size of [192, 207, 224, 240, 250, 256, 276, 280, 288, 300, 320, 345, 360, 384, 400, 414, 480, 576, 640]) {
               const edge = Math.ceil(size / 0.74);
               frame.width = frame.height = edge;
               Object.assign(frame, {readyState: 4, videoWidth: edge, videoHeight: edge});
@@ -43,7 +43,7 @@ function fixture() {
               const pos = Math.floor((edge - size) / 2);
               input.drawImage(image, pos, pos, size, size);
               let code;
-              for (let attempt = 0; attempt < 3 && !code; attempt++) {
+              for (let attempt = 0; attempt < sampleWidths.length && !code; attempt++) {
                 code = readTicketFrame(sample, frame, attempt);
               }
               if (code !== ticket) misses.push({kind, size});
@@ -113,7 +113,7 @@ test('QR camera reads different frame sizes, pauses between tickets and releases
   const browser = await chromium.launch({ executablePath: chromium.executablePath(), headless: true });
   t.after(() => browser.close());
 
-  await t.test('legacy bitmap, wallet and download across nine sizes', async t => {
+  await t.test('legacy bitmap, wallet and download across 19 sizes', async t => {
     const page = await browser.newPage({ offline: true });
     t.after(() => page.close());
     await page.addScriptTag({ content: bundle });

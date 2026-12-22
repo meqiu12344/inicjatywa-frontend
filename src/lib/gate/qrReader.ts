@@ -3,7 +3,8 @@ import jsQR from 'jsqr';
 // Kadr jest kwadratem wyciętym ze środka wideo (object-fit: cover).
 // Ten sam ułamek określa rozmiar ramki na ekranie i wycinek klatki.
 export const FRAME_RATIO = 0.86;
-const sampleWidths = [360, 256, 480];
+// Mniejsza ostatnia próbka pomaga m.in. dla obrazu 250 px po przeskalowaniu w WebKit.
+export const sampleWidths = [360, 256, 480, 224] as const;
 
 function cameraCrop(width: number, height: number) {
   const size = Math.floor(Math.min(width, height) * FRAME_RATIO);
