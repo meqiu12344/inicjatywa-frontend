@@ -35,7 +35,7 @@ export function LatePaymentNotice({ order, variant = 'detail' }: Props) {
         <p>Obsługa zakończyła ręczne rozliczenie wpłaty. Aby poznać szczegóły, skontaktuj się z nami.</p>
       ) : (
         <p>
-          Otrzymaliśmy wpłatę po zwolnieniu rezerwacji. Bilet nie został wystawiony.
+          Otrzymaliśmy wpłatę, ale nie udało się wystawić biletu.
           {' '}<strong>Nie płać ponownie.</strong> Sprawa trafiła do obsługi.
         </p>
       )}

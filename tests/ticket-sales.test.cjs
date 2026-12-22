@@ -34,10 +34,55 @@ function sales(site = 'https://test.inicjatywakatolicka.pl', app = 'test', flag 
 
 const tt = { id: 2, price: '30.00', max_per_order: 3, is_on_sale: true, is_sold_out: false, quantity_available: 5 };
 const catalog = { checkout_enabled: true, checkout_mode: 'simulation', ticket_types: [tt] };
+
+test('utrata odpowiedzi nie zmienia klucza koszyka bez potwierdzonego odrzucenia', () => {
+  const { recoverCheckout } = sales();
+  const basket = { checkout_key: crypto.randomUUID(), attempted: true, items: [{ ticket_type_id: 1, quantity: 1, price: '10.00' }] };
+  const pending = { action: 'wait', order_number: 'TKT-123' };
+  for (const result of [pending, null, {}, { action: 'retry' }, { action: 'retry', checkout_key: 'bad' },
+    { action: 'retry', checkout_key: basket.checkout_key }, { action: 'order', order_number: '//outside/' }]) {
+    assert.equal(recoverCheckout(basket, result).kind, 'wait');
+  }
+  const same = recoverCheckout(basket, { action: 'same_key' });
+  assert.equal(same.kind, 'confirm');
+  assert.equal(same.basket.checkout_key, basket.checkout_key);
+  const key = crypto.randomUUID();
+  const retry = recoverCheckout(basket, { action: 'retry', checkout_key: key });
+  assert.equal(retry.basket.checkout_key, key);
+  assert.equal(retry.basket.items, basket.items);
+  assert.ok(!retry.basket.attempted);
+  assert.equal(basket.attempted, true);
+});
+
+test('powrót po przerwie sprawdza istniejący adres Stripe, tryb i numer zamówienia', () => {
+  const { recoverCheckout } = sales();
+  const entry = { action: 'resume', order_number: 'TKT-777', checkout_mode: 'stripe_test',
+    checkout_url: 'https://checkout.stripe.com/g/pay/cs_test_123#test' };
+  assert.equal(recoverCheckout({}, entry).url, entry.checkout_url);
+  assert.equal(recoverCheckout({}, { ...entry, checkout_mode: 'stripe_live' }).kind, 'wait');
+  assert.equal(recoverCheckout({}, { ...entry, checkout_url: 'https://example.invalid' }).kind, 'wait');
+  assert.equal(recoverCheckout({}, { ...entry, action: 'order' }).url, '/bilety/zamowienie/TKT-777');
+});
 const item = { ticket_type_id: 2, quantity: 3, price: '30.00' };
 const order = 'TKT-20261218-ABCDEFG';
 const simulation = '/bilety/zakup/symulacja?order_number=' + order;
 const stripe = 'https://checkout.stripe.com/c/pay/cs_test_example123#test';
+
+test('bank refusal replaces pending and refunded labels, retries need server permission', () => {
+  const { refundState, isRefundPending, canRefundOrder } = sales();
+  const order = { status: 'paid', can_refund: true, refund_deadline: new Date(Date.now() + 86400000).toISOString() };
+  const withStatus = status => ({ ...order, refund_summary: { status, amount_cents: 0, pending_cents: 0 } });
+  assert.equal(isRefundPending(withStatus('processing')), true);
+  assert.equal(isRefundPending(withStatus('failed')), false);
+  assert.equal(canRefundOrder(withStatus('failed')), true);
+  assert.equal(canRefundOrder({ ...withStatus('failed'), can_refund: false }), false);
+  for (const state of ['processing', 'review', 'partial', 'completed']) {
+    assert.equal(refundState({ ...withStatus(state), status: 'refunded' }), state);
+    assert.equal(canRefundOrder(withStatus(state)), false);
+  }
+  assert.equal(refundState({ status: 'refunded', refund_summary: null }), null);
+  assert.equal(refundState({ status: 'paid' }), null);
+});
 
 test('only explicit test builds at approved sites with the flag enabled can simulate sales', () => {
   for (const api of [sales('', 'test'), sales('https://inicjatywakatolicka.pl'), sales('https://test.inicjatywakatolicka.pl.example.org'),
@@ -59,24 +104,21 @@ const prodSite = 'https://inicjatywakatolicka.pl';
 const prodApi = 'https://api.inicjatywakatolicka.pl';
 const liveConfig = { NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED: 'true', NEXT_PUBLIC_API_BASE_URL: prodApi };
 const liveCatalog = { ...catalog, checkout_mode: 'stripe_live' };
-test('Stripe TEST requires acceptance when terms are present, LIVE always requires it', () => {
-  const { requiresTicketTerms, currentTicketTerms } = sales();
-  const testCatalog = { ...catalog, checkout_mode: 'stripe_test' };
-  for (const purchase_terms of [undefined, null]) {
-    assert.equal(requiresTicketTerms({ ...testCatalog, purchase_terms }), false);
-    assert.equal(requiresTicketTerms({ ...liveCatalog, purchase_terms }), true);
-    assert.equal(currentTicketTerms(purchase_terms), false);
+test('Stripe TEST and LIVE always require checkout terms, simulation does not', () => {
+  const { requiresTicketTerms } = sales();
+  for (const checkout_mode of ['stripe_test', 'stripe_live']) {
+    for (const purchase_terms of [undefined, null, {}, { version: 'IK-B2' }]) {
+      assert.equal(requiresTicketTerms({ checkout_mode, purchase_terms }), true);
+    }
   }
-  const incomplete = { version: 'test' };
-  assert.equal(requiresTicketTerms({ ...testCatalog, purchase_terms: incomplete }), true);
-  assert.equal(currentTicketTerms(incomplete), false);
-  assert.equal(requiresTicketTerms({ checkout_mode: 'simulation', purchase_terms: incomplete }), false);
+  assert.equal(requiresTicketTerms({ checkout_mode: 'simulation' }), false);
+  assert.equal(requiresTicketTerms(undefined), false);
 });
 
 test('checkout only accepts a complete seller and the current refund window', () => {
   const { currentTicketTerms } = sales();
   const terms = {
-    version: 'test', revision: 'a'.repeat(64), title: 'Warsztaty', support: 'portal@example.org',
+    version: 'IK-B2', participation: 'Stacjonarne', ends_at: null, revision: 'a'.repeat(64), title: 'Warsztaty', support: 'portal@example.org',
     starts_at: new Date(Date.now() + 129600000).toISOString(),
     refund_before: new Date(Date.now() + 43200000).toISOString(), refund_open: true,
     sections: [{ heading: 'Zwroty', text: 'Warunki zwrotu' }],
@@ -84,6 +126,9 @@ test('checkout only accepts a complete seller and the current refund window', ()
       email: 'bilety@example.org', address: 'Adres', withdrawal: 'Odstąpienie' },
   };
   assert.equal(currentTicketTerms(terms), true);
+  assert.equal(currentTicketTerms({ ...terms, version: 'IK-B1' }), false);
+  assert.equal(currentTicketTerms({ ...terms, ends_at: 'unknown' }), false);
+  assert.equal(currentTicketTerms({ ...terms, participation: '' }), false);
   assert.equal(currentTicketTerms(null), false);
   for (const patch of [
     { revision: null }, { revision: 'old' }, { seller: null }, { sections: [] },

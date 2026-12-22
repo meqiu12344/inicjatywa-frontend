@@ -2,6 +2,7 @@
 
 import { offsetTime, warsawTime, type TicketPurchaseTerms } from '@/lib/ticketSales';
 import { ticketStartLabel } from '@/lib/ticketTime';
+import { formatPln } from '@/lib/utils/polish';
 import { useTicketDeadlines } from './useTicketDeadlines';
 
 interface Props {
@@ -14,6 +15,9 @@ export function PurchaseTerms({ terms, compact }: Props) {
   useTicketDeadlines(accepted ? null : terms.refund_before);
   const open = terms.refund_open && (accepted || offsetTime(terms.refund_before) > Date.now());
   const linkStyle = 'text-indigo-700 underline underline-offset-2';
+  const place = terms.location;
+  const address = place && [place.address, [place.postal_code, place.city].filter(Boolean).join(' '),
+    place.region, place.country].filter(Boolean).join(', ');
 
   return (
     <section className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700 [overflow-wrap:anywhere]">
@@ -31,8 +35,21 @@ export function PurchaseTerms({ terms, compact }: Props) {
       </div>
       <div className="border-t border-slate-200 pt-3">
         {!compact && <>
-          {accepted && <p className="font-semibold">{terms.title}</p>}
+          {accepted && <h3 className="font-semibold">Oferta z chwili zakupu · {terms.title}</h3>}
           <p>Początek · {ticketStartLabel({ start_date: terms.starts_at, start_time_unknown: terms.start_time_unknown })}</p>
+          {terms.ends_at && <p>Koniec · {ticketStartLabel({ start_date: terms.ends_at, start_time_unknown: terms.end_time_unknown })}</p>}
+          {terms.participation && <p>Forma udziału · {terms.participation}</p>}
+          {address && <p>Miejsce · {address}</p>}
+          {accepted && !!terms.items?.length && (
+            <ul className="my-3 divide-y divide-slate-200 rounded-lg bg-white px-3">
+              {terms.items.map(item => (
+                <li key={item.id} className="py-2">
+                  <p className="font-semibold">{item.name} · {item.quantity} × {formatPln(item.price)}</p>
+                  {item.description && <p className="whitespace-pre-line">{item.description}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
         </>}
         <p className="font-medium text-slate-900">
           {open
@@ -53,7 +70,7 @@ export function PurchaseTerms({ terms, compact }: Props) {
             <p>{section.text}</p>
           </div>
         ))}
-        <p>Pomoc portalu · <a className={linkStyle} href={`mailto:${terms.support}`}>{terms.support}</a></p>
+        {terms.support && <p>Pomoc portalu · <a className={linkStyle} href={`mailto:${terms.support}`}>{terms.support}</a></p>}
       </>}
       <p className="text-xs leading-5 text-slate-600">
         {accepted

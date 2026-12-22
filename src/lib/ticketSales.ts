@@ -81,6 +81,13 @@ export interface TicketPurchaseTerms {
   title: string;
   starts_at: string;
   start_time_unknown?: boolean;
+  ends_at?: string | null;
+  end_time_unknown?: boolean;
+  participation?: string;
+  location?: {
+    city: string; address: string; postal_code: string; region: string; country: string;
+  } | null;
+  items?: { id: number; name: string; description: string; price: string; quantity: number }[];
   accepted_at?: string;
   refund_before: string | null;
   refund_open: boolean;
@@ -98,15 +105,14 @@ export interface TicketPurchaseTerms {
   };
 }
 
-// Existing test events may not have a seller card. Live checkout must always fail closed.
-export function requiresTicketTerms(catalog?: Pick<TicketCatalog, 'checkout_mode' | 'purchase_terms'>) {
-  return catalog?.checkout_mode === 'stripe_live'
-    || (catalog?.checkout_mode === 'stripe_test' && catalog.purchase_terms != null);
+export function requiresTicketTerms(catalog?: Pick<TicketCatalog, 'checkout_mode'>) {
+  return catalog?.checkout_mode === 'stripe_live' || catalog?.checkout_mode === 'stripe_test';
 }
 
 export function currentTicketTerms(terms?: TicketPurchaseTerms | null): terms is TicketPurchaseTerms {
   const seller = terms?.seller;
-  return !!terms && !!seller && !!terms.version && /^[a-f0-9]{64}$/.test(terms.revision)
+  return !!terms && !!seller && terms.version === 'IK-B2' && /^[a-f0-9]{64}$/.test(terms.revision)
+    && !!terms.participation && (terms.ends_at === null || Number.isFinite(offsetTime(terms.ends_at)))
     && !!terms.title && !!terms.support && Number.isFinite(offsetTime(terms.starts_at))
     && typeof terms.refund_open === 'boolean' && (!terms.refund_open || offsetTime(terms.refund_before) > Date.now())
     && !!seller.name && !!seller.email && !!seller.address && !!seller.phone && !!seller.withdrawal
@@ -197,6 +203,7 @@ export function paymentNotice(mode: TicketCatalog['checkout_mode']) {
 
 export interface TicketBasket {
   checkout_key: string;
+  attempted?: boolean;
   items: { ticket_type_id: number; quantity: number; price: string }[];
 }
 
@@ -251,6 +258,29 @@ export function checkoutDestination(mode: TicketCatalog['checkout_mode'], order:
   return supportsTicketMode(mode) ? checkedDestination(mode, order, url) : null;
 }
 
+export function recoverCheckout(basket: TicketBasket, reply: {
+  action?: string; checkout_key?: string; order_number?: string;
+  checkout_mode?: TicketCatalog['checkout_mode']; checkout_url?: string;
+} | null) {
+  if (reply?.action === 'same_key' && !reply.order_number) {
+    return { kind: 'confirm', basket: { items: basket.items, checkout_key: basket.checkout_key } } as const;
+  }
+  if (reply?.action === 'retry' && !reply.order_number && reply.checkout_key &&
+      /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(reply.checkout_key) &&
+      reply.checkout_key !== basket.checkout_key) {
+    return { kind: 'confirm', basket: { items: basket.items, checkout_key: reply.checkout_key } } as const;
+  }
+  const number = reply?.order_number;
+  if (number && /^TKT-[a-zA-Z0-9-]+$/.test(number)) {
+    if (reply?.action === 'order') return { kind: 'order', url: `/bilety/zamowienie/${number}` } as const;
+    if (reply?.action === 'resume' && reply.checkout_mode && reply.checkout_url) {
+      const url = checkoutDestination(reply.checkout_mode, number, reply.checkout_url);
+      if (url) return { kind: 'resume', url } as const;
+    }
+  }
+  return { kind: 'wait' } as const;
+}
+
 function checkedDestination(mode: TicketCatalog['checkout_mode'], order: string, url: string) {
   if (typeof order !== 'string' || !/^TKT-[a-zA-Z0-9-]+$/.test(order)) return null;
   if (mode === 'simulation') {
@@ -273,7 +303,7 @@ export function latePaymentState(order?: LatePayment) {
   return order?.late_payment_resolved ? 'resolved' : null;
 }
 
-export interface ExistingPayment extends LatePayment {
+export interface ExistingPayment extends LatePayment, RefundInfo {
   order_number: string;
   status: string;
   checkout_mode: TicketCatalog['checkout_mode'];
@@ -314,9 +344,28 @@ export function isAwaitingPayment(status?: string) {
   return status === 'pending' || status === 'processing';
 }
 
-export function isRefundPending(value?: { status: string; tickets?: { status: string }[] }) {
+export interface RefundInfo {
+  refund_summary?: {
+    status: 'none' | 'processing' | 'partial' | 'completed' | 'failed' | 'review';
+    amount_cents: number;
+    pending_cents: number;
+  } | null;
+}
+
+export function refundState(value?: RefundInfo & { status: string; tickets?: { status: string }[] }) {
+  if (value?.refund_summary === null) return null;
+  const state = value?.refund_summary?.status;
+  if (state && state !== 'none') return state;
+  if (isRefundPending(value)) return 'processing';
+  if (value?.status === 'refunded') return 'completed';
+  if (value?.status === 'partially_refunded') return 'partial';
+  return null;
+}
+
+export function isRefundPending(value?: RefundInfo & { status: string; tickets?: { status: string }[] }) {
   // Zamówienie pozostaje opłacone do czasu potwierdzenia zwrotu przez Stripe.
-  return value?.status === 'refund_pending' || value?.tickets?.some(ticket => ticket.status === 'refund_pending') === true;
+  return value?.refund_summary?.status === 'processing' || value?.status === 'refund_pending'
+    || value?.tickets?.some(ticket => ticket.status === 'refund_pending') === true;
 }
 
 export function ticketQrPayload(ticket?: { status: string; order_status?: string; qr_code?: string | null }) {
@@ -325,12 +374,13 @@ export function ticketQrPayload(ticket?: { status: string; order_status?: string
   return typeof ticket.qr_code === 'string' && ticket.qr_code.trim() ? ticket.qr_code : null;
 }
 
-export interface RefundEligibility {
+export interface RefundEligibility extends RefundInfo {
   can_refund: boolean;
   refund_deadline: string | null;
 }
 
 export function canRefundOrder(order: RefundEligibility & { status: string; tickets?: { status: string }[] }) {
-  return order.status === 'paid' && order.can_refund === true && offsetTime(order.refund_deadline) > Date.now()
+  const refund = refundState(order);
+  return (!refund || refund === 'failed') && order.status === 'paid' && order.can_refund === true && offsetTime(order.refund_deadline) > Date.now()
     && (!order.tickets || (order.tickets.length > 0 && order.tickets.every(ticket => ticket.status === 'valid')));
 }

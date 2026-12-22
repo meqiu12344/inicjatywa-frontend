@@ -5,6 +5,8 @@ interface Amounts {
   gross_cents: number;
   refunded_cents: number;
   after_refunds_cents: number;
+  lost_dispute_cents?: number;
+  after_disputes_cents?: number;
   fee_cents: number;
   charged_fee_cents: number | null;
   stripe_refunded_cents: number | null;
@@ -43,10 +45,11 @@ function Amount({ title, cents, missing = 'Do uzgodnienia' }: {
 function Breakdown({ data }: { data: Amounts }) {
   return (
     <>
-      <dl className="grid gap-3 text-lg sm:grid-cols-3">
+      <dl className="grid gap-3 text-lg sm:grid-cols-2 lg:grid-cols-4">
         <Amount title="Sprzedaż brutto" cents={data.gross_cents} />
         <Amount title="Potwierdzone zwroty" cents={data.refunded_cents} />
-        <Amount title="Saldo po zwrotach" cents={data.after_refunds_cents} />
+        <Amount title="Przegrane spory" cents={data.lost_dispute_cents ?? null} />
+        <Amount title="Saldo po zwrotach i sporach" cents={data.after_disputes_cents ?? null} />
       </dl>
       <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-slate-200 pt-3 text-sm sm:grid-cols-3">
         <Amount title="Prowizja IK naliczona" cents={data.fee_cents} />
@@ -72,7 +75,7 @@ export function SettlementPanel({ data }: { data: SettlementSummary }) {
           </p>
           {(data.review > 0 || data.unchecked > 0 || data.in_progress > 0 || data.disputed > 0) && (
             <ul className="mt-3 space-y-1 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
-              {data.review > 0 && <li>Rozbieżności w rozliczeniach ({data.review}). Skontaktuj się z obsługą IK.</li>}
+              {data.review > 0 && <li>Rozliczenia do sprawdzenia ({data.review}). Skontaktuj się z obsługą IK.</li>}
               {data.unchecked > 0 && <li>Zamówienia oczekujące na uzgodnienie ze Stripe ({data.unchecked}).</li>}
               {data.in_progress > 0 && <li>Zamówienia ze zwrotem w toku ({data.in_progress}).</li>}
               {data.disputed > 0 && <li>Zamówienia z otwartym sporem ({data.disputed}). Sprawdź szczegóły w Stripe.</li>}
@@ -93,7 +96,7 @@ export function OrderSettlement({ data }: { data: SettlementRow }) {
           ? `Ostatni odczyt ze Stripe ${warsawTime(data.checked_at)} (czas polski)`
           : 'Oczekuje na uzgodnienie ze Stripe.'}
       </p>
-      {data.review && <p className="mt-1 text-sm font-medium text-amber-900">Rozbieżność w rozliczeniu. Skontaktuj się z obsługą IK.</p>}
+      {data.review && <p className="mt-1 text-sm font-medium text-amber-900">Rozliczenie wymaga sprawdzenia. Skontaktuj się z obsługą IK.</p>}
       {data.disputed && <p className="mt-1 text-sm font-medium text-amber-900">Otwarty spór. Sprawdź szczegóły w Stripe.</p>}
     </div>
   );

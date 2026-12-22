@@ -94,13 +94,15 @@ export default function TermsOfServicePage() {
 
           <section id="bilety" className="mt-8 scroll-mt-24 space-y-4 border-t border-gray-200 pt-6 leading-7 text-slate-700">
             <h2 className="text-2xl font-bold text-slate-900">Regulamin zakupu biletów</h2>
-            <p className="text-sm text-slate-600">Wersja IK-B1 · Dotyczy wyłącznie zakupu w portalu, gdy sprzedaż jest dostępna. Jeśli link prowadzi do innego serwisu, sprawdź warunki na stronie sprzedawcy.</p>
+            <p className="text-sm text-slate-600">Wersja IK-B2 · Dotyczy wyłącznie zakupu w portalu, gdy sprzedaż jest dostępna. Jeśli link prowadzi do innego serwisu, sprawdź warunki na stronie sprzedawcy.</p>
 
             <h3 className="font-semibold text-slate-900">Kto sprzedaje bilet?</h3>
             <p>Umowę o udział zawierasz ze sprzedawcą wskazanym przed płatnością. Odpowiada za przebieg wydarzenia, wstęp i zmiany terminu. Przy zamówieniu znajdziesz jego nazwę, status, adres i dane kontaktowe. Jeżeli sprzedawca nie jest przedsiębiorcą, do umowy z nim nie stosuje się przepisów chroniących konsumenta w umowach z przedsiębiorcą.</p>
             <p>Inicjatywa Katolicka udostępnia formularz zamówienia, wydaje bilety elektroniczne i obsługuje zgłoszenia techniczne. Stripe obsługuje płatność.</p>
 
             <h3 className="font-semibold text-slate-900">Zamówienie, płatność i odbiór</h3>
+            <p>W chwili zamówienia zapisujemy termin, formę udziału, miejsce oraz wybrane rodzaje biletów z ich opisami i cenami. Jeśli oferta zmieni się przed złożeniem zamówienia, poprosimy o sprawdzenie nowych danych i ponowną akceptację.</p>
+            <p>Prowizję portalu pokrywa organizator. Wynosi ona 10% ceny każdego biletu, minimum 0,50 zł za sztukę. Każdą prowizję zaokrąglamy do pełnych groszy, z połową grosza w górę, a następnie sumujemy. Nie doliczamy jej do ceny dla kupującego.</p>
             <p>Po zalogowaniu wybierz rodzaj i liczbę biletów. Sprawdź termin, dane sprzedawcy, warunki i łączną cenę w złotych. Aby poprawić zamówienie, wróć do wyboru biletów. Po akceptacji warunków przycisk „Kupuję i płacę” składa zamówienie z obowiązkiem zapłaty i kieruje do Stripe.</p>
             <p>Gdy płatność za aktywną rezerwację zostanie potwierdzona, bilety znajdziesz w sekcji „Moje bilety”. Potwierdzenie wraz z warunkami zakupu wyślemy na adres e-mail konta. Każdy bilet umożliwia jedno wejście. Jeśli pobrano pieniądze, a biletu nie ma, sprawdź stan zamówienia i napisz do nas przed kolejną próbą płatności.</p>
 

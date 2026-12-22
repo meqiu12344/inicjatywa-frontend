@@ -8,6 +8,7 @@ import { useForm } from 'react-hook-form';
 import { Eye, EyeOff, Mail, Lock, LogIn, Loader2, AlertCircle, CheckCircle2, MailWarning } from 'lucide-react';
 import ReCAPTCHA from 'react-google-recaptcha';
 import { useAuth } from '@/hooks/useAuth';
+import { authHref, authReturnPath, isPaymentReturn } from '@/lib/auth/returnPath';
 import { getErrorMessage } from '@/lib/api/client';
 import { clsx } from 'clsx';
 import toast from 'react-hot-toast';
@@ -48,9 +49,8 @@ function LoginContent() {
     },
   });
 
-  // Get redirect URL from query params — validate it's a relative path to prevent open redirect
-  const rawRedirect = searchParams.get('redirect') || searchParams.get('next') || '/';
-  const redirectUrl = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
+  const redirectUrl = authReturnPath(searchParams);
+  const registrationHref = authHref('/rejestracja', redirectUrl);
   const isAddEventRedirect = redirectUrl === '/wydarzenia/dodaj';
   const verified = searchParams.get('verified');
   const registered = searchParams.get('registered');
@@ -59,7 +59,7 @@ function LoginContent() {
   // Redirect if already logged in
   useEffect(() => {
     if (isAuthenticated && !isLoading) {
-      router.push(redirectUrl);
+      router.replace(redirectUrl);
     }
   }, [isAuthenticated, isLoading, router, redirectUrl]);
 
@@ -113,9 +113,6 @@ function LoginContent() {
     login(
       { ...data },
       {
-        onSuccess: () => {
-          router.push(redirectUrl);
-        },
         onError: (error: any) => {
           const status = error?.response?.status;
           const message = extractErrorMessage(error);
@@ -185,9 +182,11 @@ function LoginContent() {
               {isAddEventRedirect ? 'Stwórz konto, aby dodać wydarzenie' : 'Zaloguj się'}
             </h1>
             <p className="text-slate-400">
-              {isAddEventRedirect
-                ? 'Załóż konto lub zaloguj się, aby przejść do dodawania wydarzenia.'
-                : 'Witaj ponownie! Zaloguj się do swojego konta.'}
+              {isPaymentReturn(redirectUrl)
+                ? 'Zaloguj się na konto użyte do zakupu. Sprawdzimy status płatności bez ponawiania zamówienia.'
+                : isAddEventRedirect
+                  ? 'Załóż konto lub zaloguj się, aby przejść do dodawania wydarzenia.'
+                  : 'Witaj ponownie! Zaloguj się do swojego konta.'}
             </p>
           </div>
 
@@ -207,7 +206,7 @@ function LoginContent() {
                 <AlertCircle className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
                 <p className="text-sm text-amber-300">
                   Link weryfikacyjny wygasł.{' '}
-                  <Link href="/rejestracja" className="underline hover:text-amber-200">
+                  <Link href={registrationHref} className="underline hover:text-amber-200">
                     Zarejestruj się ponownie
                   </Link>
                   .
@@ -231,6 +230,7 @@ function LoginContent() {
                     Wysłaliśmy link aktywacyjny na Twój adres e-mail. Sprawdź skrzynkę (oraz folder
                     Spam), aby aktywować konto.
                   </p>
+                  {redirectUrl !== '/' && <p>Po aktywacji wróć do tej karty, aby kontynuować.</p>}
                 </div>
               </div>
             )}
@@ -394,7 +394,7 @@ function LoginContent() {
               Nie masz konta?
             </p>
             <Link
-              href="/rejestracja"
+              href={registrationHref}
               className={clsx(
                 'w-full flex items-center justify-center py-3.5 px-6 rounded-xl font-semibold',
                 'bg-transparent border-2 border-amber-500 text-amber-500',

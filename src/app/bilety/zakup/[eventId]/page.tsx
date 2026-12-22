@@ -10,7 +10,7 @@ import toast from 'react-hot-toast';
 import { formatPln, pluralPl } from '@/lib/utils/polish';
 import {
   basketKey, basketTotal, checkoutBlock, minimumOrderMessage, paymentNotice, selectionLimit, ticketLimit,
-  currentTicketTerms, warsawTime, TICKET_SALES_ENABLED, type SaleTicket,
+  currentTicketTerms, requiresTicketTerms, warsawTime, TICKET_SALES_ENABLED, type SaleTicket,
 } from '@/lib/ticketSales';
 import { SalesPaused } from '../SalesPaused';
 import { ticketStartLabel } from '@/lib/ticketTime';
@@ -157,7 +157,7 @@ export default function EventTicketsPage({ params }: Props) {
               </div>
 
               <div className="space-y-4">
-                {data.checkout_mode === 'stripe_live' && currentTicketTerms(data.purchase_terms) && (
+                {requiresTicketTerms(data) && currentTicketTerms(data.purchase_terms) && (
                   <PurchaseTerms terms={data.purchase_terms} compact />
                 )}
                 {data.remaining_capacity != null && (

@@ -8,14 +8,17 @@ import Link from 'next/link';
 import { Calendar, MapPin, QrCode } from 'lucide-react';
 import { ticketStartLabel } from '@/lib/ticketTime';
 import QRCode from 'qrcode';
-import { isRefundPending, ticketQrPayload, warsawTime } from '@/lib/ticketSales';
+import { isRefundPending, ticketQrPayload, warsawTime, type RefundInfo } from '@/lib/ticketSales';
 import { apiClient } from '@/lib/api/client';
 import { entryEnded, entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
 import { useTicketDeadlines } from '@/app/bilety/useTicketDeadlines';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 
-interface TicketDetail {
+import { RefundNotice } from '../RefundNotice';
+import { TicketSync, ticketSyncOptions, useTicketSync } from '../TicketSync';
+
+interface TicketDetail extends RefundInfo {
   ticket_code: string;
   qr_code?: string | null;
   status: string;
@@ -43,7 +46,7 @@ export default function TicketViewPage({ params }: Props) {
   const [redirected, setRedirected] = useState(false);
   const { isAuthenticated, user } = useAuthStore();
   const hydrated = useHydration();
-  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [qr, setQr] = useState<{ payload: string; url: string } | null>(null);
 
   // Redirect if not authenticated - but wait until user state is loaded
   useEffect(() => {
@@ -58,28 +61,31 @@ export default function TicketViewPage({ params }: Props) {
     }
   }, [hydrated, isAuthenticated, router, resolvedParams.ticketCode, redirected]);
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
+  const enabled = hydrated && isAuthenticated && !!user;
+  const ticket = useQuery<TicketDetail>({
+    ...ticketSyncOptions,
     queryKey: ['ticket-detail', resolvedParams.ticketCode, user?.id],
-    queryFn: async () => {
-      const response = await apiClient.get(`/tickets/ticket/${resolvedParams.ticketCode}/`);
-      return response.data as TicketDetail;
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.get<TicketDetail>(`/tickets/ticket/${encodeURIComponent(resolvedParams.ticketCode)}/`, { signal, timeout: 15000 });
+      if (data.ticket_code !== resolvedParams.ticketCode) throw new Error('Nie można potwierdzić biletu.');
+      return data;
     },
-    enabled: hydrated && isAuthenticated && !!user,
-    staleTime: 0,
-    gcTime: 0,
+    enabled,
     refetchInterval: query => isRefundPending(query.state.data) ? 15000 : false,
   });
+  const { data, isLoading, isError, error, refetch } = ticket;
+  const sync = useTicketSync(ticket, enabled);
   useTicketDeadlines(data?.event.entry_closes_at);
   const expired = data && (data.status === 'expired' || entryEnded(data.event));
-  const qrPayload = isError || expired ? null : ticketQrPayload(data);
+  const qrPayload = sync.current && !expired && !isRefundPending(data) ? ticketQrPayload(data) : null;
 
   useEffect(() => {
-    setQrDataUrl(null);
+    setQr(null);
     if (!hydrated || !isAuthenticated || !qrPayload) return;
     let active = true;
     QRCode.toDataURL(qrPayload, { width: 320, margin: 4 })
-      .then(url => { if (active) setQrDataUrl(url); })
-      .catch(() => { if (active) setQrDataUrl(null); });
+      .then(url => { if (active) setQr({ payload: qrPayload, url }); })
+      .catch(() => { if (active) setQr(null); });
     return () => { active = false; };
   }, [qrPayload, hydrated, isAuthenticated]);
 
@@ -109,20 +115,17 @@ export default function TicketViewPage({ params }: Props) {
             <h1 className="text-3xl font-bold text-gray-900">Podgląd biletu</h1>
           </div>
 
-          {isLoading ? (
+          <TicketSync sync={sync} />
+          {sync.offline && !data ? null : isLoading ? (
             <div className="text-gray-600">Ładowanie biletu...</div>
           ) : isError && !(isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)) ? (
             <div role="alert">Nie udało się pobrać biletu. <button className="underline" onClick={() => refetch()}>Spróbuj ponownie</button></div>
           ) : data && !isError ? (
             <div className="space-y-4">
-              {isRefundPending(data) ? (
-                <div role="status" className="rounded-lg bg-amber-50 p-4 text-amber-950">
-                  <p className="font-semibold">Zwrot w toku</p>
-                  <p>Do czasu zakończenia zwrotu nie możesz użyć biletu.</p>
-                </div>
-              ) : data.status === 'used' || data.status === 'refunded' ? (
+              <RefundNotice value={data} />
+              {isRefundPending(data) ? null : data.status === 'used' || data.status === 'refunded' ? (
                 <div role="status" className="rounded-lg bg-slate-100 p-4 text-slate-800">
-                  <p className="font-semibold">{data.status === 'used' ? 'Bilet wykorzystany' : 'Bilet zwrócony'}</p>
+                  <p className="font-semibold">{data.status === 'used' ? 'Bilet wykorzystany' : 'Bilet unieważniony'}</p>
                   {data.status === 'used' && warsawTime(data.used_at) && <p>Wejście {warsawTime(data.used_at)} (czas polski)</p>}
                   <p>Ten bilet nie uprawnia już do wejścia na wydarzenie.</p>
                 </div>
@@ -130,15 +133,15 @@ export default function TicketViewPage({ params }: Props) {
                 <p role="status">Wydarzenie się zakończyło. Bilet wygasł.</p>
               ) : qrPayload ? (
                 <div className="flex items-center justify-center">
-                  {qrDataUrl ? (
-                    <img src={qrDataUrl} alt="Kod QR biletu" className="w-48 h-48" />
+                  {qr?.payload === qrPayload ? (
+                    <img src={qr.url} alt="Kod QR biletu" className="w-48 h-48" />
                   ) : (
                     <div className="w-48 h-48 flex items-center justify-center bg-gray-100 rounded">
                       <QrCode className="w-16 h-16 text-gray-400" />
                     </div>
                   )}
                 </div>
-              ) : data.status === 'valid' ? (
+              ) : !sync.current ? null : data.status === 'valid' ? (
                 <p role="status">Kod QR jest chwilowo niedostępny.</p>
               ) : (
                 <p role="status">Ten bilet nie uprawnia już do wejścia na wydarzenie.</p>

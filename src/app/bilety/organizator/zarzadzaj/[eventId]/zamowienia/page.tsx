@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { ClipboardList, AlertTriangle, Ticket } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { OrderPages, type OrderPagination } from './OrderPages';
 import { OrderSettlement, SettlementPanel, type SettlementRow, type SettlementSummary } from '../../../Settlement';
 import { Attendance } from '../../../Attendance';
 import type { TicketCounts } from '@/types';
@@ -34,12 +35,11 @@ interface TicketOrder {
   }>;
 }
 
-interface OrdersResponse {
+interface OrdersResponse extends OrderPagination {
   ticket_counts?: TicketCounts;
   event_title?: string;
   settlement?: SettlementSummary;
   orders: TicketOrder[];
-  total: number;
 }
 
 const formatCurrency = (value: string | number) => {
@@ -58,11 +58,15 @@ const formatDateTime = (value: string) => {
 };
 
 const ticketLabel: Record<string, string> = {
+  pending: 'Zarezerwowany',
   valid: 'Ważny', used: 'Wykorzystany', cancelled: 'Anulowany',
-  refunded: 'Zwrócony', refund_pending: 'Zwrot w toku', expired: 'Wygasły',
+  refunded: 'Unieważniony', refund_pending: 'Zwrot w toku', expired: 'Wygasły',
 };
 
 function paymentStatus(order: TicketOrder) {
+  if ((order.settlement?.lost_dispute_cents ?? 0) > 0) return 'dispute_lost';
+  if (order.settlement?.disputed) return 'dispute_open';
+  if (order.status === 'refunded' && order.settlement && order.settlement.refunded_cents !== order.settlement.gross_cents) return 'refund_review';
   if (order.settlement?.in_progress || isRefundPending(order)) return 'refund_pending';
   const amounts = order.settlement;
   if (amounts && amounts.refunded_cents > 0 && amounts.refunded_cents < amounts.gross_cents) return 'partially_refunded';
@@ -70,6 +74,9 @@ function paymentStatus(order: TicketOrder) {
 }
 
 const statusLabel: Record<string, string> = {
+  dispute_lost: 'Przegrany spór',
+  dispute_open: 'Otwarty spór',
+  refund_review: 'Zwrot do wyjaśnienia',
   refund_pending: 'Zwrot w toku',
   pending: 'Oczekujące',
   processing: 'Przetwarzane',
@@ -83,6 +90,9 @@ const statusLabel: Record<string, string> = {
 
 const statusClass: Record<string, string> = {
   refund_pending: 'bg-amber-50 text-amber-900',
+  dispute_lost: 'bg-red-50 text-red-900',
+  dispute_open: 'bg-amber-50 text-amber-900',
+  refund_review: 'bg-amber-50 text-amber-900',
   pending: 'bg-amber-100 text-amber-700',
   paid: 'bg-emerald-100 text-emerald-700',
   failed: 'bg-red-100 text-red-700',
@@ -95,6 +105,13 @@ export default function OrganizerOrdersPage({ params }: Props) {
   const router = useRouter();
   const { isAuthenticated, user } = useAuthStore();
   const hydrated = useHydration();
+  const [page, setPage] = useState(1);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const moveFocus = useRef(false);
+  const goToPage = (next: number) => {
+    moveFocus.current = true;
+    setPage(next);
+  };
 
   useEffect(() => {
     if (hydrated && !isAuthenticated) {
@@ -102,20 +119,28 @@ export default function OrganizerOrdersPage({ params }: Props) {
     }
   }, [hydrated, isAuthenticated, router]);
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['organizer-orders', eventId, user?.id],
-    queryFn: async () => {
-      const response = await apiClient.get(`/tickets/organizer/event/${eventId}/orders/`);
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ['organizer-orders', eventId, user?.id, page],
+    queryFn: async ({ signal }) => {
+      const response = await apiClient.get(`/tickets/organizer/event/${eventId}/orders/`, { params: { page }, signal });
       return response.data as OrdersResponse;
     },
     enabled: hydrated && isAuthenticated && !!user && !!eventId,
     staleTime: 0,
+    gcTime: 0,
     refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
     refetchInterval: query => query.state.data?.orders.some(order => paymentStatus(order) === 'refund_pending') ? 15000 : 60000,
   });
 
   const orders = data?.orders || [];
   const totalOrders = data?.total || 0;
+  useEffect(() => {
+    if (moveFocus.current && data && heading.current) {
+      heading.current.focus();
+      moveFocus.current = false;
+    }
+  }, [data]);
 
   if (!hydrated || !isAuthenticated) return null;
 
@@ -141,13 +166,14 @@ export default function OrganizerOrdersPage({ params }: Props) {
           </div>
 
           {isLoading && (
-            <div className="text-gray-600">Ładowanie zamówień...</div>
+            <div role="status" className="text-gray-600">Ładowanie zamówień…</div>
           )}
 
           {isError && (
-            <div className="flex items-start gap-2 text-red-600">
+            <div role="alert" className="flex flex-wrap items-start gap-2 text-red-600">
               <AlertTriangle className="w-5 h-5" />
               Nie udało się pobrać zamówień.
+              <button type="button" className="underline" onClick={() => refetch()}>Spróbuj ponownie</button>
             </div>
           )}
 
@@ -155,12 +181,13 @@ export default function OrganizerOrdersPage({ params }: Props) {
             <>
               {data?.ticket_counts && <Attendance counts={data.ticket_counts} />}
               {data?.settlement && <SettlementPanel data={data.settlement} />}
-              <h2 className="mb-2 text-lg font-semibold text-slate-950">Wszystkie zamówienia ({totalOrders})</h2>
+              <h2 ref={heading} tabIndex={-1} className="mb-2 scroll-mt-24 text-lg font-semibold text-slate-950">Wszystkie zamówienia ({totalOrders})</h2>
               <p className="mb-4 text-sm text-slate-600">
-                Lista obejmuje również zamówienia nieopłacone i zwrócone.
+                Podsumowanie obejmuje całe wydarzenie. Lista zawiera również zamówienia nieopłacone i zwrócone.
                 Kupujący może zgłosić zwrot w szczegółach zamówienia w sekcji „Moje bilety”.
               </p>
 
+              {data && <OrderPages data={data} onPage={goToPage} />}
               {orders.length === 0 ? (
                 <div className="text-gray-600">Brak zamówień dla tego wydarzenia.</div>
               ) : (
@@ -211,6 +238,7 @@ export default function OrganizerOrdersPage({ params }: Props) {
                   ))}
                 </div>
               )}
+              {data && <OrderPages data={data} onPage={goToPage} />}
             </>
           )}
         </div>

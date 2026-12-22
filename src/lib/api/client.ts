@@ -1,5 +1,6 @@
 import axios, { AxiosError, AxiosRequestConfig, AxiosResponse } from 'axios';
 import { useAuthStore } from '@/stores/authStore';
+import { expiredLoginHref } from '@/lib/auth/returnPath';
 import { getBackendUrl, getPublicApiBaseUrl } from '@/lib/env';
 
 const isServer = typeof window === 'undefined';
@@ -11,24 +12,8 @@ if (typeof window !== 'undefined') {
   console.log('[API] Client-side initialization. API_URL:', API_URL);
 }
 
-// Flag to track if token refresh is in progress (prevents refresh spam)
-let isRefreshing = false;
+type SessionRequest = AxiosRequestConfig & { _retry?: boolean; _userId?: number | null };
 let refreshPromise: Promise<string> | null = null;
-let refreshSubscribers: Array<{ resolve: (token: string) => void; reject: (error: any) => void }> = [];
-
-const subscribeTokenRefresh = (resolve: (token: string) => void, reject: (error: any) => void) => {
-  refreshSubscribers.push({ resolve, reject });
-};
-
-const onTokenRefreshed = (token: string) => {
-  refreshSubscribers.forEach(({ resolve }) => resolve(token));
-  refreshSubscribers = [];
-};
-
-const onTokenRefreshFailed = (error: any) => {
-  refreshSubscribers.forEach(({ reject }) => reject(error));
-  refreshSubscribers = [];
-};
 
 // Create axios instance
 export const apiClient = axios.create({
@@ -76,6 +61,7 @@ apiClient.interceptors.request.use(
 
     // Get token from localStorage (client-side only)
     if (typeof window !== 'undefined' && !isPublicEndpoint) {
+      (config as SessionRequest)._userId = useAuthStore.getState().user?.id ?? null;
       const token = localStorage.getItem('access_token');
       if (token && isTokenValid(token)) {
         config.headers.Authorization = `Bearer ${token}`;
@@ -88,86 +74,66 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor - handle errors
+function expireSession() {
+  const destination = expiredLoginHref(window.location);
+  useAuthStore.getState().logout();
+  if (destination) window.location.replace(destination);
+}
+
+async function refreshAccess(): Promise<string> {
+  const refresh = localStorage.getItem('refresh_token');
+  if (!refresh) {
+    expireSession();
+    throw new Error('No refresh token');
+  }
+
+  let response;
+  try {
+    response = await axios.post(`${API_URL}/api/auth/token/refresh/`, { refresh });
+  } catch (error) {
+    // Network interruptions and temporary service errors allow a retry in place.
+    const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+    if ((status === 400 || status === 401 || status === 403)
+      && localStorage.getItem('refresh_token') === refresh) expireSession();
+    throw error;
+  }
+
+  // Never restore a logged-out session or replace an account selected in another tab.
+  if (localStorage.getItem('refresh_token') !== refresh) throw new Error('Session changed');
+  const { access, refresh: rotated } = response.data;
+  if (typeof access !== 'string' || !access) throw new Error('Invalid refresh response');
+  // setTokens keeps both rotated tokens in the persisted store and localStorage.
+  useAuthStore.getState().setTokens(access, rotated);
+  return access;
+}
+
 apiClient.interceptors.response.use(
-  (response) => response,
+  response => response,
   async (error: AxiosError) => {
-    const originalRequest = error.config as AxiosRequestConfig & { _retry?: boolean };
+    const request = error.config as SessionRequest | undefined;
+    if (typeof window === 'undefined' || error.response?.status !== 401 || !request ||
+      request.signal?.aborted || isPublicEndpointUrl(request.url)) throw error;
 
-    // Handle 401 - try to refresh token
-    const isPublicEndpoint = isPublicEndpointUrl(originalRequest.url);
-    if (error.response?.status === 401 && !originalRequest._retry && !isPublicEndpoint) {
-      originalRequest._retry = true;
-
-      // If a refresh is already in progress, wait for it instead of starting another
-      if (isRefreshing && refreshPromise) {
-        try {
-          const token = await refreshPromise;
-          if (originalRequest.headers) {
-            originalRequest.headers.Authorization = `Bearer ${token}`;
-          }
-          return apiClient(originalRequest);
-        } catch {
-          return Promise.reject(error);
-        }
-      }
-
-      isRefreshing = true;
-
-      // Create a single refresh promise that all concurrent 401s will share
-      refreshPromise = new Promise<string>(async (resolveRefresh, rejectRefresh) => {
-        try {
-          const refreshToken = localStorage.getItem('refresh_token');
-          if (!refreshToken) {
-            throw new Error('No refresh token');
-          }
-          const response = await axios.post(`${API_URL}/api/auth/token/refresh/`, {
-            refresh: refreshToken,
-          });
-
-          // ROTATE_REFRESH_TOKENS is enabled on the backend, so the response also
-          // returns a NEW refresh token and blacklists the old one. Persist both
-          // tokens — and sync the auth store so a later reload's rehydration can't
-          // overwrite them with the stale originals — otherwise the *second*
-          // refresh would reuse a blacklisted token and force an unexpected logout.
-          const { access, refresh: rotatedRefresh } = response.data;
-          localStorage.setItem('access_token', access);
-          if (rotatedRefresh) {
-            localStorage.setItem('refresh_token', rotatedRefresh);
-          }
-          useAuthStore.getState().setTokens(access, rotatedRefresh);
-
-          // Notify all queued requests with new token
-          onTokenRefreshed(access);
-          resolveRefresh(access);
-        } catch (refreshError) {
-          // Refresh failed - logout user and clear all auth state
-          onTokenRefreshFailed(refreshError);
-          useAuthStore.getState().logout();
-          // Only redirect if we're not already on the login page
-          if (typeof window !== 'undefined' && !window.location.pathname.includes('/logowanie')) {
-            window.location.href = '/logowanie';
-          }
-          rejectRefresh(refreshError);
-        } finally {
-          isRefreshing = false;
-          refreshPromise = null;
-        }
-      });
-
-      try {
-        const token = await refreshPromise;
-        // Retry original request
-        if (originalRequest.headers) {
-          originalRequest.headers.Authorization = `Bearer ${token}`;
-        }
-        return apiClient(originalRequest);
-      } catch {
-        return Promise.reject(error);
-      }
+    const sameAccount = () => request._userId === (useAuthStore.getState().user?.id ?? null);
+    if (!sameAccount()) throw error;
+    if (request._retry) {
+      const current = localStorage.getItem('access_token');
+      if (current && request.headers?.Authorization === `Bearer ${current}`) expireSession();
+      throw error;
     }
 
-    return Promise.reject(error);
+    // One refresh per tab, even if several requests fail at the same time.
+    request._retry = true;
+    refreshPromise ??= refreshAccess().finally(() => { refreshPromise = null; });
+    let token;
+    try {
+      token = await refreshPromise;
+    } catch {
+      throw error;
+    }
+    if (request.signal?.aborted || !sameAccount() || localStorage.getItem('access_token') !== token) throw error;
+    if (request.headers) request.headers.Authorization = `Bearer ${token}`;
+    return apiClient(request);
   }
 );
 
