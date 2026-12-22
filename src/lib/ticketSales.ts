@@ -295,6 +295,7 @@ function checkedDestination(mode: TicketCatalog['checkout_mode'], order: string,
 export interface LatePayment {
   late_payment_review?: boolean;
   late_payment_resolved?: boolean;
+  late_payment_reported_at?: string | null;
 }
 
 // Rezerwacja może wygasnąć przed potwierdzeniem wpłaty. Status rozliczenia ma wtedy pierwszeństwo.
@@ -305,6 +306,9 @@ export function latePaymentState(order?: LatePayment) {
 
 export interface ExistingPayment extends LatePayment, RefundInfo {
   order_number: string;
+  reservation_email?: string;
+  delivery_email?: string;
+  email_changed?: boolean;
   status: string;
   checkout_mode: TicketCatalog['checkout_mode'];
   expires_at: string | null;
@@ -327,7 +331,7 @@ export function warsawTime(value: string | null | undefined) {
 
 // Dotyczy wyłącznie powrotu do istniejącej sesji zatwierdzonej ponownie przez serwer.
 export function canResumePayment(order: ExistingPayment) {
-  return !latePaymentState(order) && order.status === 'pending' && order.can_resume === true
+  return !latePaymentState(order) && !order.email_changed && order.status === 'pending' && order.can_resume === true
     && !order.payment_pending && !order.payment_review && offsetTime(order.expires_at) > Date.now()
     && (order.checkout_mode === 'stripe_live' ? liveOrigin : supportsTicketMode(order.checkout_mode));
 }

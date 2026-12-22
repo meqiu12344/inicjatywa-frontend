@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { SettlementPanel, type SettlementSummary } from '../../Settlement';
 import { TicketFeePreview } from '../../TicketFeePreview';
 import { TicketInventory, PoolInventory, type Inventory } from './TicketInventory';
+import { saleWindow } from './saleWindow';
 import { Attendance } from '../../Attendance';
 import type { TicketCounts } from '@/types';
 import { TicketCheck, AlertTriangle, Ticket, Plus, Trash2, Pencil, X, Check, ScanLine, DoorOpen } from 'lucide-react';
@@ -38,6 +39,7 @@ interface TicketType {
 
 interface TicketTypesResponse {
   inventory: Inventory;
+  checkout_start_before?: string | null;
   checkout_message?: string;
   ticket_counts?: TicketCounts;
   settlement?: SettlementSummary;
@@ -115,7 +117,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
   const checkout = supportsTicketMode(data?.checkout_mode ?? 'disabled');
 
   const createMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (windowFields: { sales_start: string; sales_end: string }) => {
       const payload = {
         name: formData.name.trim(),
         description: formData.description.trim(),
@@ -124,8 +126,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
         max_per_order: Number(formData.max_per_order || 5),
         is_active: formData.is_active,
         is_hidden: formData.is_hidden,
-        sales_start: `${formData.sales_start_date}T${formData.sales_start_time}`,
-        sales_end: `${formData.sales_end_date}T${formData.sales_end_time}`,
+        ...windowFields,
       };
       return apiClient.post(`/tickets/organizer/event/${resolvedParams.eventId}/types/`, payload);
     },
@@ -201,11 +202,17 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
 
   const handleUpdate = (e: React.FormEvent, typeId: number) => {
     e.preventDefault();
+    setFormMessage(null);
     if (!editFormData.name.trim()) {
       setFormMessage({ type: 'error', text: 'Podaj nazwę biletu.' });
       return;
     }
-    const payload: Record<string, unknown> = {
+    const dates = saleWindow(editFormData, data?.ticket_types.find(type => type.id === typeId));
+    if (!dates.values) {
+      setFormMessage({ type: 'error', text: dates.error });
+      return;
+    }
+    const payload = {
       name: editFormData.name.trim(),
       description: editFormData.description.trim(),
       price: Number(editFormData.price || 0),
@@ -213,13 +220,8 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
       max_per_order: Number(editFormData.max_per_order || 5),
       is_active: editFormData.is_active,
       is_hidden: editFormData.is_hidden,
+      ...dates.values,
     };
-    if (editFormData.sales_start_date && editFormData.sales_start_time) {
-      payload.sales_start = `${editFormData.sales_start_date}T${editFormData.sales_start_time}`;
-    }
-    if (editFormData.sales_end_date && editFormData.sales_end_time) {
-      payload.sales_end = `${editFormData.sales_end_date}T${editFormData.sales_end_time}`;
-    }
     updateMutation.mutate({ typeId, payload });
   };
 
@@ -230,18 +232,22 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
       setFormMessage({ type: 'error', text: 'Podaj nazwę biletu.' });
       return;
     }
-    if (!formData.sales_start_date || !formData.sales_start_time) {
-      setFormMessage({ type: 'error', text: 'Ustaw datę i godzinę rozpoczęcia sprzedaży.' });
+    const dates = saleWindow(formData);
+    if (!dates.values) {
+      setFormMessage({ type: 'error', text: dates.error });
       return;
     }
-    if (!formData.sales_end_date || !formData.sales_end_time) {
-      setFormMessage({ type: 'error', text: 'Ustaw datę i godzinę zakończenia sprzedaży.' });
-      return;
-    }
-    createMutation.mutate();
+    createMutation.mutate(dates.values);
   };
 
   const ticketTypes = data?.ticket_types || [];
+  const deadline = warsawTime(data?.checkout_start_before);
+  const deadlineHint = deadline && (
+    <p className="text-sm text-slate-600">
+      Kupujący może rozpocząć nową płatność tylko przed <strong>{deadline}</strong> (czas polski).
+      Wcześniejszy koniec sprzedaży skraca ten czas.
+    </p>
+  );
   const previousPrice = Number(ticketTypes.find(type => type.id === editingId)?.price);
   const editMinimum = Number(editFormData.price) === previousPrice
     ? Math.min(previousPrice, MIN_NEW_TICKET_PRICE) : MIN_NEW_TICKET_PRICE;
@@ -444,8 +450,9 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                       </div>
                     </div>
 
+                    {deadlineHint}
                     {formMessage && (
-                      <div className={formMessage.type === 'success' ? 'text-emerald-600 text-sm' : 'text-red-600 text-sm'}>
+                      <div role="status" className={formMessage.type === 'success' ? 'text-emerald-600 text-sm' : 'text-red-600 text-sm'}>
                         {formMessage.text}
                       </div>
                     )}
@@ -537,6 +544,8 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                               </div>
                             </div>
                           </div>
+                          {deadlineHint}
+                          {formMessage?.type === 'error' && <p role="alert" className="text-sm text-red-600">{formMessage.text}</p>}
                           <div className="flex gap-3">
                             <button type="submit" className="btn btn-primary flex items-center gap-2" disabled={updateMutation.isPending}>
                               <Check className="w-4 h-4" />

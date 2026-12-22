@@ -101,6 +101,9 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
             <h1 className="text-2xl font-bold text-white mb-3">{title}</h1>
             <p>{message}</p>
             {data && <p className="mt-4 text-sm">{data.event.title} · {data.order_number}</p>}
+            {paid && data?.delivery_email && (
+              <p className="mt-2 break-all text-sm">Adres do wysyłki potwierdzenia <strong>{data.delivery_email}</strong></p>
+            )}
           </div>
         )}
         {cancelled && waiting && data && (!data.payment_review || data.can_cancel) && (

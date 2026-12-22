@@ -13,10 +13,14 @@ self.addEventListener('activate', event => {
   })());
 });
 
-async function fresh(cache, request) {
+async function fresh(cache, request, requireStorage = false) {
   const response = await fetch(request);
   if (response.status === 200 && !response.redirected && response.type === 'basic') {
-    await cache.put(request, response.clone()).catch(() => undefined);
+    const saved = cache.put(request, response.clone());
+    if (requireStorage) await saved;
+    else await saved.catch(() => undefined);
+  } else if (requireStorage) {
+    throw new Error('Zasób skanera jest niedostępny.');
   }
   return response;
 }
@@ -31,26 +35,31 @@ self.addEventListener('message', event => {
     const urls = new Set();
     // Po instalacji z widoku konkretnego wydarzenia przeglądarka nie pobrała
     // jeszcze skryptów strony wyboru otwieranej przez skrót w trybie samolotowym.
-    await Promise.allSettled([...new Set([page.pathname, '/bilety/skaner'])].map(async path => {
+    const pages = await Promise.allSettled([...new Set([page.pathname, '/bilety/skaner'])].map(async path => {
       const request = new Request(new URL(path, page), { credentials: 'omit', redirect: 'manual' });
-      const response = await fresh(cache, request);
-      if (!response.ok || response.redirected) return;
+      const response = await fresh(cache, request, true);
       const html = await response.text();
+      let hasScript = false;
       for (const match of html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)=["']([^"']+)["']/gi)) {
         const url = new URL(match[1].replace(/&amp;/g, '&'), page);
-        if (url.origin === page.origin && asset(url.pathname)) urls.add(url.pathname + url.search);
+        if (url.origin !== page.origin || !asset(url.pathname)) continue;
+        if (url.pathname.endsWith('.js')) hasScript = true;
+        urls.add(url.pathname + url.search);
       }
+      return hasScript;
     }));
     for (const value of event.data.resources || []) {
       const url = new URL(value, page);
       if (url.origin === page.origin && asset(url.pathname)) urls.add(url.pathname + url.search);
     }
-    await Promise.allSettled([...urls].map(async url => {
+    const resources = await Promise.allSettled([...urls].map(async url => {
       if (!await cache.match(url)) {
-        await fresh(cache, new Request(new URL(url, page), { credentials: 'omit', redirect: 'manual' }));
+        await fresh(cache, new Request(new URL(url, page), { credentials: 'omit', redirect: 'manual' }), true);
       }
     }));
-  })());
+    return pages.every(p => p.status === 'fulfilled' && p.value) &&
+      resources.every(r => r.status === 'fulfilled');
+  })().catch(() => false).then(ready => event.ports?.[0]?.postMessage({ ready })));
 });
 
 async function openScanner(request, url) {

@@ -95,6 +95,14 @@ interface PendingOrder extends ExistingPayment {
   tickets: PendingOrderTicket[];
 }
 
+interface ClosedPayment {
+  order_number: string;
+  event: { title: string };
+  total: string;
+  late_payment_resolved: true;
+  late_payment_reported_at: string;
+}
+
 type TabType = 'upcoming' | 'past' | 'all';
 type PendingTabType = 'pending';
 type FullTabType = TabType | PendingTabType;
@@ -143,24 +151,29 @@ export default function MyTicketsPage() {
   const { data: tickets, isLoading, isError, refetch } = wallet;
   const sync = useTicketSync(wallet, enabled);
 
-  // Fetch pending orders
+  // Zamknięte sprawy mają tylko podsumowanie, bez biletów i przycisków płatności.
   const { data: pendingOrders, isLoading: isPendingLoading, isError: pendingError, refetch: refetchPending } = useQuery({
-    queryKey: ['my-pending-orders', user?.id],
+    queryKey: ['my-pending-orders', user?.id, 'history'],
     queryFn: async ({ signal }) => {
-      const response = await apiClient.get('/tickets/my/pending-orders/', { signal });
-      return response.data as PendingOrder[];
+      const { data } = await apiClient.get<(PendingOrder | ClosedPayment)[]>('/tickets/my/pending-orders/', {
+        signal, params: { history: 1 },
+      });
+      return {
+        pending: data.filter((order): order is PendingOrder => 'status' in order && latePaymentState(order) !== 'resolved'),
+        closed: data.filter((order): order is ClosedPayment => latePaymentState(order) === 'resolved'),
+      };
     },
     enabled,
     ...ticketSyncOptions,
-    refetchInterval: query => query.state.data?.some(o => isAwaitingPayment(o.status)) ? 15000
-      : query.state.data?.some(o => latePaymentState(o) === 'open') ? 60000 : false,
+    refetchInterval: query => query.state.data?.pending.some(o => isAwaitingPayment(o.status)) ? 15000
+      : query.state.data?.pending.some(o => latePaymentState(o) === 'open') ? 60000 : false,
   });
 
   // Weryfikacja płatności może usunąć zamówienie z oczekujących już podczas pierwszego pobrania.
   const previousOrders = useRef<string[] | null>(null);
   useEffect(() => {
     if (!pendingOrders) return;
-    const numbers = pendingOrders.map(order => order.order_number);
+    const numbers = pendingOrders.pending.map(order => order.order_number);
     if (!previousOrders.current || previousOrders.current.some(number => !numbers.includes(number))) {
       void queryClient.invalidateQueries({ queryKey: ['my-tickets'] });
     }
@@ -295,7 +308,9 @@ export default function MyTicketsPage() {
   }, [queryClient, user?.id, checkQr]);
 
   const allTickets = tickets || [];
-  const allPendingOrders = pendingOrders || [];
+  const allPendingOrders = pendingOrders?.pending || [];
+  const closedPayments = pendingOrders?.closed || [];
+  const showHistory = activeTab === 'past' || activeTab === 'all';
   const latePayments = allPendingOrders.filter(order => latePaymentState(order));
 
   const filteredTickets = allTickets.filter((ticket) => {
@@ -321,7 +336,10 @@ export default function MyTicketsPage() {
   useTicketDeadlines(...allTickets.flatMap(ticket => [ticket.refund_deadline, ticket.event.entry_closes_at]));
 
   const upcoming = allTickets.filter(belongsInUpcoming).length;
-  const counts = { upcoming, past: allTickets.length - upcoming, all: allTickets.length, pending: allPendingOrders.length };
+  const counts = {
+    upcoming, past: allTickets.length - upcoming + closedPayments.length,
+    all: allTickets.length + closedPayments.length, pending: allPendingOrders.length,
+  };
 
   const getOrderStatusConfig = (status: PendingOrder['status']) => {
     switch (status) {
@@ -447,12 +465,27 @@ export default function MyTicketsPage() {
                       : 'bg-gray-700 text-gray-400'
                   }`}
                 >
-                  {(tab.id === 'pending' ? pendingError : isError) ? '—' : tab.count}
+                  {(tab.id === 'pending' ? pendingError : isError || (pendingError && tab.id !== 'upcoming')) ? '—' : tab.count}
                 </span>
               </button>
             ))}
           </nav>
         </div>
+
+        {showHistory && pendingError && (
+          <div className="mb-6 rounded-2xl border border-red-400/40 p-5 text-red-100" role="alert">
+            Nie udało się sprawdzić historii wpłat bez biletu.{' '}
+            <button type="button" className="underline" onClick={() => refetchPending()}>Spróbuj ponownie</button>
+          </div>
+        )}
+        {showHistory && closedPayments.length > 0 && (
+          <section aria-label="Wpłaty bez biletu" className="mb-6 space-y-3">
+            <h2 className="text-lg font-semibold text-slate-100">Wpłaty bez biletu</h2>
+            <div className="grid gap-4 lg:grid-cols-2">
+              {closedPayments.map(order => <LatePaymentNotice key={order.order_number} order={order} variant="card" />)}
+            </div>
+          </section>
+        )}
 
         {/* Tickets List */}
         {sync.offline && (activeTab === 'pending' || !tickets) ? (
@@ -782,7 +815,9 @@ export default function MyTicketsPage() {
               </div>
             )}
           </>
-        ) : latePayments.length > 0 && activeTab !== 'past' ? null : (
+        ) : showHistory && isPendingLoading ? (
+          <p role="status" className="text-slate-300">Sprawdzamy historię wpłat…</p>
+        ) : (latePayments.length > 0 && activeTab !== 'past') || (showHistory && (closedPayments.length > 0 || pendingError)) ? null : (
           /* Empty State */
           <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 p-12 text-center">
             <div className="w-20 h-20 mx-auto mb-6 rounded-full bg-gray-700/50 flex items-center justify-center">

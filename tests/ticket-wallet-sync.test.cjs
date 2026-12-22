@@ -44,10 +44,11 @@ const mocks = {
   '@/lib/ticketTime': load('src/lib/ticketTime.ts'),
   '@/stores/authStore': { useAuthStore: () => ({ isAuthenticated: true, user: { id: 21 } }), useHydration: () => true },
   '@/app/bilety/useTicketDeadlines': { useTicketDeadlines() {} },
-  '@/app/bilety/PendingOrderActions': {}, '@/app/bilety/LatePaymentNotice': {},
+  '@/app/bilety/PendingOrderActions': {},
   '@/app/bilety/RefundNotice': refund, '../RefundNotice': refund,
   '@/app/bilety/TicketSync': sync, '../TicketSync': sync,
 };
+mocks['@/app/bilety/LatePaymentNotice'] = load('src/app/bilety/LatePaymentNotice.tsx', mocks);
 const Wallet = load('src/app/moje-bilety/page.tsx', mocks).default;
 const Detail = load('src/app/bilety/[ticketCode]/page.tsx', mocks).default;
 const target = document.getElementById('root');
@@ -165,6 +166,68 @@ for (const [view, name] of [[Wallet, 'portfel'], [Detail, 'bilet']]) {
     assert.match(target.textContent, /Ostatnie sprawdzenie/);
   });
 }
+
+test('rozliczona wpłata bez biletu pozostaje w historii z datą i kontaktem, poza oczekującymi', async t => {
+  const client = new QueryClient();
+  const root = createRoot(target);
+  t.after(() => { root.unmount(); client.clear(); });
+  mockApi.get = async (path, config) => {
+    if (path === '/tickets/my/?history=1') return { data: [] };
+    assert.equal(path, '/tickets/my/pending-orders/');
+    assert.equal(config.params.history, 1);
+    return { data: [{
+      order_number: 'TKT-456', total: '24.00', event: { title: 'Spotkanie' },
+      late_payment_resolved: true, late_payment_reported_at: '2026-12-01T13:40:00+01:00',
+    }] };
+  };
+  root.render(React.createElement(QueryClientProvider, { client }, React.createElement(Wallet)));
+  const tab = name => [...target.querySelectorAll('nav button')].find(button => button.textContent.includes(name));
+  await waitFor(() => tab('Historia')?.textContent.endsWith('1'));
+  assert.ok(tab('Oczekujące').textContent.endsWith('0'));
+  assert.doesNotMatch(target.textContent, /TKT-456/);
+  tab('Historia').click();
+  await waitFor(() => target.textContent.includes('TKT-456'));
+  assert.match(target.textContent, /Wpłata rozliczona ręcznie/);
+  assert.match(target.textContent, /Zgłoszono.*13:40/);
+  assert.doesNotMatch(target.textContent, /Historia biletów jest pusta|Wznów płatność|Kod QR/);
+  assert.ok(target.querySelector('a[href^="mailto:"]')?.href.includes('TKT-456'));
+  assert.ok(target.querySelector('a[href="/bilety/zamowienie/TKT-456"]'));
+  tab('Oczekujące').click();
+  await waitFor(() => !target.textContent.includes('TKT-456'));
+});
+
+test('po zmianie adresu pokazujemy adres rezerwacji i pozwalamy wybrać bilety dopiero po anulowaniu', async t => {
+  const client = new QueryClient({ defaultOptions: { mutations: { gcTime: 0 } } });
+  const root = createRoot(target);
+  t.after(() => { root.unmount(); client.clear(); });
+  const redirects = [];
+  const { PendingOrderActions } = load('src/app/bilety/PendingOrderActions.tsx', {
+    ...mocks, 'react-hot-toast': { success() {} }, './useTicketDeadlines': { useTicketDeadlines() {} },
+    'next/navigation': { useRouter: () => ({ replace: path => redirects.push(path) }) },
+    '@/lib/ticketSales': { ...sales, TICKET_SALES_ENABLED: true },
+  });
+  let release, posted;
+  mockApi.post = path => new Promise(resolve => { posted = path; release = resolve; });
+  const order = {
+    order_number: 'TKT-456', event: { id: 33 }, status: 'pending', can_cancel: true, can_resume: false,
+    delivery_email: 'previous@example.org', reservation_email: 'previous@example.org', email_changed: true,
+  };
+  root.render(React.createElement(QueryClientProvider, { client }, React.createElement(PendingOrderActions, { order })));
+  const button = name => [...target.querySelectorAll('button')].find(b => b.textContent === name);
+  await waitFor(() => button('Anuluj zamówienie'));
+  assert.match(target.textContent, /previous@example.org/);
+  assert.doesNotMatch(target.textContent, /Wznów płatność/);
+  button('Anuluj zamówienie').click();
+  await waitFor(() => button('Potwierdź anulowanie'));
+  assert.equal(posted, undefined);
+  button('Potwierdź anulowanie').click();
+  await waitFor(() => release);
+  assert.equal(posted, '/tickets/order/TKT-456/cancel/');
+  assert.deepEqual(redirects, []);
+  release({ data: { status: 'cancelled', rebook_event_id: 33 } });
+  await waitFor(() => redirects.length > 0);
+  assert.deepEqual(redirects, ['/bilety/zakup/33']);
+});
 
 test('pobieranie po skanie w innym urządzeniu sprawdza aktualny stan, bez tworzenia PNG', async t => {
   const server = await setup(t, Wallet);
