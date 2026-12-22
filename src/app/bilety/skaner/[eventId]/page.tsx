@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef, use } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { entryWindowLabel } from '@/lib/gate/entryWindow';
-import { ScanLine, CheckCircle, XCircle, Camera, CameraOff, Keyboard, Wifi, WifiOff, Settings, RefreshCw } from 'lucide-react';
+import { ScanLine, CheckCircle, XCircle, Camera, Keyboard, Wifi, WifiOff, Settings, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/lib/auth/store';
 import * as gate from '@/lib/gate/scanner';
@@ -14,7 +14,11 @@ import { TICKET_FORMS, pluralPl } from '@/lib/utils/polish';
 // Obsługa aparatu wymaga przeglądarki.
 const QRScanner = dynamic(() => import('@/components/QRScanner'), { ssr: false });
 
-type ScanPhase = 'scanning' | 'loading' | 'success' | 'error';
+type ScanPhase = 'scanning' | 'manual' | 'setup' | 'loading' | 'success' | 'error';
+
+function canChangeInput(phase: ScanPhase) {
+  return phase === 'scanning' || phase === 'manual' || phase === 'setup';
+}
 
 interface TicketDetails {
   offline?: boolean;
@@ -46,20 +50,25 @@ export default function TicketScannerPage({ params }: Props) {
   const hydrated = useHydration();
   const isOrganizer = useAuthStore((state) => state.can('isOrganizer'));
 
-  const [phase, setPhase] = useState<ScanPhase>('scanning');
+  // Kolejna klatka lub Enter może przyjść przed odświeżeniem widoku przez React.
+  // Zajmij skaner od razu i zwolnij dopiero po potwierdzeniu wyniku.
+  const [phase, renderPhase] = useState<ScanPhase>('scanning');
+  const currentPhase = useRef<ScanPhase>('scanning');
+  const setPhase = useCallback((next: ScanPhase) => {
+    currentPhase.current = next;
+    renderPhase(next);
+  }, []);
   const [errorMessage, setErrorMessage] = useState('');
   const [ticketDetails, setTicketDetails] = useState<TicketDetails | null>(null);
   const [scanCount, setScanCount] = useState(0);
 
   // Manual code input
-  const [showManualInput, setShowManualInput] = useState(false);
   const [manualCode, setManualCode] = useState('');
 
   // ── Gate mode (device token + offline) ──
   const [gateToken, setGateToken] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
-  const [showGateSetup, setShowGateSetup] = useState(false);
   const [gateTokenInput, setGateTokenInput] = useState('');
   const [manifestInfo, setManifestInfo] = useState<gate.GateManifest | null>(null);
   const [gateInfo, setGateInfo] = useState<gate.GateManifest | null>(null);
@@ -67,9 +76,11 @@ export default function TicketScannerPage({ params }: Props) {
   const [syncWarning, setSyncWarning] = useState('');
   const [refreshFailed, setRefreshFailed] = useState(false);
 
-  // Debounce: prevent re-processing the same code
-  const lastScannedRef = useRef<string>('');
-  const lastScanTimeRef = useRef<number>(0);
+  const toggleInput = (mode: 'manual' | 'setup') => {
+    if (syncing || !canChangeInput(currentPhase.current)) return;
+    setManualCode('');
+    setPhase(currentPhase.current === mode ? 'scanning' : mode);
+  };
 
   // Load device token + cached manifest on mount
   useEffect(() => {
@@ -199,14 +210,13 @@ export default function TicketScannerPage({ params }: Props) {
       setPhase('scanning');
       setTicketDetails(null);
       showManifest(manifest);
-      setShowGateSetup(false);
       setGateTokenInput('');
     } catch {
       toast.error('Nie udało się połączyć. Sprawdź token bramki i dostęp do internetu.');
     } finally {
       setSyncing(false);
     }
-  }, [eventId, gateTokenInput, syncing]);
+  }, [eventId, gateTokenInput, syncing, setPhase]);
 
   const handleSyncManifest = useCallback(async () => {
     const token = gate.getDeviceToken(eventId);
@@ -238,13 +248,14 @@ export default function TicketScannerPage({ params }: Props) {
     setTicketDetails(null);
     setPhase('scanning');
     setManifestInfo(null);
-    setShowGateSetup(false);
-  }, [eventId]);
+  }, [eventId, setPhase]);
 
   const processTicket = useCallback(
-    async (code: string) => {
+    async (code: string, source: 'scanning' | 'manual') => {
+      if (currentPhase.current !== source) return;
       if (!isOrganizer && !gate.getDeviceToken(eventId)) return;
       setPhase('loading');
+      setManualCode('');
       setErrorMessage('');
       setTicketDetails(null);
 
@@ -342,40 +353,24 @@ export default function TicketScannerPage({ params }: Props) {
         setPhase('error');
       }
     },
-    [eventId, isOrganizer]
+    [eventId, isOrganizer, setPhase]
   );
 
   const handleScan = useCallback(
-    (decodedText: string) => {
-      const now = Date.now();
-      // Debounce: ignore same code within 3 seconds
-      if (
-        decodedText === lastScannedRef.current &&
-        now - lastScanTimeRef.current < 3000
-      ) {
-        return;
-      }
-
-      lastScannedRef.current = decodedText;
-      lastScanTimeRef.current = now;
-      processTicket(decodedText);
-    },
+    (decodedText: string) => { void processTicket(decodedText, 'scanning'); },
     [processTicket]
   );
 
   const handleManualSubmit = () => {
     const trimmed = manualCode.trim();
-    if (!trimmed) return;
-    setShowManualInput(false);
-    processTicket(trimmed);
-    setManualCode('');
+    if (trimmed) void processTicket(trimmed, 'manual');
   };
 
   const handleScanNext = () => {
+    if (currentPhase.current !== 'success' && currentPhase.current !== 'error') return;
     setPhase('scanning');
     setErrorMessage('');
     setTicketDetails(null);
-    lastScannedRef.current = '';
   };
 
   // Auth loading
@@ -417,7 +412,7 @@ export default function TicketScannerPage({ params }: Props) {
     );
   }
 
-  const isPaused = phase !== 'scanning';
+  const inputDisabled = syncing || !canChangeInput(phase);
 
   return (
     <div className="min-h-screen bg-gray-900 flex flex-col relative">
@@ -448,8 +443,10 @@ export default function TicketScannerPage({ params }: Props) {
             </span>
           )}
           <button
-            onClick={() => setShowGateSetup((s) => !s)}
-            className={`p-2 rounded-lg transition-colors ${
+            onClick={() => toggleInput('setup')}
+            disabled={inputDisabled}
+            aria-expanded={phase === 'setup'}
+            className={`p-2 rounded-lg transition-colors disabled:opacity-40 ${
               gateToken ? 'bg-indigo-700 text-white' : 'bg-gray-800 text-gray-300 hover:text-white'
             }`}
             title="Ustawienia bramki"
@@ -457,8 +454,10 @@ export default function TicketScannerPage({ params }: Props) {
             <Settings className="w-5 h-5" />
           </button>
           <button
-            onClick={() => setShowManualInput(!showManualInput)}
-            className="p-2 rounded-lg bg-gray-800 text-gray-300 hover:text-white transition-colors"
+            onClick={() => toggleInput('manual')}
+            disabled={inputDisabled}
+            aria-expanded={phase === 'manual'}
+            className="p-2 rounded-lg bg-gray-800 text-gray-300 hover:text-white transition-colors disabled:opacity-40"
             title="Wpisz kod ręcznie"
           >
             <Keyboard className="w-5 h-5" />
@@ -494,7 +493,7 @@ export default function TicketScannerPage({ params }: Props) {
       )}
 
       {/* Gate setup panel */}
-      {showGateSetup && (
+      {phase === 'setup' && (
         <div className="bg-gray-800 px-4 py-4 z-10 border-b border-gray-700 space-y-3">
           {gateToken ? (
             <>
@@ -557,12 +556,12 @@ export default function TicketScannerPage({ params }: Props) {
       )}
 
       {/* Manual input bar */}
-      {showManualInput && (
+      {phase === 'manual' && (
         <div className="bg-gray-800 px-4 py-3 flex gap-2 z-10 border-b border-gray-700">
           <input
             value={manualCode}
             onChange={(e) => setManualCode(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleManualSubmit()}
+            onKeyDown={(e) => e.key === 'Enter' && !e.repeat && handleManualSubmit()}
             placeholder="Wpisz kod biletu..."
             className="flex-1 bg-gray-700 text-white border border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             autoFocus
@@ -581,9 +580,19 @@ export default function TicketScannerPage({ params }: Props) {
       <div className="flex-1 relative flex items-center justify-center overflow-hidden">
         <QRScanner
           onScan={handleScan}
-          paused={isPaused}
+          paused={phase !== 'scanning'}
           className="w-full py-3"
         />
+
+        {(phase === 'manual' || phase === 'setup') && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gray-900/90 px-4 text-center text-gray-200">
+            <p>Odczyt kodów z aparatu wstrzymany</p>
+            <button type="button" disabled={syncing} onClick={() => toggleInput(phase)}
+              className="rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white disabled:opacity-50">
+              Wróć do skanowania
+            </button>
+          </div>
+        )}
 
         {/* Loading overlay */}
         {phase === 'loading' && (
