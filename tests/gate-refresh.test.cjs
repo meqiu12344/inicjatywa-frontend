@@ -29,12 +29,12 @@ function device() {
   window.clearInterval = id => { assert.equal(id, 1); window.tick = null; };
 
   const pair = crypto.generateKeyPairSync('ed25519');
-  const qr = tid => {
-    const message = Buffer.from(JSON.stringify({ tid, ev: 42, exp: 1900000000 })).toString('base64url');
+  const qr = (tid, exp = 1900000000) => {
+    const message = Buffer.from(JSON.stringify({ tid, ev: 42, exp })).toString('base64url');
     return message + '.' + crypto.sign(null, Buffer.from(message), pair.privateKey).toString('base64url');
   };
   const list = (...ids) => ({
-    event_id: 42, valid_hashes: ids, valid_count: ids.length, signing_enabled: true,
+    event_id: 42, device_id: 7, valid_hashes: ids, valid_count: ids.length, signing_enabled: true,
     public_key: pair.publicKey.export({ format: 'jwk' }).x,
     generated_at: new Clock().toISOString(),
     entry_opens_at: '2027-01-03T16:00:00+01:00', entry_closes_at: '2027-01-03T21:00:00+01:00',
@@ -53,42 +53,103 @@ function device() {
   return { gate, open, apiClient, time, qr, list, navigator, window, document, values };
 }
 
-test('a short device clock lag waits for issue time without extending offline access', async () => {
-  const { gate, apiClient, list, time, window } = device();
-  const issued = time.now + 375;
-  const data = { ...list('ok'), generated_at: new Date(issued).toISOString() };
+test('a clock 20 seconds fast does not submit a future scan after a five-second outage', async () => {
+  const { gate, apiClient, list, time, qr, open } = device();
+  const data = list('ok');
+  const serverStart = time.now;
+  time.now += 20_000;
   apiClient.get = async () => ({ data });
-  window.setTimeout = (resolve, ms) => {
-    assert.equal(gate.getCachedManifest(42), null);
-    assert.ok(ms >= 375 && ms <= 380);
-    time.now += ms;
-    resolve();
-  };
   assert.equal((await gate.fetchManifest(42, 'test')).signing_enabled, true);
-  assert.equal(gate.getCachedManifest(42).valid_count, 1);
-  time.now = issued + 30 * 60_000;
+  time.now += 2_000;
+  const reopened = open();
+  assert.equal((await reopened.scan(42, qr('ok'), { online: false })).admit, true);
+  time.now += 5_000;
+  const sent = [];
+  apiClient.post = async (_, { scans }) => {
+    sent.push(...scans);
+    return { data: { results: scans.map(s => ({ ...s, result: 'admit' })) } };
+  };
+  await reopened.reconcile(42);
+  assert.equal(Date.parse(sent[0].scanned_at), serverStart + 2_000);
+  assert.equal(sent[0].time_uncertain, false);
+  assert.equal(sent[0].device_id, 7);
+  assert.equal(reopened.getQueueLength(42), 0);
+});
+
+test('a slow clock and a delayed list cannot extend entry, QR expiration or list freshness', async () => {
+  const { gate, apiClient, list, time, qr, open } = device();
+  const issued = time.now;
+  const data = { ...list('ok'), entry_closes_at: new Date(issued + 5_000).toISOString() };
+  time.now -= 20_000;
+  apiClient.get = async () => { time.now += 1_000; return { data }; };
+  assert.equal((await gate.fetchManifest(42, 'test')).signing_enabled, true);
+  assert.equal(gate.remainingTime(gate.getCachedManifest(42)), 4_000);
+  time.now += 3_900;
+  assert.equal((await gate.scan(42, qr('ok', issued / 1000 + 2), { online: false })).admit, false);
+  time.now += 100;
+  assert.equal(open().getCachedManifest(42), null);
+  assert.equal((await gate.scan(42, qr('ok'), { online: false })).admit, false);
+  assert.equal(gate.getQueueLength(42), 0);
+});
+
+test('a clock jump before the list issuance or an implausible server timestamp requires a fresh sync', async () => {
+  const { gate, apiClient, list, time } = device();
+  const data = list('ok');
+  await gate.fetchManifest(42, 'test');
+  time.now -= 1000;
+  assert.equal(gate.getCachedManifest(42), null);
+  time.now -= 300_000;
+  apiClient.get = async () => ({ data });
+  assert.equal((await gate.fetchManifest(42, 'test')).signing_enabled, false);
   assert.equal(gate.getCachedManifest(42), null);
 });
 
-test('a future list cannot be used with a stopped clock or excessive drift', async () => {
-  const { gate, apiClient, list, time, window } = device();
-  let timers = 0;
-  window.setTimeout = resolve => { timers++; resolve(); };
-  for (const lag of [400, 2001]) {
-    apiClient.get = async () => ({ data: { ...list('ok'), generated_at: new Date(time.now + lag).toISOString() } });
-    assert.equal((await gate.fetchManifest(42, 'test')).signing_enabled, false);
-    assert.equal(gate.getCachedManifest(42), null);
-  }
-  assert.equal(timers, 1);
+test('uncertain time routes to review, never a false synchronized entry', async () => {
+  const { gate, apiClient, list, time, qr, open } = device();
+  const data = list('ok');
+  apiClient.get = async () => { time.now += 2100; return { data }; };
+  await gate.fetchManifest(42, 'test');
+  const outcome = await gate.scan(42, qr('ok'), { online: false });
+  assert.match(outcome.message, /Niepewny czas/);
+  assert.equal(gate.getQueue(42)[0].time_uncertain, true);
+  apiClient.post = async (_, { scans }) => ({
+    data: { results: scans.map(s => ({ ...s, result: 'review' })) },
+  });
+  const summary = await gate.reconcile(42);
+  assert.equal(summary.review, 1);
+  assert.equal(open().conflicts(42).review, 1);
+  assert.equal(gate.getQueueLength(42), 0);
 });
 
-test('revoking a gate while waiting for the clock cannot restore its list', async () => {
-  const { gate, apiClient, list, time, window } = device();
-  apiClient.get = async () => ({ data: { ...list('ok'), generated_at: new Date(time.now + 400).toISOString() } });
-  window.setTimeout = (resolve, ms) => { time.now += ms; gate.clearDeviceToken(42); resolve(); };
-  await assert.rejects(gate.fetchManifest(42, 'test'), gate.SupersededRefresh);
-  assert.equal(gate.getCachedManifest(42), null);
+test('revoked gate cannot replay unsigned access, owner handoff keeps every unacknowledged scan', async () => {
+  const { gate, apiClient, list, qr, open } = device();
+  apiClient.get = async () => ({ data: list('a', 'b') });
+  await gate.fetchManifest(42, 'test');
+  for (const id of ['a','b']) assert.ok((await gate.scan(42, qr(id), { online: false })).admit);
+  assert.equal(await gate.handoff(42), null);
+  apiClient.post = async () => { throw { response: { status: 403 } }; };
+  await gate.reconcile(42);
   assert.equal(gate.getDeviceToken(42), null);
+  assert.equal(gate.getCachedManifest(42), null);
+  assert.equal(await gate.handoff(42), null);
+  const fresh = open();
+  assert.equal(fresh.getQueueLength(42), 2);
+  const calls = [];
+  apiClient.post = async (path, { scans }, options) => {
+    calls.push([path, options.headers, scans[0].device_id]);
+    return { data: { results: [
+      { ...scans[0], result: 'review' }, { ...scans[1], code: 'different', result: 'review' },
+    ] } };
+  };
+  assert.equal((await fresh.handoff(42)).review, 1);
+  assert.deepEqual(calls, [['/tickets/organizer/event/42/scan-reviews/', undefined, 7]]);
+  assert.equal(open().getQueueLength(42), 1);
+  const last = fresh.getQueue(42)[0];
+  apiClient.post = async () => ({ data: { results: [{ ...last, result: 'review' }] } });
+  assert.equal((await fresh.handoff(42)).review, 1);
+  assert.equal(fresh.getQueueLength(42), 0);
+  assert.equal(fresh.getDeviceToken(42), null);
+  assert.equal(fresh.conflicts(42).review, 2);
 });
 
 test('reconnection picks up a purchase and a refund before the next outage, then reopens offline', async () => {
@@ -242,6 +303,40 @@ test('the scanner worker leaves gate API calls and links with parameters to the 
       respondWith() { assert.fail('Unexpected interception of ' + path); },
     });
   }
+});
+
+test('the offline-ready signal waits for all assets and refuses redirected or missing resources', async () => {
+  const listeners = {}, cache = new Map(), origin = 'https://test.invalid';
+  const self = { location: { origin }, addEventListener(key, fn) { listeners[key] = fn; } };
+  const normalize = key => new URL(key.url || key, origin).pathname;
+  const caches = { open: async () => ({
+    put: async (req, res) => cache.set(normalize(req), res),
+    match: async req => cache.get(normalize(req)),
+  }) };
+  let release, blocked = false;
+  const fetch = async req => {
+    if (blocked) return { status: 0, redirected: true, type: 'opaqueredirect' };
+    if (normalize(req).includes('reader.js')) await new Promise(resolve => { release = resolve; });
+    return { status: 200, type: 'basic', text: async () => '<script src="/_next/static/main.js"></script>', clone() { return this; } };
+  };
+  vm.runInNewContext(read('public/sw.js'), { self, Request, URL, caches, fetch });
+  let task;
+  const acks = [];
+  const send = () => listeners.message({
+    source: { url: origin + '/bilety/skaner/42' },
+    data: { type: 'gate-ready', resources: [origin + '/_next/static/reader.js'] },
+    ports: [{ postMessage: result => acks.push(result.ready) }], waitUntil(p) { task = p; },
+  });
+  send();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(acks, []);
+  release();
+  await task;
+  assert.deepEqual(acks, [true]);
+  blocked = true;
+  send();
+  await task;
+  assert.deepEqual(acks, [true, false]);
 });
 
 test('installing from a gate also prepares the picker and its JS for a cold offline launch', async () => {

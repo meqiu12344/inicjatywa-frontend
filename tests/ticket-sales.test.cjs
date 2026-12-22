@@ -394,7 +394,7 @@ test('only an existing approved session can be resumed after a pause on the matc
     assert.equal(paused.resumeDestination(existing, { ...session, ...change }), null);
   }
   for (const change of [{ status: 'processing' }, { status: 'paid' }, { payment_pending: true }, { payment_review: true },
-    { can_resume: false }, { can_resume: 'true' }, { expires_at: null }, { expires_at: '2120-01-01T12:00:00' }, { expires_at: '2000-01-01T12:00:00Z' }]) {
+    { email_changed: true }, { can_resume: false }, { can_resume: 'true' }, { expires_at: null }, { expires_at: '2120-01-01T12:00:00' }, { expires_at: '2000-01-01T12:00:00Z' }]) {
     assert.equal(paused.resumeDestination({ ...existing, ...change }, session), null);
   }
   assert.equal(sales().resumeDestination(existing, session), null);
@@ -486,6 +486,7 @@ test('a scanner without signing needs a connection, even for known hashes', asyn
 function signedGate(post, window = {}) {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
   const gate = offlineGate({ signing_enabled: true, public_key: publicKey.export({ format: 'jwk' }).x,
+    clock: { received: Date.now(), elapsed: 0 },
     generated_at: new Date().toISOString(), entry_opens_at: new Date(Date.now() - 3_600_000).toISOString(),
     entry_closes_at: new Date(Date.now() + 3_600_000).toISOString(),
     valid_hashes: ['abcdef', 'second', 'third'], ...window }, post);

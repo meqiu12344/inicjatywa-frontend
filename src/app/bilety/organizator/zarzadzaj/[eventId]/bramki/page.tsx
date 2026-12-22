@@ -8,6 +8,7 @@ import { DoorOpen, Plus, ScanLine, Copy, Check, ShieldAlert } from 'lucide-react
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
+import { GateReviews } from './GateReviews';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -237,12 +238,14 @@ export default function OrganizerGatesPage({ params }: Props) {
               {d.is_active && <button type="button" disabled={revoke.isPending}
                 className="rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 disabled:opacity-50"
                 onClick={() => {
-                  if (window.confirm(`Wyłączyć bramkę „${d.name}”? Token przestanie działać. Najpierw wyślij skany. Urządzenie bez internetu może działać do 30 minut od pobrania listy.`)) revoke.mutate(d.id);
+                  if (window.confirm(`Wyłączyć bramkę „${d.name}”? Najpierw zsynchronizuj skaner. Po wyłączeniu tokenu niewysłane skany trzeba przekazać do sprawdzenia na urządzeniu. Bez internetu bramka może działać do 30 minut od pobrania listy.`)) revoke.mutate(d.id);
                 }}>Wyłącz bramkę</button>}
             </li>
           ))}
         </ul>
       )}
+
+      {data && user && <GateReviews key={`${eventId}:${user.id}`} eventId={Number(eventId)} userId={user.id} />}
 
       {data && <section className="mt-8 rounded-xl border border-gray-200 bg-white p-4">
         <h2 className="font-semibold text-gray-900">Historia wejść</h2>
@@ -254,7 +257,9 @@ export default function OrganizerGatesPage({ params }: Props) {
         </div>
         {!recent.length && <p className="text-sm text-gray-500">{conflicts ? 'Brak konfliktów offline.' : 'Brak skanów.'}</p>}
         <ul className="divide-y text-sm">{recent.map(row => <li key={row.id} className="py-2">
-          <strong className={row.result === 'admit' ? 'text-green-700' : 'text-red-700'}>{row.label}</strong> · {row.gate} · {row.mode}
+          <strong className={row.result === 'admit' ? 'text-green-700' : row.result === 'review' ? 'text-amber-700' : 'text-red-700'}>
+            {row.result === 'review' ? 'Skan przekazany do sprawdzenia' : row.label}
+          </strong> · {row.gate} · {row.mode}
           <div className="text-gray-600">Skan {formatDate(row.scanned_at)} · odbiór {formatDate(row.received_at)}</div>
         </li>)}</ul>
       </section>}

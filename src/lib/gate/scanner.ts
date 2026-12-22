@@ -39,6 +39,7 @@ export interface GateScanOutcome {
 }
 
 export interface GateManifest {
+  device_id?: number;
   gate_name: string;
   entry_opens_at: string;
   entry_closes_at: string | null;
@@ -49,12 +50,15 @@ export interface GateManifest {
   signing_enabled: boolean;
   valid_count: number;
   valid_hashes: string[];
+  clock?: { received: number; elapsed: number; monotonic?: number; origin?: number };
 }
 
 interface QueuedScan {
   code: string;
   scanned_at: string;
   client_nonce: string;
+  device_id?: number;
+  time_uncertain?: boolean;
 }
 
 // ── localStorage keys ─────────────────────────────────────
@@ -105,7 +109,8 @@ function decodeJsonPayload(messageB64: string): Record<string, unknown> | null {
 
 // ── Manifest (pre-sync) ───────────────────────────────────
 const LIST_LIFETIME = 30 * 60_000;
-const MAX_CLOCK_WAIT_MS = 2_000;
+const UNCERTAIN_MS = 2_000;
+const MAX_SKEW_MS = 5 * 60_000;
 
 /** Recheck on tab resume even when the OS paused timers and missed network events. */
 export function watchGateConnection(onChange: (online: boolean) => void): () => void {
@@ -135,10 +140,30 @@ export function usableUntil(manifest: GateManifest): number {
   );
 }
 
+// Serwer wystawił listę pomiędzy początkiem a końcem żądania. Dla otwarcia
+// i zapisu skanu używamy dolnej granicy czasu, dla wygaśnięcia zawsze górnej.
+function serverTime(manifest: GateManifest) {
+  const { clock } = manifest;
+  if (!clock || !Number.isFinite(clock.elapsed) || clock.elapsed < 0 || clock.elapsed > 15_000) return null;
+  const wall = Date.now() - clock.received;
+  const running = typeof performance !== 'undefined' && clock.origin === performance.timeOrigin &&
+    clock.monotonic !== undefined ? performance.now() - clock.monotonic : wall;
+  if (!Number.isFinite(wall) || !Number.isFinite(running) || Math.min(wall, running) < 0) return null;
+  const generated = Date.parse(manifest.generated_at);
+  if (!Number.isFinite(generated) || Math.abs(clock.received - generated) > MAX_SKEW_MS) return null;
+  const earliest = generated + Math.floor(Math.min(wall, running));
+  const latest = generated + Math.ceil(Math.max(wall, running)) + clock.elapsed;
+  return { earliest, latest, uncertain: latest - earliest > UNCERTAIN_MS };
+}
+
+export function remainingTime(manifest: GateManifest): number {
+  const now = serverTime(manifest);
+  return now ? Math.max(0, usableUntil(manifest) - now.latest) : 0;
+}
+
 function fresh(manifest: GateManifest) {
-  const now = Date.now();
-  return Date.parse(manifest.generated_at) <= now && now < usableUntil(manifest)
-    && !!manifest.entry_closes_at && Date.parse(manifest.entry_opens_at) < Date.parse(manifest.entry_closes_at);
+  return remainingTime(manifest) > 0 && !!manifest.entry_closes_at &&
+    Date.parse(manifest.entry_opens_at) < Date.parse(manifest.entry_closes_at);
 }
 
 // Ręczne odświeżenie i powrót sieci mogą się nałożyć. Wolniejsza odpowiedź
@@ -150,29 +175,34 @@ export async function fetchManifest(eventId: number, token: string): Promise<Gat
   const previous = getDeviceToken(eventId);
   const request = Symbol();
   latestFetch.set(eventId, request);
+  const start = Date.now();
+  const before = typeof performance !== 'undefined' ? performance.now() : undefined;
   const res = await apiClient.get('/tickets/gate/manifest/', {
     headers: { 'X-Gate-Token': token },
-    params: { refresh: Date.now() },
+    params: { refresh: start },
     timeout: 15_000,
   }).catch((error: { response?: { status?: number } }) => {
     if (error.response?.status === 401 || error.response?.status === 403) revoke(eventId, token);
     if (latestFetch.get(eventId) !== request) throw new SupersededRefresh();
     throw error;
   });
-  const manifest = res.data as GateManifest;
+  const received = Date.now();
+  const monotonic = typeof performance !== 'undefined' ? performance.now() : undefined;
+  const elapsed = Math.ceil(Math.max(received - start, before !== undefined && monotonic !== undefined
+    ? monotonic - before : received - start));
+  const manifest: GateManifest = { ...res.data, clock: {
+    received, elapsed, monotonic, origin: typeof performance !== 'undefined' ? performance.timeOrigin : undefined,
+  } };
   if (manifest.event_id !== eventId) throw new Error('Token bramki nie pasuje do tego wydarzenia.');
-  // Zegar telefonu potrafi być o ułamek sekundy za serwerem. Poczekaj na czas
-  // wystawienia listy, zanim sprawdzisz jej ważność. Nie przesuwaj terminu końcowego.
-  const wait = Date.parse(manifest.generated_at) - Date.now();
-  if (manifest.signing_enabled && wait > 0 && wait <= MAX_CLOCK_WAIT_MS) {
-    await new Promise<void>(resolve => window.setTimeout(resolve, wait + 1));
-  }
   const ready = manifest.signing_enabled === true && fresh(manifest) && !!manifest.public_key && Array.isArray(manifest.valid_hashes)
     && !!(await importPublicKey(manifest.public_key));
   if (latestFetch.get(eventId) !== request || getDeviceToken(eventId) !== previous) {
     throw new SupersededRefresh('Zmieniono połączenie z bramką.');
   }
   const cached = getCachedManifest(eventId);
+  if (cached && previous === token && Date.parse(cached.generated_at) === Date.parse(manifest.generated_at) && ready) {
+    return cached;
+  }
   if (cached && previous === token && Date.parse(cached.generated_at) > Date.parse(manifest.generated_at)) {
     throw new Error('Otrzymano starszą listę biletów.');
   }
@@ -226,20 +256,21 @@ async function importPublicKey(publicKeyB64: string): Promise<CryptoKey | null> 
  */
 async function verifyOffline(
   code: string,
-  manifest: GateManifest
-): Promise<{ tid: string } | null> {
+  manifest: GateManifest,
+  latest: number
+): Promise<{ tid: string; exp: number } | null> {
   if (!manifest.signing_enabled || !manifest.public_key || code.split('.').length !== 2) return null;
   const [message, sig] = code.split('.');
   const payload = decodeJsonPayload(message);
   if (!payload || payload.ev !== manifest.event_id || typeof payload.tid !== 'string'
-      || typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) return null;
+      || typeof payload.exp !== 'number' || payload.exp < Math.floor(latest / 1000)) return null;
   const key = await importPublicKey(manifest.public_key);
   if (!key) return null;
   const ok = await crypto.subtle.verify(
     { name: 'Ed25519' }, key, b64urlToBytes(sig) as BufferSource,
     new TextEncoder().encode(message) as BufferSource
   );
-  return ok && manifest.valid_hashes.includes(payload.tid) ? { tid: payload.tid } : null;
+  return ok && manifest.valid_hashes.includes(payload.tid) ? { tid: payload.tid, exp: payload.exp } : null;
 }
 
 // ── Offline queue ─────────────────────────────────────────
@@ -297,7 +328,9 @@ export async function scan(
       message: 'Bilet został już zeskanowany na tym urządzeniu i czeka na synchronizację.' };
   }
   const nonce = crypto.randomUUID();
-  const scannedAt = new Date().toISOString();
+  const manifest = getCachedManifest(eventId);
+  const clock = manifest && serverTime(manifest);
+  const scannedAt = new Date(clock?.earliest ?? Date.now()).toISOString();
 
   if (opts.online) {
     try {
@@ -323,25 +356,26 @@ export async function scan(
   }
 
   // ── OFFLINE ──
-  const manifest = getCachedManifest(eventId);
-  if (!manifest) {
+  if (!manifest || !clock) {
     return { result: 'invalid', admit: false, is_duplicate: false, offline: true, message: 'Brak podpisanej listy biletów. Połącz się z internetem i zsynchronizuj bramkę.' };
   }
 
-  const at = Date.parse(scannedAt);
+  const at = clock.earliest;
   if (!manifest.entry_closes_at || at < Date.parse(manifest.entry_opens_at)
-      || Date.now() >= Date.parse(manifest.entry_closes_at)) {
+      || clock.latest >= Date.parse(manifest.entry_closes_at)) {
     return { result: 'invalid', admit: false, is_duplicate: false, offline: true,
       message: 'Wejście poza godzinami ważności biletu.' };
   }
-  const verified = await verifyOffline(code, manifest).catch(() => null);
+  const verified = await verifyOffline(code, manifest, clock.latest).catch(() => null);
   if (!verified) {
     return { result: 'invalid', admit: false, is_duplicate: false, offline: true, message: 'Nie udało się potwierdzić kodu QR offline. Sprawdź bilet online.' };
   }
 
   // Podczas weryfikacji mogła nadejść lista po zwrocie lub minąć czas ważności.
   const latest = getCachedManifest(eventId);
-  if (getDeviceToken(eventId) !== token || !latest || latest.public_key !== manifest.public_key ||
+  const checkedAt = latest && serverTime(latest);
+  if (getDeviceToken(eventId) !== token || !latest || !checkedAt || latest.public_key !== manifest.public_key ||
+      verified.exp < Math.floor(checkedAt.latest / 1000) ||
       at < Date.parse(latest.entry_opens_at) || !latest.valid_hashes.includes(verified.tid)) {
     return { result: 'invalid', admit: false, is_duplicate: false, offline: true,
       message: 'Lista biletów zmieniła się lub wygasła. Sprawdź bilet online.' };
@@ -350,28 +384,35 @@ export async function scan(
     return { result: 'already_used', admit: false, is_duplicate: true, offline: true, message: 'Bilet już zeskanowany na tej bramce (offline)' };
   }
   try {
-    saveQueue(eventId, [...getQueue(eventId), { code, scanned_at: scannedAt, client_nonce: nonce }]);
+    saveQueue(eventId, [...getQueue(eventId), {
+      code, scanned_at: scannedAt, client_nonce: nonce, device_id: manifest.device_id,
+      time_uncertain: clock.uncertain || checkedAt.uncertain,
+    }]);
   } catch {
     return { result: 'invalid', admit: false, is_duplicate: false, offline: true,
       message: 'Nie udało się zapisać skanu. Sprawdź wolne miejsce lub połącz się z internetem.' };
   }
   rememberUse(eventId, verified.tid);
-  return { result: 'admit', admit: true, is_duplicate: false, offline: true, message: 'Wpuszczono (offline — do potwierdzenia)' };
+  return { result: 'admit', admit: true, is_duplicate: false, offline: true,
+    message: clock.uncertain || checkedAt.uncertain
+      ? 'Niepewny czas skanu. Po synchronizacji organizator musi sprawdzić to wejście.'
+      : 'Skan zapisany offline. Czeka na potwierdzenie serwera.' };
 }
 
 // ── Reconcile (po powrocie sieci) ─────────────────────────
-interface SyncResult { synced: number; duplicates: number; rejected: number }
-interface Acknowledgment { client_nonce: string; code: string; result: GateResult }
+interface SyncResult { synced: number; duplicates: number; rejected: number; review: number }
+interface Acknowledgment { client_nonce: string; code: string; result: GateResult | 'review' }
 
 // Po ponownym otwarciu pokaż nierozpatrzone konflikty. Zachowujemy wyłącznie
 // liczniki na tym urządzeniu, bez kodów biletów i bez danych uczestników.
-export function conflicts(eventId: number) {
+export function conflicts(eventId: number): { duplicates: number; rejected: number; review?: number } {
   try {
     const raw = localStorage.getItem(conflictKey(eventId));
     if (raw) {
-      const { duplicates, rejected } = JSON.parse(raw);
+      const { duplicates, rejected, review } = JSON.parse(raw);
       if (Number.isSafeInteger(duplicates) && duplicates >= 0 && Number.isSafeInteger(rejected) && rejected >= 0) {
-        return { duplicates: Number(duplicates), rejected: Number(rejected) };
+        return { duplicates: Number(duplicates), rejected: Number(rejected),
+          ...(Number.isSafeInteger(review) && review > 0 ? { review: Number(review) } : {}) };
       }
     }
   } catch { /* Pamięć lokalna może być niedostępna. */ }
@@ -387,22 +428,38 @@ const pendingSync = new Map<number, Promise<SyncResult | null>>();
 export function reconcile(eventId: number): Promise<SyncResult | null> {
   const current = pendingSync.get(eventId);
   if (current) return current;
-  const task = flush(eventId).finally(() => pendingSync.delete(eventId));
+  const task = flush(eventId, false).finally(() => pendingSync.delete(eventId));
   pendingSync.set(eventId, task);
   return task;
 }
 
-async function flush(eventId: number): Promise<SyncResult | null> {
+// Po wycofaniu tokenu wyłącznie właściciel wydarzenia lub administracja
+// może przekazać kolejkę do rozpatrzenia. Nie używamy tokenu nowej bramki.
+export async function handoff(eventId: number): Promise<SyncResult | null> {
+  const current = pendingSync.get(eventId);
+  if (current) await current;
+  if (getDeviceToken(eventId) || pendingSync.has(eventId)) return null;
+  const task = flush(eventId, true).finally(() => pendingSync.delete(eventId));
+  pendingSync.set(eventId, task);
+  return task;
+}
+
+export function reviewPath(eventId: number) {
+  return `/tickets/organizer/event/${eventId}/scan-reviews/`;
+}
+
+async function flush(eventId: number, transfer: boolean): Promise<SyncResult | null> {
   const token = getDeviceToken(eventId);
   const queue = getQueue(eventId);
-  const summary = { synced: 0, duplicates: 0, rejected: 0 };
-  if (!token || queue.length === 0) return summary;
+  const summary = { synced: 0, duplicates: 0, rejected: 0, review: 0 };
+  if ((transfer ? !!token : !token) || queue.length === 0) return summary;
 
   try {
     for (let i = 0; i < queue.length; i += 50) {
+      if (getDeviceToken(eventId) !== token) break;
       const scans = queue.slice(i, i + 50);
-      const res = await apiClient.post('/tickets/gate/reconcile/', { scans }, {
-        headers: { 'X-Gate-Token': token },
+      const res = await apiClient.post(transfer ? reviewPath(eventId) : '/tickets/gate/reconcile/', { scans }, {
+        headers: token ? { 'X-Gate-Token': token } : undefined,
         timeout: 30_000,
       });
       if (!Array.isArray(res.data?.results)) break;
@@ -410,27 +467,31 @@ async function flush(eventId: number): Promise<SyncResult | null> {
       for (const row of res.data.results as Acknowledgment[]) {
         if (!scans.some(s => s.client_nonce === row.client_nonce && s.code === row.code)
             || accepted.has(row.client_nonce)) continue;
-        if (row.result === 'duplicate' || row.result === 'already_used') summary.duplicates++;
+        if (row.result === 'review') summary.review++;
+        else if (row.result === 'duplicate' || row.result === 'already_used') summary.duplicates++;
         else if (['not_found', 'wrong_event', 'unpaid', 'invalid'].includes(row.result)) summary.rejected++;
         else if (row.result !== 'admit') continue;
         accepted.add(row.client_nonce);
       }
       // Podczas wysyłki mogły pojawić się nowe skany. Usuwamy tylko potwierdzone wpisy.
-      saveQueue(eventId, getQueue(eventId).filter(item => !accepted.has(item.client_nonce)));
+      saveQueue(eventId, getQueue(eventId).filter(item => !accepted.has(item.client_nonce) ||
+        !scans.some(s => s.client_nonce === item.client_nonce && s.code === item.code)));
       summary.synced += accepted.size;
       if (accepted.size < scans.length) break;
     }
   } catch (error: unknown) {
     const status = (error as { response?: { status?: number } }).response?.status;
-    if (status === 401 || status === 403) revoke(eventId, token);
+    if (token && (status === 401 || status === 403)) revoke(eventId, token);
     // Zapisane partie są już rozliczone, resztę prześlemy z tymi samymi identyfikatorami.
   }
-  if ((summary.duplicates || summary.rejected) && getDeviceToken(eventId) === token) {
+  if ((summary.duplicates || summary.rejected || summary.review) && getDeviceToken(eventId) === token) {
     const previous = conflicts(eventId);
+    const review = (previous.review || 0) + summary.review;
     try {
       localStorage.setItem(conflictKey(eventId), JSON.stringify({
         duplicates: previous.duplicates + summary.duplicates,
         rejected: previous.rejected + summary.rejected,
+        ...(review ? { review } : {}),
       }));
     } catch { /* Ekran pokaże wynik bieżącej synchronizacji. */ }
   }

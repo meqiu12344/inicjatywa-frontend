@@ -11,10 +11,12 @@ test.describe('Bilety ze Stripe – lokalne odpowiedzi testowe', () => {
     const order = {
       order_number: number, status: 'expired', late_payment_review: true, late_payment_resolved: false,
       payment_review: true, can_resume: false, can_cancel: false, total: '100.00', tickets: [],
+      late_payment_reported_at: '2026-12-01T13:40:00+01:00',
       event: { id: 8, title: 'Warsztaty', start_date: '2030-10-10T12:00:00Z' },
     };
-    await page.route(`**/api/tickets/order/${number}/`, route => route.fulfill({ json: order }));
-    await page.route('**/api/tickets/my/pending-orders/', route => route.fulfill({ json: [order] }));
+    await page.route(url => url.pathname === `/api/tickets/order/${number}/` && ['', '?buyer=1'].includes(url.search),
+      route => route.fulfill({ json: order }));
+    await page.route('**/api/tickets/my/pending-orders/?history=1', route => route.fulfill({ json: [order] }));
     await page.route('**/api/tickets/my/?history=1', route => route.fulfill({ json: [] }));
 
     const check = async () => {
@@ -39,8 +41,14 @@ test.describe('Bilety ze Stripe – lokalne odpowiedzi testowe', () => {
     order.late_payment_review = false;
     order.late_payment_resolved = true;
     await page.getByRole('button', { name: 'Odśwież status' }).click();
-    await expect(page.getByRole('heading', { name: 'Zakończyliśmy wyjaśnianie wpłaty' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Wpłata rozliczona ręcznie' })).toBeVisible();
     await expect(page.getByText(/Zamówienie wygasło|Rezerwacja wygasła|Wybierz bilety/)).toHaveCount(0);
+    await page.goto('/moje-bilety');
+    await page.getByRole('button', { name: /^Historia/ }).click();
+    await expect(page.getByRole('heading', { name: 'Wpłata rozliczona ręcznie' })).toBeVisible();
+    await expect(page.getByText(/Zgłoszono.*13:40/)).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Szczegóły zamówienia' })).toHaveAttribute('href', `/bilety/zamowienie/${number}`);
+    await expect(page.getByRole('button', { name: /^Oczekujące/ })).toHaveText(/Oczekujące\s*0/);
   });
 
   test('organizator łączy konto i sprawdza jego status po powrocie ze Stripe', async ({ page, seed }) => {
@@ -210,10 +218,12 @@ test.describe('Symulacja zakupu biletów', () => {
         await expect(page.getByRole('heading', { name: 'Brak biletów' })).toBeVisible();
         await expect(refund).toHaveCount(0);
         await page.getByRole('button', { name: /^Historia/ }).click();
-        await expect(page.getByText('Zwrócony', { exact: true }).first()).toBeVisible();
+        await expect(page.getByText('Zwrot potwierdzony', { exact: true }).first()).toBeVisible();
         await expect(page.getByRole('button', { name: 'Kod QR' })).toHaveCount(0);
         await page.getByRole('link', { name: 'Szczegóły biletu' }).first().click();
-        await expect(page.getByText('Bilet zwrócony')).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Podgląd biletu' })).toBeVisible();
+        await expect(page.getByText('Zwrot potwierdzony', { exact: true })).toBeVisible();
+        await expect(page.getByText('Bilet unieważniony', { exact: true })).toBeVisible();
         await expect(page.getByRole('img', { name: 'Kod QR biletu' })).toHaveCount(0);
       }
       // Anulowanie, odrzucenie i potwierdzony zwrot przywracają wszystkie miejsca.

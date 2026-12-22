@@ -22,7 +22,7 @@ interface OrderDetail extends ExistingPayment, RefundEligibility {
   purchase_terms?: TicketPurchaseTerms | null;
   total: string;
   created_at: string;
-  event: TicketStart & { title: string; slug: string };
+  event: TicketStart & { id: number; title: string; slug: string };
   tickets: Array<{ status: string; ticket_code: string; ticket_type: { name: string; price: number } }>;
 }
 
@@ -131,6 +131,9 @@ export default function OrderDetailsPage({ params }: Props) {
               )}
               
               <div className="text-sm text-gray-600">Suma: {formatPln(data.total)}</div>
+              {data.delivery_email && data.status === 'paid' && (
+                <p className="break-all text-sm text-gray-600">Adres do wysyłki potwierdzenia <strong>{data.delivery_email}</strong></p>
+              )}
               <div className="text-sm text-gray-600">Wydarzenie: {data.event.title}</div>
               <p className="text-sm text-gray-600">{ticketStartLabel(data.event)}</p>
               {data.purchase_terms?.accepted_at && (

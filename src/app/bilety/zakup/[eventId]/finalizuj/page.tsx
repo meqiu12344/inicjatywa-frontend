@@ -283,7 +283,7 @@ function CheckoutForm({ params }: Props) {
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <label>
-                  Adres e-mail
+                  Adres e-mail do wysyłki potwierdzenia
                   <input type="email" autoComplete="email" value={user?.email || ''} readOnly className="input bg-slate-100" />
                 </label>
                 <label>

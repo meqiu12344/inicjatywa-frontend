@@ -22,6 +22,7 @@ function canChangeInput(phase: ScanPhase) {
 
 interface TicketDetails {
   offline?: boolean;
+  notice?: string;
   attendee_name?: string;
   ticket_code?: string;
   ticket_type?: string;
@@ -38,10 +39,11 @@ const polishClock = new Intl.DateTimeFormat('pl-PL', {
   timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit', second: '2-digit',
 });
 
-function conflictNotice({ duplicates, rejected }: { duplicates: number; rejected: number }) {
-  return duplicates || rejected
+function conflictNotice({ duplicates, rejected, review }: { duplicates: number; rejected: number; review?: number }) {
+  const conflicts = duplicates || rejected
     ? `Duplikaty (${duplicates}), odrzucone skany (${rejected}). Nie wpuszczaj ponownie. Podaj organizatorowi nazwę bramki i wspólnie sprawdźcie historię wejść.`
     : '';
+  return review ? `Do decyzji organizatora w panelu bramek przekazano skany (${review}). ${conflicts}` : conflicts;
 }
 
 export default function TicketScannerPage({ params }: Props) {
@@ -49,6 +51,7 @@ export default function TicketScannerPage({ params }: Props) {
   const eventId = Number(resolvedParams.eventId);
   const hydrated = useHydration();
   const isOrganizer = useAuthStore((state) => state.can('isOrganizer'));
+  const signedIn = useAuthStore((state) => state.isAuthenticated);
 
   // Kolejna klatka lub Enter może przyjść przed odświeżeniem widoku przez React.
   // Zajmij skaner od razu i zwolnij dopiero po potwierdzeniu wyniku.
@@ -69,12 +72,15 @@ export default function TicketScannerPage({ params }: Props) {
   const [gateToken, setGateToken] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
+  const [loadedEvent, setLoadedEvent] = useState<number | null>(null);
+  const [handedOff, setHandedOff] = useState(false);
   const [gateTokenInput, setGateTokenInput] = useState('');
   const [manifestInfo, setManifestInfo] = useState<gate.GateManifest | null>(null);
   const [gateInfo, setGateInfo] = useState<gate.GateManifest | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncWarning, setSyncWarning] = useState('');
   const [refreshFailed, setRefreshFailed] = useState(false);
+  const [offlinePage, setOfflinePage] = useState<'waiting' | 'ready' | 'failed'>('waiting');
 
   const toggleInput = (mode: 'manual' | 'setup') => {
     if (syncing || !canChangeInput(currentPhase.current)) return;
@@ -91,6 +97,8 @@ export default function TicketScannerPage({ params }: Props) {
     setGateInfo(cached);
     setPendingCount(gate.getQueueLength(eventId));
     setSyncWarning(conflictNotice(gate.conflicts(eventId)));
+    setLoadedEvent(eventId);
+    setHandedOff(false);
     setRefreshFailed(false);
   }, [eventId]);
 
@@ -99,24 +107,49 @@ export default function TicketScannerPage({ params }: Props) {
     if (!manifestInfo) return;
     const timer = window.setTimeout(
       () => setManifestInfo(gate.getCachedManifest(eventId)),
-      Math.max(0, gate.usableUntil(manifestInfo) - Date.now())
+      gate.remainingTime(manifestInfo)
     );
     return () => window.clearTimeout(timer);
   }, [eventId, manifestInfo]);
 
-  // Register the service worker (installable PWA + offline app shell)
+  // Lista biletów może być gotowa wcześniej niż pliki strony i czytnika QR.
   useEffect(() => {
-    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').then(async () => {
-        const registration = await navigator.serviceWorker.ready;
-        const resources = performance.getEntriesByType('resource').map(item => item.name)
-          .filter(name => name.startsWith(location.origin + '/_next/static/'));
-        registration.active?.postMessage({ type: 'gate-ready', resources });
-      }).catch(() => {
-        /* SW opcjonalny — brak rejestracji nie blokuje skanera */
-      });
+    if (!isOnline) return;
+    if (!('serviceWorker' in navigator) || typeof MessageChannel === 'undefined') {
+      setOfflinePage('failed');
+      return;
     }
-  }, [eventId]);
+    let active = true;
+    let reply: MessagePort | null = null;
+    const prepare = async () => {
+      await Promise.all([navigator.serviceWorker.register('/sw.js'), import('@/components/QRScanner')]);
+      const registration = await navigator.serviceWorker.ready;
+      if (!active || !registration.active) return;
+      const resources = performance.getEntriesByType('resource').map(item => item.name)
+        .filter(name => name.startsWith(location.origin + '/_next/static/'));
+      reply?.close();
+      const channel = new MessageChannel();
+      reply = channel.port1;
+      reply.onmessage = event => {
+        if (active) setOfflinePage(event.data?.ready === true ? 'ready' : 'failed');
+        channel.port1.close();
+      };
+      registration.active.postMessage({ type: 'gate-ready', resources }, [channel.port2]);
+    };
+    const start = () => {
+      setOfflinePage('waiting');
+      void prepare().catch(() => { if (active) setOfflinePage('failed'); });
+    };
+    start();
+    navigator.serviceWorker.addEventListener('controllerchange', start);
+    const timer = window.setTimeout(() => setOfflinePage(s => s === 'waiting' ? 'failed' : s), 30_000);
+    return () => {
+      active = false;
+      reply?.close();
+      window.clearTimeout(timer);
+      navigator.serviceWorker.removeEventListener('controllerchange', start);
+    };
+  }, [eventId, isOnline]);
 
   const syncQueue = useCallback(async () => {
     if (!gate.getDeviceToken(eventId) || !gate.getQueueLength(eventId)) return;
@@ -130,7 +163,7 @@ export default function TicketScannerPage({ params }: Props) {
       setSyncWarning('Dostęp do bramki wyłączony. Skontaktuj się z organizatorem.');
       return;
     }
-    if (res && (res.duplicates || res.rejected)) {
+    if (res && (res.duplicates || res.rejected || res.review)) {
       setSyncWarning(conflictNotice(gate.conflicts(eventId)) || conflictNotice(res));
     } else if (res?.synced) {
       toast.success(`Zapisano skany offline (${res.synced}).`);
@@ -186,10 +219,31 @@ export default function TicketScannerPage({ params }: Props) {
     setRefreshFailed(false);
     if (manifest.signing_enabled) {
       setManifestInfo(manifest);
-      toast.success(`Lista biletów offline jest gotowa (${manifest.valid_count}).`);
+      toast.success(`Pobrano listę biletów (${manifest.valid_count}).`);
     } else {
       setManifestInfo(null);
       toast('Bramka połączona. Weryfikacja jest dostępna tylko online.');
+    }
+  };
+
+  const transferQueue = async () => {
+    if (syncing || !signedIn || gate.getDeviceToken(eventId)) return;
+    setSyncing(true);
+    try {
+      const result = await gate.handoff(eventId);
+      const remaining = gate.getQueueLength(eventId);
+      setPendingCount(remaining);
+      if (remaining > 0) {
+        setSyncWarning('Nie wszystkie skany zostały potwierdzone. Sprawdź połączenie oraz uprawnienia do wydarzenia i ponów przekazanie. Pozostałe skany są nadal na urządzeniu.');
+      } else {
+        setSyncWarning(conflictNotice(gate.conflicts(eventId)) || 'Serwer potwierdził odbiór skanów.');
+        setHandedOff(true);
+        toast.success(`Potwierdzono odbiór skanów (${result?.synced ?? 0}). Sprawdź decyzje w panelu bramek.`);
+      }
+    } catch {
+      setSyncWarning('Nie udało się potwierdzić odbioru. Zachowaj dane urządzenia i ponów przekazanie.');
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -229,6 +283,12 @@ export default function TicketScannerPage({ params }: Props) {
     } catch (error) {
       if (error instanceof gate.SupersededRefresh) return;
       if (!gate.getCachedManifest(eventId)) setManifestInfo(null);
+      if (!gate.getDeviceToken(eventId)) {
+        setGateToken(null);
+        setGateInfo(null);
+        setPendingCount(gate.getQueueLength(eventId));
+        setSyncWarning('Dostęp do bramki wyłączony. Skontaktuj się z organizatorem.');
+      }
       setRefreshFailed(true);
       toast.error('Synchronizacja nie powiodła się');
     } finally {
@@ -267,6 +327,7 @@ export default function TicketScannerPage({ params }: Props) {
             setGateToken(null);
             setGateInfo(null);
             setManifestInfo(null);
+            setPendingCount(gate.getQueueLength(eventId));
             setSyncWarning('Token bramki jest nieważny. Skontaktuj się z organizatorem.');
             setPhase('scanning');
             return;
@@ -276,6 +337,7 @@ export default function TicketScannerPage({ params }: Props) {
 
           const details: TicketDetails = {
             attendee_name: outcome.ticket?.attendee,
+            notice: outcome.message,
             ticket_code: outcome.ticket?.code,
             offline: outcome.offline,
             ticket_type: outcome.ticket?.type,
@@ -374,7 +436,7 @@ export default function TicketScannerPage({ params }: Props) {
   };
 
   // Auth loading
-  if (!hydrated) {
+  if (!hydrated || !Object.is(loadedEvent, eventId)) {
     return (
       <div className="min-h-screen bg-gray-900 flex items-center justify-center">
         <div className="text-center">
@@ -387,6 +449,50 @@ export default function TicketScannerPage({ params }: Props) {
 
   if (!Number.isSafeInteger(eventId) || eventId < 1) return <p>Nieprawidłowy numer wydarzenia.</p>;
 
+  if (handedOff && signedIn) {
+    return (
+      <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
+        <section className="mx-auto max-w-md space-y-4 rounded-2xl bg-gray-900 p-6 ring-1 ring-gray-700">
+          <CheckCircle className="h-10 w-10 text-emerald-300" />
+          <h1 className="text-2xl font-semibold">Skany przekazane</h1>
+          <p role="status">{syncWarning}</p>
+          <p className="text-sm text-gray-300">Przed przekazaniem telefonu obsłudze wyloguj się z konta organizatora.</p>
+          <Link className="block rounded-lg bg-indigo-600 p-3 text-center font-semibold"
+            href={`/bilety/organizator/zarzadzaj/${eventId}/bramki#sprawdzenie`}>Sprawdź wejścia</Link>
+          <button type="button" className="w-full rounded-lg border border-gray-600 p-3"
+            onClick={() => { setPhase('setup'); setHandedOff(false); }}>Ustaw nową bramkę</button>
+        </section>
+      </main>
+    );
+  }
+
+  if (!gateToken && pendingCount > 0) {
+    const returnTo = encodeURIComponent(`/bilety/skaner/${eventId}`);
+    return (
+      <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
+        <section className="mx-auto max-w-md space-y-4 rounded-2xl bg-gray-900 p-6 ring-1 ring-gray-700">
+          <ScanLine className="h-10 w-10 text-amber-300" />
+          <h1 className="text-2xl font-semibold">Niewysłane skany ({pendingCount})</h1>
+          <p>Wydarzenie #{eventId}. Przekaż urządzenie organizatorowi. Zachowaj dane przeglądarki do czasu potwierdzenia odbioru.</p>
+          <p className="text-sm text-gray-300">Właściciel wydarzenia lub administrator może przekazać skany do sprawdzenia. Dopiero wtedy podłącz nową bramkę. Samo przekazanie nie potwierdza wejść.</p>
+          {syncWarning && <p role="alert" className="text-amber-300">{syncWarning}</p>}
+          {signedIn ? (
+            <button type="button" onClick={transferQueue} disabled={!isOnline || syncing}
+              className="w-full rounded-lg bg-indigo-600 p-3 font-semibold disabled:opacity-50">
+              {syncing ? 'Przekazywanie…' : 'Przekaż do sprawdzenia'}
+            </button>
+          ) : (
+            <Link href={`/logowanie?redirect=${returnTo}`} className="block rounded-lg bg-indigo-600 p-3 text-center font-semibold">
+              Logowanie organizatora
+            </Link>
+          )}
+          {!isOnline && <p className="text-amber-300">Połącz urządzenie z internetem.</p>}
+          <p className="text-sm text-gray-300">Loguj się tylko na zaufanym urządzeniu. Wyloguj się przed oddaniem go obsłudze.</p>
+        </section>
+      </main>
+    );
+  }
+
   if (!isOrganizer && !gateToken) {
     return (
       <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
@@ -396,7 +502,6 @@ export default function TicketScannerPage({ params }: Props) {
           <h1 className="text-2xl font-semibold">Połącz skaner z bramką</h1>
           <p className="text-gray-300">Wydarzenie #{eventId}. Wklej token przekazany przez organizatora. Nie musisz się logować.</p>
           {syncWarning && <p role="alert" className="text-amber-300">{syncWarning}</p>}
-          {pendingCount > 0 && <p className="text-amber-300">Niewysłane skany ({pendingCount}) wymagają sprawdzenia z organizatorem.</p>}
           <label className="block">Token bramki
             <input type="password" autoComplete="off" value={gateTokenInput}
               onChange={(e) => setGateTokenInput(e.target.value)}
@@ -471,6 +576,11 @@ export default function TicketScannerPage({ params }: Props) {
           <p>{entryWindowLabel(gateInfo)}</p>
           {manifestInfo && <p className="text-xs text-emerald-300">
             Lista z {polishClock.format(Date.parse(manifestInfo.generated_at))} · offline do {polishClock.format(gate.usableUntil(manifestInfo))} (czas polski)
+          </p>}
+          {manifestInfo && isOnline && <p role="status" className={offlinePage === 'ready' ? 'text-sm text-emerald-300' : 'text-sm text-amber-300'}>
+            {offlinePage === 'ready' ? 'Skaner gotowy do pracy offline.'
+              : offlinePage === 'waiting' ? 'Trwa zapisywanie skanera. Nie odłączaj internetu.'
+              : 'Nie potwierdzono zapisu skanera. Pozostań online i odśwież stronę.'}
           </p>}
         </div>
       )}
@@ -611,7 +721,7 @@ export default function TicketScannerPage({ params }: Props) {
               <CheckCircle className="w-24 h-24 text-white mx-auto mb-4" />
               <h2 className="text-4xl font-bold text-white mb-2">SUKCES</h2>
               <p className="text-green-100 text-lg mb-6">
-                {ticketDetails?.offline ? 'Skan zapisany offline. Czeka na potwierdzenie serwera.' : 'Bilet oznaczony jako wykorzystany'}
+                {ticketDetails?.offline ? ticketDetails.notice : 'Bilet oznaczony jako wykorzystany'}
               </p>
 
               {ticketDetails && (

@@ -14,6 +14,7 @@ interface Order {
   order_number: string;
   status: string;
   checkout_mode: string;
+  email_changed?: boolean;
   total: string;
   event: { title: string };
   tickets: { ticket_code: string; ticket_type: { name: string } }[];
@@ -41,7 +42,7 @@ function Simulation() {
     && order.checkout_mode === 'simulation';
 
   const finish = async (outcome: Outcome) => {
-    if (!eligible || order?.status !== 'pending' || busy) return;
+    if (!eligible || order?.status !== 'pending' || order.email_changed || busy) return;
     setBusy(true);
     setMessage('');
     try {
@@ -78,7 +79,9 @@ function Simulation() {
               <p className="mt-2">Liczba biletów — {order.tickets.length}</p>
               <p className="mt-1 text-xl font-bold">{formatPln(order.total)}</p>
             </div>
-            {order.status === 'pending' ? (
+            {order.status === 'pending' && order.email_changed ? (
+              <p role="status">Adres konta zmienił się po rezerwacji. <Link className="underline" href={`/bilety/zamowienie/${number}`}>Sprawdź i anuluj nieopłaconą rezerwację.</Link></p>
+            ) : order.status === 'pending' ? (
               <fieldset className="flex flex-col gap-3" disabled={busy}>
                 <button className="btn-primary" type="button" onClick={() => finish('success')}>Potwierdź płatność testową</button>
                 <button className="btn border border-rose-200 text-rose-800 hover:bg-rose-50" type="button" onClick={() => finish('failed')}>

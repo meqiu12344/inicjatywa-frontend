@@ -20,7 +20,7 @@ const code = ts.transpileModule(fs.readFileSync(fileName, 'utf8'), { fileName, c
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
 } }).outputText;
 
-async function scanner(t, organizer = false) {
+async function scanner(t, organizer = false, overrides = {}) {
   const calls = [];
   let camera, reply;
   const send = (method, ticket) => {
@@ -37,7 +37,7 @@ async function scanner(t, organizer = false) {
       getDeviceToken: () => organizer ? null : 'fixture',
       getQueueLength: () => 0, getCachedManifest: () => null, conflicts: () => ({}),
       watchGateConnection: () => () => {},
-      scan: (_, ticket) => send('gate', ticket),
+      scan: (_, ticket) => send('gate', ticket), ...overrides,
     },
     '@/lib/gate/entryWindow': {}, '@/lib/utils/polish': {},
   };
@@ -55,6 +55,80 @@ async function scanner(t, organizer = false) {
     next: () => act(() => [...main.querySelectorAll('button')].find(b => b.textContent.includes('Skanuj kolejny')).click()),
   };
 }
+
+test('wycofana bramka z kolejką kieruje na logowanie bez tokenu i blokuje podmianę urządzenia', async t => {
+  const view = await scanner(t, false, { getDeviceToken: () => null, getQueueLength: () => 1 });
+  assert.match(view.main.textContent, /Niewysłane skany \(1\)/);
+  assert.equal(view.main.querySelector('input'), null);
+  assert.equal(view.main.querySelector('a').getAttribute('href'), '/logowanie?redirect=%2Fbilety%2Fskaner%2F42');
+  assert.equal(view.camera, undefined);
+});
+
+test('organizator wznawia przekazanie, a nowa bramka jest dostępna po ostatnim potwierdzeniu', async t => {
+  let pending = 2;
+  const view = await scanner(t, true, {
+    getQueueLength: () => pending,
+    handoff: async () => { pending--; return { synced: 1 }; },
+  });
+  const button = text => [...view.main.querySelectorAll('button')].find(el => el.textContent.includes(text));
+  assert.equal(view.camera, undefined);
+  await act(() => button('Przekaż do sprawdzenia').click());
+  assert.match(view.main.textContent, /Niewysłane skany \(1\)/);
+  assert.equal(view.main.querySelector('input'), null);
+  await act(() => button('Przekaż do sprawdzenia').click());
+  assert.match(view.main.textContent, /Skany przekazane/);
+  assert.equal(view.main.querySelector('a').getAttribute('href'), '/bilety/organizator/zarzadzaj/42/bramki#sprawdzenie');
+  await act(() => button('Ustaw nową bramkę').click());
+  assert.equal(view.main.querySelector('input').type, 'password');
+  assert.equal(view.camera.paused, true);
+});
+
+test('panel wymaga decyzji organizatora, pokazuje ograniczenie i historię potwierdzeń', async t => {
+  const fileName = 'src/app/bilety/organizator/zarzadzaj/[eventId]/bramki/GateReviews.tsx';
+  const module = ts.transpileModule(fs.readFileSync(fileName, 'utf8'), { fileName, compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
+  } }).outputText;
+  const main = document.querySelector('main');
+  const root = createRoot(main);
+  const calls = [];
+  const row = { gate: 'A', id: 8, scanned_at: '2027-01-03T17:00:00Z', received_at: '2027-01-03T17:00:45Z',
+    ticket: '…TEST', reason: 'clock', decision: 'pending', can_confirm: true };
+  const data = {
+    pending_count: 2, history_count: 1,
+    pending: [row, { ...row, id: 9, can_confirm: false, blocked_reason: 'Nieprawidłowa godzina' }],
+    history: [{ ...row, id: 10, decision: 'rejected', decided_by: 'Organizator', decided_at: row.received_at }],
+  };
+  const mocks = {
+    '@/lib/gate/scanner': { reviewPath: id => '/event/' + id },
+    '@/lib/api/client': { apiClient: { post: async (path, body) => {
+      calls.push([path, body.review_id, body.decision]);
+      return { data: { id: body.review_id, decision: body.decision } };
+    } } },
+    '@tanstack/react-query': {
+      useQueryClient: () => ({}), useQuery: () => ({ data }),
+      useMutation: options => ({ mutate: options.mutationFn, reset() {} }),
+    },
+  };
+  const exports = {};
+  vm.runInNewContext(module, { window, exports, require: name => mocks[name] ?? require(name) });
+  const original = window.confirm;
+  t.after(() => { window.confirm = original; return act(() => root.unmount()); });
+  await act(() => root.render(React.createElement(exports.GateReviews, { eventId: 42, userId: 5 })));
+  const buttons = text => [...main.querySelectorAll('button')].filter(el => el.textContent.includes(text));
+  assert.equal(buttons('Potwierdź wejście').length, 1);
+  assert.match(main.textContent, /Nieprawidłowa godzina/);
+  window.confirm = () => false;
+  await act(() => buttons('Potwierdź wejście')[0].click());
+  assert.deepEqual(calls, []);
+  window.confirm = () => true;
+  await act(() => buttons('Potwierdź wejście')[0].click());
+  await act(() => buttons('Odrzuć skan')[1].click());
+  assert.deepEqual(calls, [['/event/42', 8, 'confirmed'], ['/event/42', 9, 'rejected']]);
+  await act(() => buttons('Historia decyzji')[0].click());
+  assert.match(main.textContent, /Odrzucono skan/);
+  assert.match(main.textContent, /Organizator/);
+  assert.equal(buttons('Potwierdź wejście').length, 0);
+});
 
 test('bramka akceptuje tylko kod ręczny pomimo klatki z kamery, podwójnego Enter i kliknięcia', async t => {
   const view = await scanner(t);
