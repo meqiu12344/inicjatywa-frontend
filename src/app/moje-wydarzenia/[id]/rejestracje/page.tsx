@@ -50,6 +50,7 @@ interface Event {
 
 interface RegistrationsResponse {
   count: number;
+  active_count: number;
   next: string | null;
   previous: string | null;
   results: Registration[];
@@ -126,6 +127,7 @@ export default function EventRegistrationsPage() {
     const allRegs = allRegistrationsData?.results || [];
     return {
       total: allRegistrationsData?.count || 0,
+      recipients: allRegistrationsData?.active_count ?? 0,
       confirmed: allRegs.filter(r => r.status === 'confirmed').length,
       pending: allRegs.filter(r => r.status === 'pending').length,
       cancelled: allRegs.filter(r => r.status === 'cancelled').length,
@@ -345,7 +347,7 @@ export default function EventRegistrationsPage() {
 
             {/* Export Buttons */}
             <div className="flex gap-3">
-              {stats.total > 0 && (
+              {stats.recipients > 0 && (
                 <button
                   onClick={() => setShowMessageModal(true)}
                   className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"
@@ -548,7 +550,7 @@ export default function EventRegistrationsPage() {
                             onChange={(e) =>
                               handleAttendanceUpdate(registration.id, e.target.checked)
                             }
-                            disabled={actionLoading === registration.id}
+                            disabled={registration.status === 'cancelled' || actionLoading === registration.id}
                             className="w-5 h-5 rounded border-neutral-600 bg-neutral-800 text-amber-500 focus:ring-amber-500 focus:ring-offset-neutral-900 cursor-pointer disabled:opacity-50"
                           />
                         </td>
@@ -633,7 +635,7 @@ export default function EventRegistrationsPage() {
                           onChange={(e) =>
                             handleAttendanceUpdate(registration.id, e.target.checked)
                           }
-                          disabled={actionLoading === registration.id}
+                          disabled={registration.status === 'cancelled' || actionLoading === registration.id}
                           className="w-4 h-4 rounded border-neutral-600 bg-neutral-800 text-amber-500 focus:ring-amber-500 focus:ring-offset-neutral-900 cursor-pointer disabled:opacity-50"
                         />
                         Obecność
@@ -748,7 +750,7 @@ export default function EventRegistrationsPage() {
                 Wyślij wiadomość do uczestników
               </h3>
               <p className="text-neutral-400 text-sm mt-1">
-                Wiadomość zostanie wysłana do {stats.total} uczestników
+                Aktywne zapisy ({stats.recipients}). Osoby z anulowanym zapisem nie otrzymają wiadomości.
               </p>
             </div>
             
@@ -795,7 +797,7 @@ export default function EventRegistrationsPage() {
               </button>
               <button
                 onClick={handleSendMessage}
-                disabled={sendMessageMutation.isPending}
+                disabled={!stats.recipients || sendMessageMutation.isPending}
                 className="inline-flex items-center gap-2 px-6 py-2 bg-amber-500 hover:bg-amber-600 text-black font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {sendMessageMutation.isPending ? (

@@ -1,5 +1,50 @@
 const local = 'https://portal.invalid';
 const resultPath = /^\/bilety\/zakup\/(sukces|anulowano|symulacja)\/?$/;
+const eventPaymentPath = /^\/platnosc\/sukces\/?$/;
+const receiptKey = 'ik:event-payment-return';
+type EventPayment = { eventId: number; sessionId: string };
+type PaymentSearch = Pick<URLSearchParams, 'getAll'>;
+
+function paymentEventId(search: PaymentSearch) {
+  const ids = search.getAll('event_id');
+  if (ids.length !== 1 || !/^[1-9]\d*$/.test(ids[0]) || !Number.isSafeInteger(Number(ids[0]))) return null;
+  return Number(ids[0]);
+}
+
+// Keep the receipt in the same tab for a short login round trip. It must not be
+// copied into login, registration or account activation URLs.
+export function eventPaymentReceipt(search: PaymentSearch): EventPayment | null {
+  const eventId = paymentEventId(search);
+  if (!eventId || search.getAll('type').includes('promotion')) return null;
+  const sessions = search.getAll('session_id');
+  const resume = search.getAll('resume');
+  let sessionId: unknown;
+  if (sessions.length === 1 && !resume.length) {
+    sessionId = sessions[0];
+  } else if (!sessions.length && resume.length === 1 && resume[0] === '1') {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(receiptKey) || 'null');
+      if (saved?.eventId !== eventId || !(saved.expires > Date.now())) return null;
+      sessionId = saved.sessionId;
+    } catch { return null; }
+  }
+  return typeof sessionId === 'string' && /^cs_[a-zA-Z0-9_-]{1,252}$/.test(sessionId)
+    ? { eventId, sessionId } : null;
+}
+
+function eventReturn(eventId: number) {
+  return '/platnosc/sukces?event_id=' + eventId + '&resume=1';
+}
+
+export function rememberEventPayment(receipt: EventPayment | null) {
+  if (receipt) {
+    try {
+      sessionStorage.setItem(receiptKey, JSON.stringify({ ...receipt, expires: Date.now() + 30 * 60_000 }));
+      return eventReturn(receipt.eventId);
+    } catch { /* Storage unavailable. Fall back to the organizer's dashboard. */ }
+  }
+  return '/moje-wydarzenia';
+}
 
 // Keep only the order reference. Stripe parameters, fragments and nested redirects
 // must never be forwarded to the authentication form.
@@ -25,6 +70,10 @@ function localPath(value: string): string {
       url.pathname = decoded;
       return paymentReturn(url);
     }
+    if (eventPaymentPath.test(decoded)) {
+      const id = paymentEventId(url.searchParams);
+      return id && url.searchParams.get('resume') === '1' ? eventReturn(id) : '/moje-wydarzenia';
+    }
     return url.pathname + url.search + url.hash;
   } catch {
     return '/';
@@ -36,7 +85,7 @@ export function authReturnPath(search: Pick<URLSearchParams, 'get'>) {
 }
 
 export function isPaymentReturn(path: string) {
-  return /^\/bilety\/zakup\/(sukces|anulowano)\?/.test(path);
+  return /^\/bilety\/zakup\/(sukces|anulowano)\?/.test(path) || path.startsWith('/platnosc/sukces?');
 }
 
 export function authHref(page: '/logowanie' | '/rejestracja', destination: string, registered = false) {
@@ -53,6 +102,8 @@ export function expiredLoginHref({ pathname, search }: Pick<Location, 'pathname'
   const params = new URLSearchParams({ reason: 'session-expired' });
   if (resultPath.test(pathname)) {
     params.set('redirect', localPath(pathname + search));
+  } else if (eventPaymentPath.test(pathname)) {
+    params.set('redirect', rememberEventPayment(eventPaymentReceipt(new URLSearchParams(search))));
   } else if (pathname === '/moje-bilety' || pathname.startsWith('/bilety/')) {
     // Do not copy ticket codes or gate credentials into login URLs.
     const resume = /^\/bilety\/(?:zakup\/\d+(?:\/finalizuj)?|(?:zwrot|zamowienie)\/TKT-[A-Za-z0-9-]+|organizator\/(?:wyplaty|zarzadzaj\/\d+(?:\/(?:zamowienia|bramki))?))\/?$/;

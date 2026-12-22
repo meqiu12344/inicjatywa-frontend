@@ -82,6 +82,8 @@ export interface PaymentConfirmResponse {
   event_id: number;
   event_slug: string;
   status: string;
+  payment_status: 'paid';
+  payment_type: CreateEventPaymentData['payment_type'];
   message: string;
 }
 
@@ -163,11 +165,11 @@ export const paymentsApi = {
   /**
    * Confirm payment after Stripe redirect
    */
-  confirmPayment: async (eventId: number, sessionId?: string): Promise<PaymentConfirmResponse> => {
+  confirmPayment: async (eventId: number, sessionId: string): Promise<PaymentConfirmResponse> => {
     return post<PaymentConfirmResponse>('/payments/confirm-payment/', {
       event_id: eventId,
       session_id: sessionId,
-    });
+    }, { timeout: 15000 });
   },
 
   /**

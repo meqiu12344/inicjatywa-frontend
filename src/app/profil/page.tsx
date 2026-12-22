@@ -45,6 +45,7 @@ interface EventRegistration {
   };
   registered_at: string;
   attended: boolean;
+  status?: 'pending' | 'confirmed' | 'cancelled';
 }
 
 interface PromotionPurchase {
@@ -756,11 +757,12 @@ export default function ProfilePage() {
                           </Link>
                         ) : <div className="text-right">
                           <span className={`inline-flex items-center px-2 py-1 rounded text-xs font-medium ${
-                            registration.attended
+                            registration.status !== 'cancelled' && registration.attended
                               ? 'bg-emerald-500/20 text-emerald-400'
                               : 'bg-slate-600 text-slate-300'
                           }`}>
-                            {registration.attended ? 'Obecność potwierdzona' : 'Niepotwierdzona'}
+                            {registration.status === 'cancelled' ? 'Zapis anulowany' :
+                              registration.attended ? 'Obecność potwierdzona' : 'Niepotwierdzona'}
                           </span>
                           <p className="text-slate-500 text-xs mt-1">
                             Zarejestrowano: {format(new Date(registration.registered_at), 'd.MM.yyyy', { locale: pl })}

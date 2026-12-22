@@ -12,25 +12,24 @@ import { eventsApi } from '@/lib/api/events';
 import { eventStamp } from '@/lib/eventCalendar';
 import { getPlaceLabel } from '@/lib/eventUtils';
 import { useRestoreListingScroll } from '@/lib/returnContext';
-import { EventListItem } from '@/types';
-import type { PaginatedResponse } from '@/lib/api/client';
+import { dayForMonth, fetchCalendarMonth, type CalendarEvent } from '@/lib/calendarMonth';
 import { EVENT_FORMS, pluralPl } from '@/lib/utils/polish';
 
 interface CalendarPageProps {
-  initialEvents?: PaginatedResponse<EventListItem>;
+  initialEvents?: CalendarEvent[];
   // RRRR-MM-DD — miesiąc i dzień z adresu, żeby powrót z wydarzenia pokazał ten sam widok.
   initialMonth: string;
   today: string;
   initialDay?: string;
 }
 
-function getEventHref(event: EventListItem): string {
+function getEventHref(event: CalendarEvent): string {
   return `/wydarzenia/${event.slug}-${event.id}`;
 }
 
 export default function CalendarPage({ initialEvents, initialMonth, initialDay, today }: CalendarPageProps) {
   const [currentMonth, setCurrentMonth] = useState(() => parseISO(initialMonth));
-  const [selectedDate, setSelectedDate] = useState<Date>(() => parseISO(initialDay || today));
+  const [selectedDate, setSelectedDate] = useState(() => dayForMonth(currentMonth, today, initialDay));
 
   // Miesiąc i dzień w adresie (bez przeładowania strony) — „Powrót” z wydarzenia wraca do tego widoku.
   useEffect(() => {
@@ -44,26 +43,14 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay, 
   // Pobierz wydarzenia dla bieżącego miesiąca
   const { data: eventsData, isLoading, isError, refetch } = useQuery({
     queryKey: ['events', 'calendar', format(currentMonth, 'yyyy-MM')],
-    queryFn: () => eventsApi.getEvents({
-      date_from: format(monthStart, 'yyyy-MM-dd'),
-      date_to: format(monthEnd, 'yyyy-MM-dd'),
-      page_size: 100,
-    }),
+    queryFn: () => fetchCalendarMonth(monthStart, eventsApi.getEvents),
+    staleTime: 60_000,
     initialData: isSameDay(monthStart, parseISO(initialMonth)) ? initialEvents : undefined,
   });
   const hasLoadError = isError && !eventsData;
   useRestoreListingScroll(!isLoading);
 
-  // Deduplicate events by ID
-  const events = useMemo(() => {
-    const results = eventsData?.results || [];
-    const seen = new Set<number>();
-    return results.filter(event => {
-      if (seen.has(event.id)) return false;
-      seen.add(event.id);
-      return true;
-    });
-  }, [eventsData]);
+  const events = eventsData ?? [];
 
 
   // Wydarzenia stałe trwają latami, więc nie trafiają do siatki dni ani do listy miesiąca.
@@ -71,7 +58,7 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay, 
   const permanentEvents = useMemo(() => events.filter((event) => event.is_permanent), [events]);
 
   // Wielodniowe pokazujemy w każdym dniu, który obejmują; cykliczne — tylko w dniach swoich terminów.
-  const eventsByDate = datedEvents.reduce((acc: Record<string, EventListItem[]>, event) => {
+  const eventsByDate = datedEvents.reduce((acc: Record<string, CalendarEvent[]>, event) => {
     if (event.recurrence) {
       (event.occurrences || []).forEach((term) => {
         const dateStr = eventStamp(term.start).day;
@@ -99,15 +86,15 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay, 
   }, {});
 
   // Na liście miesiąca: pierwszy dzień wydarzenia w tym miesiącu, a nie data pierwszego terminu.
-  const firstDayInMonth = (event: EventListItem): Date => {
+  const firstDayInMonth = (event: CalendarEvent): Date => {
     const firstTerm = event.recurrence ? event.occurrences?.[0] : undefined;
     const start = parseISO(eventStamp(firstTerm?.start ?? event.start_date).day);
     return start < monthStart ? monthStart : start;
   };
   // Bez podanej godziny rozpoczęcia nie pokazujemy wymyślonego „00:00”.
-  const startTime = (event: EventListItem): string =>
+  const startTime = (event: CalendarEvent): string =>
     event.start_time_unknown ? '' : eventStamp(event.start_date).time;
-  const describeTiming = (event: EventListItem): string => {
+  const describeTiming = (event: CalendarEvent): string => {
     const time = startTime(event);
     if (event.recurrence_label) return [event.recurrence_label, time].filter(Boolean).join(', ');
     if (event.end_date && eventStamp(event.start_date).day !== eventStamp(event.end_date).day) {
@@ -123,8 +110,12 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay, 
   const startDayOfWeek = monthStart.getDay();
   const paddingDays = startDayOfWeek === 0 ? 6 : startDayOfWeek - 1;
 
-  const previousMonth = () => setCurrentMonth(subMonths(currentMonth, 1));
-  const nextMonth = () => setCurrentMonth(addMonths(currentMonth, 1));
+  const showMonth = (month: Date) => {
+    setCurrentMonth(month);
+    setSelectedDate(dayForMonth(month, today));
+  };
+  const previousMonth = () => showMonth(subMonths(currentMonth, 1));
+  const nextMonth = () => showMonth(addMonths(currentMonth, 1));
 
   // Wydarzenia dla wybranego dnia
   const selectedDayEvents = selectedDate 

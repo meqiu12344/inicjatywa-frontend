@@ -1,8 +1,7 @@
 import CalendarPageClient from './CalendarPageClient';
 import { warsawToday } from '@/lib/eventCalendar';
 import { getBackendUrl } from '@/lib/env';
-import type { PaginatedResponse } from '@/lib/api/client';
-import type { EventListItem } from '@/types';
+import { fetchCalendarMonth } from '@/lib/calendarMonth';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,22 +14,19 @@ function formatLocalDate(date: Date): string {
 
 // ?month=RRRR-MM — miesiąc oglądany przed otwarciem wydarzenia; domyślnie bieżący.
 function requestedMonth(value: string | string[] | undefined, today: string): Date {
-  const match = typeof value === 'string' ? /^(\d{4})-(\d{2})$/.exec(value) : null;
+  const match = typeof value === 'string' ? /^(\d{4})-(0[1-9]|1[0-2])$/.exec(value) : null;
   const now = new Date(today + 'T12:00:00');
   return match ? new Date(Number(match[1]), Number(match[2]) - 1, 1) : new Date(now.getFullYear(), now.getMonth(), 1);
 }
 
-async function getMonthEvents(month: Date): Promise<PaginatedResponse<EventListItem> | undefined> {
-  const dateFrom = formatLocalDate(new Date(month.getFullYear(), month.getMonth(), 1));
-  const dateTo = formatLocalDate(new Date(month.getFullYear(), month.getMonth() + 1, 0));
+async function getMonthEvents(month: Date) {
   try {
-    const response = await fetch(`${getBackendUrl()}/api/events/?date_from=${dateFrom}&date_to=${dateTo}&page_size=100`, {
-      cache: 'no-store',
+    return await fetchCalendarMonth(month, async ({ date_from, date_to, page, page_size }) => {
+      const params = new URLSearchParams({ date_from, date_to, page: String(page), page_size: String(page_size) });
+      const response = await fetch(`${getBackendUrl()}/api/events/?${params}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`Calendar API returned ${response.status}`);
+      return response.json();
     });
-    if (response.ok) {
-      return await response.json() as PaginatedResponse<EventListItem>;
-    }
-    console.error(`Calendar API returned ${response.status}`);
   } catch (error) {
     console.error('Calendar API request failed', error);
   }
