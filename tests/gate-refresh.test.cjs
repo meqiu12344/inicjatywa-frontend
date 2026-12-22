@@ -171,6 +171,79 @@ test('after reconciling duplicate and rejected scans only anonymous conflict tot
   assert.deepEqual({ ...open().conflicts(42) }, { duplicates: 0, rejected: 0 });
 });
 
+test('scanner navigation preserves the browser session and Access redirect without caching private responses', async () => {
+  const origin = 'https://test.invalid';
+  const listeners = {}, requests = [], writes = [];
+  const self = { location: { origin }, addEventListener(key, fn) { listeners[key] = fn; } };
+  let response, storageBlocked = false;
+  const fetch = async request => { requests.push(request); return response; };
+  const caches = { open: async () => {
+    if (storageBlocked) throw new Error('Storage unavailable');
+    return { put: async key => writes.push(key), match: async () => new Response('stale shell') };
+  } };
+  vm.runInNewContext(read('public/sw.js'), { self, Request, Response, URL, caches, fetch });
+  const navigation = { method: 'GET', mode: 'navigate', credentials: 'include', redirect: 'manual' };
+  for (const [path, status, type, blockStorage = false] of [
+    ['/bilety/skaner/42', 0, 'opaqueredirect'],
+    ['/bilety/skaner/42', 200, 'basic'],
+    ['/bilety/skaner', 403, 'basic'],
+    ['/bilety/skaner/42?', 200, 'basic', true],
+  ]) {
+    storageBlocked = blockStorage;
+    response = { status, type, redirected: false, clone() { return this; } };
+    const request = { ...navigation, url: origin + path };
+    let task;
+    listeners.fetch({ request, respondWith(p) { task = p; } });
+    assert.equal(await task, response);
+    assert.equal(requests.length, 1);
+    assert.equal(requests.pop(), request);
+    assert.deepEqual(writes, []);
+  }
+});
+
+test('with storage blocked the scanner can still load JS online and offers a retry when offline', async () => {
+  const origin = 'https://test.invalid';
+  const listeners = {};
+  const self = { location: { origin }, addEventListener(key, fn) { listeners[key] = fn; } };
+  const caches = { async open() { throw new Error('Storage unavailable'); } };
+  const asset = new Response('/* scanner */');
+  const fetch = async req => {
+    if (req.url.endsWith('.js')) return asset;
+    throw new Error('offline');
+  };
+  vm.runInNewContext(read('public/sw.js'), { self, Request, Response, URL, caches, fetch });
+  const load = (path, mode) => {
+    let task;
+    listeners.fetch({
+      request: { url: origin + path, method: 'GET', mode },
+      respondWith(p) { task = p; },
+    });
+    return task;
+  };
+  assert.equal(await load('/_next/static/gate.js', 'cors'), asset);
+  const retry = await load('/bilety/skaner/42', 'navigate');
+  assert.equal(retry.status, 503);
+  assert.equal(retry.headers.get('cache-control'), 'no-store');
+  assert.match(await retry.text(), /href="\/bilety\/skaner\/42"/);
+});
+
+test('the scanner worker leaves gate API calls and links with parameters to the browser', () => {
+  const origin = 'https://test.invalid';
+  const listeners = {};
+  const self = { location: { origin }, addEventListener(key, fn) { listeners[key] = fn; } };
+  vm.runInNewContext(read('public/sw.js'), { self, Request, Response, URL });
+  for (const [path, method, mode] of [
+    ['/bilety/skaner/42?start=1', 'GET', 'navigate'],
+    ['/api/tickets/gate/manifest/', 'GET', 'cors'],
+    ['/api/tickets/gate/scan/', 'POST', 'cors'],
+  ]) {
+    listeners.fetch({
+      request: { url: origin + path, method, mode },
+      respondWith() { assert.fail('Unexpected interception of ' + path); },
+    });
+  }
+});
+
 test('installing from a gate also prepares the picker and its JS for a cold offline launch', async () => {
   const listeners = {}, cache = new Map();
   const origin = 'https://test.invalid';
