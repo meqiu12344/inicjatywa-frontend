@@ -32,7 +32,7 @@ self.addEventListener('message', event => {
     // Po instalacji z widoku konkretnego wydarzenia przeglądarka nie pobrała
     // jeszcze skryptów strony wyboru otwieranej przez skrót w trybie samolotowym.
     await Promise.allSettled([...new Set([page.pathname, '/bilety/skaner'])].map(async path => {
-      const request = new Request(new URL(path, page), { credentials: 'omit' });
+      const request = new Request(new URL(path, page), { credentials: 'omit', redirect: 'manual' });
       const response = await fresh(cache, request);
       if (!response.ok || response.redirected) return;
       const html = await response.text();
@@ -47,31 +47,58 @@ self.addEventListener('message', event => {
     }
     await Promise.allSettled([...urls].map(async url => {
       if (!await cache.match(url)) {
-        await fresh(cache, new Request(new URL(url, page), {credentials: 'omit'}));
+        await fresh(cache, new Request(new URL(url, page), { credentials: 'omit', redirect: 'manual' }));
       }
     }));
   })());
 });
 
+async function openScanner(request, url) {
+  let response;
+  try {
+    // Oryginalna nawigacja zachowuje sesję i przekierowanie do logowania Cloudflare.
+    // Do cache ekranu trafiają wyłącznie anonimowe odpowiedzi z gate-ready.
+    response = await fetch(request);
+    if (response.status < 500) return response;
+  } catch {
+    // Bez sieci spróbuj otworzyć przygotowaną wcześniej bramkę.
+  }
+  try {
+    const cache = await caches.open(CACHE);
+    // Formularz GET bez nazwanych pól dodaje pusty „?”. Cache rozróżnia te adresy.
+    const cached = await cache.match(new URL(url.pathname, url.origin).href);
+    if (cached) return cached;
+    if (!response) {
+      const picker = await cache.match('/bilety/skaner');
+      if (picker) return picker;
+    }
+  } catch {
+    // Przeglądarka może ograniczyć dostęp do pamięci offline.
+  }
+  return response || new Response(
+    '<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<title>Skaner biletów</title><h1>Nie udało się otworzyć skanera</h1>' +
+    '<p>Sprawdź połączenie z internetem i otwórz skaner ponownie. Zapisane skany pozostają na urządzeniu.</p>' +
+    '<a href="' + url.pathname + '">Spróbuj ponownie</a></html>',
+    { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } },
+  );
+}
+
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  const navigation = request.mode === 'navigate' && scanner(url.pathname) && !url.search;
-  if (!navigation && !asset(url.pathname)) return;
+  if (request.mode === 'navigate' && scanner(url.pathname) && !url.search) {
+    event.respondWith(openScanner(request, url));
+    return;
+  }
+  if (!asset(url.pathname)) return;
   event.respondWith((async () => {
-    const cache = await caches.open(CACHE);
-    if (!navigation) return (await cache.match(request)) || fresh(cache, request);
-    // Formularz GET bez nazwanych pól dodaje pusty „?”. Cache API rozróżnia
-    // ten adres i zwykły link do tej samej bramki. Parametry odrzucamy powyżej.
-    const gateUrl = new URL(url.pathname, url.origin).href;
-    // Przy każdym połączeniu pobierz aktualną wersję ekranu.
     try {
-      const response = await fresh(cache, new Request(gateUrl, {credentials: 'omit'}));
-      if (response.status < 500) return response;
-      return (await cache.match(gateUrl)) || response;
+      const cache = await caches.open(CACHE);
+      return (await cache.match(request)) || fresh(cache, request);
     } catch {
-      return (await cache.match(gateUrl)) || (await cache.match('/bilety/skaner')) || Response.error();
+      return fetch(request);
     }
   })());
 });
