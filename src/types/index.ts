@@ -370,6 +370,7 @@ export interface TicketTypeInput {
   price: number;
   quantity: number;
   description?: string;
+  required_document?: string;
   max_per_order?: number;
 }
 
@@ -396,6 +397,7 @@ export interface TicketType {
   event: number;
   name: string;
   description?: string;
+  required_document?: string;
   price: number;
   quantity: number;
   quantity_sold: number;

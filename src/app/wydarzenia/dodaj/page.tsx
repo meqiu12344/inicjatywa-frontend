@@ -29,6 +29,7 @@ import toast from 'react-hot-toast';
 import { LOCATION_TYPE_CHOICES, buildEventEnd, buildEventStart, getLocationTypeLabel, isEventStartInPast, needsOnlineLink, needsVenue } from '@/lib/eventUtils';
 import { LOCATION_TYPE_ICONS } from '@/components/events/locationTypeIcons';
 import { TicketType, ClassificationChoice, ClassificationField, EventType, GraphicType, LocationType, RecurrenceRule } from '@/types';
+import { documentError, TicketDocumentField } from '@/app/bilety/TicketDocument';
 import { RecurrenceFields } from '@/components/events/RecurrenceFields';
 import { DEFAULT_IK_CARD_VARIANT, EventGraphicPicker, IkCardPreview } from '@/components/events/EventGraphicPicker';
 import { getErrorMessage } from '@/lib/api/client';
@@ -785,6 +786,7 @@ export default function CreateEventPage() {
           price: tt.price || 0,
           quantity: tt.quantity || 100,
           description: tt.description,
+          required_document: tt.required_document?.trim() ?? '',
           max_per_order: tt.max_per_order,
         })) : undefined,
       };
@@ -868,6 +870,7 @@ export default function CreateEventPage() {
           price: tt.price || 0,
           quantity: tt.quantity || 100,
           description: tt.description,
+          required_document: tt.required_document?.trim() ?? '',
           max_per_order: tt.max_per_order,
         })) : undefined,
       };
@@ -1318,6 +1321,11 @@ export default function CreateEventPage() {
           // Validate each ticket type
           for (let i = 0; i < watchTicketTypes.length; i++) {
             const tt = watchTicketTypes[i];
+            const invalidDocument = documentError(tt.required_document);
+            if (invalidDocument) {
+              toast.error(`Bilet nr ${i + 1} · ${invalidDocument}`);
+              return false;
+            }
             if (!tt.name?.trim()) {
               toast.error(`Bilet #${i + 1}: Nazwa jest wymagana`);
               return false;
@@ -2529,7 +2537,7 @@ export default function CreateEventPage() {
                       </div>
                     ) : (
                       <div className="space-y-4">
-                        {watchTicketTypes.map((_, index) => (
+                        {watchTicketTypes.map((ticket, index) => (
                           <div key={index} className="ticket-type-card">
                             <div className="flex justify-between items-center mb-4">
                               <h5 className="font-medium text-gray-900">Typ biletu #{index + 1}</h5>
@@ -2593,6 +2601,14 @@ export default function CreateEventPage() {
                                   placeholder="5"
                                 />
                               </div>
+                            </div>
+                            <div className="mt-4">
+                              <TicketDocumentField
+                                value={ticket.required_document}
+                                onChange={value => setValue('ticket_types', watchTicketTypes.map((row, i) =>
+                                  i === index ? { ...row, required_document: value ?? undefined } : row
+                                ), { shouldDirty: true })}
+                              />
                             </div>
                           </div>
                         ))}

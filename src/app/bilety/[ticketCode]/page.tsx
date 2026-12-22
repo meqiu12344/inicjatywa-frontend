@@ -17,6 +17,7 @@ import toast from 'react-hot-toast';
 
 import { RefundNotice } from '../RefundNotice';
 import { TicketSync, ticketSyncOptions, useTicketSync } from '../TicketSync';
+import { TicketDocumentNotice } from '@/app/bilety/TicketDocument';
 
 interface TicketDetail extends RefundInfo {
   ticket_code: string;
@@ -26,7 +27,7 @@ interface TicketDetail extends RefundInfo {
   order_status: string;
   used_at: string | null;
   purchase_date: string;
-  ticket_type: { name: string; price: number };
+  ticket_type: { name: string; price: number; required_document?: string };
   event: EntryWindow & {
     title: string;
     slug: string;
@@ -153,6 +154,7 @@ export default function TicketViewPage({ params }: Props) {
               )}
               <div className="text-lg font-semibold text-gray-900">{data.event.title}</div>
               <p>{data.ticket_type.name}{warsawTime(data.purchase_date) && ` · Zakup ${warsawTime(data.purchase_date)} (czas polski)`}</p>
+              <TicketDocumentNotice name={data.ticket_type.required_document} />
               <Link className="block text-indigo-600 underline" href={`/bilety/zamowienie/${data.order_number}`}>Szczegóły zamówienia</Link>
               <div className="text-gray-600 flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-indigo-500" />

@@ -1,6 +1,7 @@
 'use client';
 
 import { offsetTime, warsawTime, type TicketPurchaseTerms } from '@/lib/ticketSales';
+import { TicketDocumentNotice } from '@/app/bilety/TicketDocument';
 import { ticketStartLabel } from '@/lib/ticketTime';
 import { formatPln } from '@/lib/utils/polish';
 import { useTicketDeadlines } from './useTicketDeadlines';
@@ -46,6 +47,7 @@ export function PurchaseTerms({ terms, compact }: Props) {
                 <li key={item.id} className="py-2">
                   <p className="font-semibold">{item.name} · {item.quantity} × {formatPln(item.price)}</p>
                   {item.description && <p className="whitespace-pre-line">{item.description}</p>}
+                  <TicketDocumentNotice name={item.required_document} />
                 </li>
               ))}
             </ul>

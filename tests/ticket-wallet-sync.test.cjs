@@ -33,6 +33,7 @@ const polish = load('src/lib/utils/polish.ts');
 const refund = load('src/app/bilety/RefundNotice.tsx', { '@/lib/ticketSales': sales, '@/lib/utils/polish': polish });
 const mockApi = {};
 const mocks = {
+  '@/app/bilety/TicketDocument': load('src/app/bilety/TicketDocument.tsx'),
   react: { ...React, use: params => params },
   'next/navigation': { useRouter: () => ({}) },
   'next/link': props => React.createElement('a', props),
@@ -55,7 +56,7 @@ const target = document.getElementById('root');
 const qr = () => target.querySelector('img[alt*="QR"]');
 const code = 'TEST-123';
 const ticket = {
-  ticket_code: code, order_number: 'TKT-123', id: 4, ticket_type: { name: 'Normalny', price: 5 },
+  ticket_code: code, order_number: 'TKT-123', id: 4, ticket_type: { name: 'Ulgowy', price: 5, required_document: 'Legitymacja ucznia' },
   event: { title: 'Test', start_date: '2099-01-03T11:00:00+01:00' },
   qr_code: 'test-payload', status: 'valid', order_status: 'paid',
 };
@@ -106,6 +107,7 @@ async function setup(t, view) {
     target.querySelector('button[aria-label="Kod QR"]').click();
   }
   await waitFor(qr);
+  assert.match(target.textContent, /Legitymacja ucznia/);
   return {
     change: status => { current = { ...ticket, status }; },
     reject: () => { current = new Error('test'); },

@@ -199,6 +199,7 @@ const FIELD_LABELS: Record<string, string> = {
   ticket_url: 'Link do biletów',
   ticket_price: 'Cena biletu',
   ticket_types: 'Bilety',
+  required_document: 'Rodzaj dokumentu',
   participant_limit: 'Limit uczestników',
   max_participants: 'Limit uczestników',
   available_from: 'Sprzedaż biletów od',

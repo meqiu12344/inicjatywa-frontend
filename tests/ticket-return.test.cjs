@@ -19,6 +19,7 @@ function load(file,record={}) {
 const sales=load('src/lib/ticketSales.ts',{'@/lib/env':load('src/lib/env.ts')});
 test('potwierdzenie zawiera przyjęty termin, miejsce i opis, a wcześniejsza wersja nadal działa', () => {
   const { PurchaseTerms } = load('src/app/bilety/PurchaseTerms.tsx', {
+    '@/app/bilety/TicketDocument': load('src/app/bilety/TicketDocument.tsx'),
     '@/lib/ticketSales': sales, '@/lib/ticketTime': load('src/lib/ticketTime.ts'),
     '@/lib/utils/polish': load('src/lib/utils/polish.ts'),
     './useTicketDeadlines': { useTicketDeadlines() {} },
@@ -35,8 +36,9 @@ test('potwierdzenie zawiera przyjęty termin, miejsce i opis, a wcześniejsza we
   const current = renderTerms({
     ...saved, version: 'IK-B2', ends_at: '2027-01-11T17:00:00+01:00',
     location: {city: 'Kraków', address: 'Rynek 2', country: 'PL'}, participation: 'Stacjonarne',
-    items: [{id: 5, name: 'Bilet rodzinny', description: 'Z obiadem <dla rodziny>', quantity: 2, price: '12.30'}],
+    items: [{id: 5, name: 'Bilet rodzinny', description: 'Z obiadem <dla rodziny>', required_document: 'Karta Dużej Rodziny', quantity: 2, price: '12.30'}],
   });
+  assert.ok(current.includes('Karta Dużej Rodziny'));
   for (const fragment of ['Rynek 2', 'Kraków', 'Stacjonarne', '13:00', '17:00', 'Bilet rodzinny', '2 × 12,30', 'Z obiadem &lt;dla rodziny&gt;']) {
     assert.ok(current.includes(fragment), fragment);
   }

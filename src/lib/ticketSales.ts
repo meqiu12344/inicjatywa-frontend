@@ -49,6 +49,7 @@ export interface SaleTicket {
   id: number;
   name: string;
   description?: string;
+  required_document?: string;
   price: string;
   quantity_available: number;
   max_per_order: number;
@@ -87,7 +88,7 @@ export interface TicketPurchaseTerms {
   location?: {
     city: string; address: string; postal_code: string; region: string; country: string;
   } | null;
-  items?: { id: number; name: string; description: string; price: string; quantity: number }[];
+  items?: { id: number; name: string; description: string; required_document?: string; price: string; quantity: number }[];
   accepted_at?: string;
   refund_before: string | null;
   refund_open: boolean;

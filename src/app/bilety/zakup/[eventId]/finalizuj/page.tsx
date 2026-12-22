@@ -1,5 +1,7 @@
 'use client';
 
+import { TicketDocumentNotice } from '@/app/bilety/TicketDocument';
+
 import { useEffect, useState, use } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTicketCatalog } from '../../../useTicketCatalog';
@@ -320,6 +322,7 @@ function CheckoutForm({ params }: Props) {
                         <div className="min-w-0 [overflow-wrap:anywhere]">
                           <span>{tt.name} × {item.quantity}</span>
                           {tt.description && <p className="whitespace-pre-line text-sm text-slate-600">{tt.description}</p>}
+                          <TicketDocumentNotice name={tt.required_document} />
                         </div>
                         <span className="shrink-0">{formatPln(item.quantity * parseFloat(tt.price))}</span>
                       </li>

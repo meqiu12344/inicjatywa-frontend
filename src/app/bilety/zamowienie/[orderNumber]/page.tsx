@@ -13,6 +13,7 @@ import { LatePaymentNotice } from '../../LatePaymentNotice';
 import { RefundNotice } from '../../RefundNotice';
 import { PurchaseTerms } from '../../PurchaseTerms';
 import { ticketStartLabel, type TicketStart } from '@/lib/ticketTime';
+import { TicketDocumentNotice } from '@/app/bilety/TicketDocument';
 import type { TicketPurchaseTerms } from '@/lib/ticketSales';
 import { PendingOrderActions } from '../../PendingOrderActions';
 import { useTicketDeadlines } from '../../useTicketDeadlines';
@@ -23,7 +24,7 @@ interface OrderDetail extends ExistingPayment, RefundEligibility {
   total: string;
   created_at: string;
   event: TicketStart & { id: number; title: string; slug: string };
-  tickets: Array<{ status: string; ticket_code: string; ticket_type: { name: string; price: number } }>;
+  tickets: Array<{ status: string; ticket_code: string; ticket_type: { name: string; price: number; required_document?: string } }>;
 }
 
 interface Props {
@@ -171,6 +172,7 @@ export default function OrderDetailsPage({ params }: Props) {
                       )}
                       {t.status === 'used' && ' · Wykorzystany'}
                       {t.status === 'refunded' && ' · Zwrócony'}
+                      <TicketDocumentNotice name={t.ticket_type.required_document} />
                     </li>
                   ))}
                 </ul>
