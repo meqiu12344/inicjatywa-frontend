@@ -1,5 +1,5 @@
 import {
-  canConfigureTickets, isPayoutPilot, payoutState, supportsTicketMode,
+  canConfigureTickets, isPayoutPilot, organizerStripeReady, payoutState, supportsTicketMode,
   TICKET_TEST_ENABLED, type OrganizerPayouts, type TicketCatalog,
 } from '@/lib/ticketSales';
 
@@ -11,6 +11,7 @@ export interface GuideEvent {
   in_time: boolean;
   has_signups: boolean;
   can_configure_tickets: boolean;
+  stripe_required?: boolean;
   ticket_types: number;
   visible_types: number;
   available: number;
@@ -57,28 +58,29 @@ function stripeStep(data: GuideData, account: Step): Step {
   if (account.state !== 'done') return { title, state: 'locked', detail: 'Najpierw potwierdź konto organizatora i adres e-mail.' };
   if (state === 'simulation') return { title, state: 'done', detail: 'W symulacji konto Stripe nie jest wymagane.' };
   if (state === 'disabled') {
-    if (data.payout_account?.is_ready && data.payout_account.connected && data.checkout_mode === 'disabled') {
-      return { title, state: 'done', detail: 'Połączone konto jest gotowe. Sprzedaż pozostaje wyłączona.' };
+    if (organizerStripeReady(data)) {
+      return { title, state: 'done', detail: 'Płatności i wypłaty są aktywne na koncie Stripe.' };
     }
     return { title, state: 'locked', detail: TICKET_TEST_ENABLED
       ? 'Połączenie ze Stripe jest chwilowo niedostępne. Odśwież postęp lub skontaktuj się z IK.'
-      : 'IK udostępnia konfigurację Stripe zaproszonym organizatorom. Możesz już przygotować wydarzenie.' };
+      : 'Sprzedaż przez IK wymaga konta Stripe z aktywnymi płatnościami i wypłatami. Konfiguracja jest dostępna na zaproszenie IK.' };
   }
   if (state === 'ready') return { title, state: 'done', detail: 'Płatności i wypłaty są aktywne na koncie Stripe.', action: { label: 'Panel wypłat', href } };
   if (state === 'pending') return { title, state: 'waiting', detail: 'Stripe sprawdza dane. Otwórz panel wypłat i kliknij „Odśwież status”.', action: { label: 'Sprawdź status', href } };
   return { title, state: 'todo', detail: state === 'new'
-    ? 'W panelu wypłat wybierz „Połącz konto Stripe”. Formularz otworzysz z portalu, bez wcześniejszego zakładania konta.'
+    ? 'Do sprzedaży przez IK potrzebujesz konta Stripe. W panelu wypłat wybierz „Połącz konto Stripe” i załóż konto organizatora.'
     : 'W panelu wypłat wybierz „Kontynuuj w Stripe” i uzupełnij brakujące informacje.',
     action: { label: 'Otwórz panel wypłat', href } };
 }
 
-function eventStep(e: GuideEvent | null, editable: boolean, pending: boolean): Step {
+function eventStep(e: GuideEvent | null, editable: boolean, pending: boolean, stripeReady: boolean): Step {
   const title = 'Wydarzenie i termin';
-  if (!e) return { title, state: 'todo', detail: 'Dodaj wydarzenie z jednym przyszłym terminem.' + (TICKET_TEST_ENABLED ? ' W kroku „Uczestnicy” wybierz „Opłaty” i „Bilety przez naszą platformę”.' : ''), action: add };
+  if (!e) return { title, state: 'todo', detail: 'Dodaj wydarzenie z jednym przyszłym terminem.' + (stripeReady && TICKET_TEST_ENABLED ? ' W kroku „Uczestnicy” wybierz „Opłaty” i „Bilety przez naszą platformę”.' : ''), action: add };
   const action = { label: 'Edytuj wydarzenie', href: '/moje-wydarzenia/' + e.id + '/edytuj' };
   if (!e.single_date) return { title, state: 'todo', detail: 'Sprzedaż wymaga jednego terminu. Wybierz inne wydarzenie lub dodaj wydarzenie bez cyklu.', action: add };
   if (!e.in_time) return { title, state: 'todo', detail: 'Minął termin przyjmowania nowych zamówień. Wybierz inne wydarzenie lub dodaj nowy termin.', action: add };
   if (!e.platform && e.has_signups) return { title, state: 'waiting', detail: 'Wydarzenie ma już zapisy. Uzgodnij zmianę sposobu rejestracji z IK.', action: contact(e, false) };
+  if (!e.platform && e.stripe_required) return { title, state: 'locked', detail: 'Gdy Stripe aktywuje płatności i wypłaty, możesz wybrać bilety przez IK w edycji wydarzenia.' };
   if (!e.platform && editable) return { title, state: 'todo', detail: 'W sekcji „Dane podstawowe” wybierz „Bilety przez platformę” i zapisz zmiany.', action };
   if (!e.published && pending) return { title, state: 'waiting', detail: 'Wydarzenie czeka na decyzję moderatora IK.' };
   if (!e.published) return { title, state: 'todo', detail: 'Sprawdź status w „Moich wydarzeniach”. Uzupełnij dane i przekaż wydarzenie do publikacji.', action: { label: 'Moje wydarzenia', href: '/moje-wydarzenia' } };
@@ -88,6 +90,7 @@ function eventStep(e: GuideEvent | null, editable: boolean, pending: boolean): S
 
 function ticketStep(e: GuideEvent | null, editable: boolean): Step {
   const title = 'Rodzaje i ceny biletów';
+  if (e?.stripe_required) return { title, state: 'locked', detail: 'Dodawanie biletów wymaga aktywnych płatności i wypłat w Stripe.' };
   if (!e?.platform || !e.single_date || !e.in_time) return { title, state: 'locked', detail: 'Wybierz wydarzenie z biletami przez IK i dostępnym terminem.' };
   const action = editable ? { href: '/bilety/organizator/zarzadzaj/' + e.id, label: 'Zarządzaj biletami' } : undefined;
   if (e.visible_types > 0) return { title, state: 'done', detail: 'Aktywne i widoczne rodzaje biletów: ' + e.visible_types + '. O dostępności decydują też daty sprzedaży i wolne miejsca.', action };
@@ -110,12 +113,13 @@ export function buildGuide(data: GuideData, pending = false) {
   const account = accountStep(data);
   const stripe = stripeStep(data, account);
   const simulation = payoutState(data) === 'simulation';
-  const editable = account.state === 'done' && !!e && e.can_configure_tickets && canConfigureTickets(e)
+  const stripeReady = organizerStripeReady(data);
+  const editable = account.state === 'done' && stripeReady && !!e && e.can_configure_tickets && canConfigureTickets(e)
     && (supportsTicketMode(data.checkout_mode) || isPayoutPilot(data));
-  const steps: Step[] = [account, stripe, eventStep(e, editable, pending), ticketStep(e, editable), sellerStep(e, stripe, simulation)];
+  const steps: Step[] = [account, stripe, eventStep(e, editable, pending, stripeReady), ticketStep(e, editable), sellerStep(e, stripe, simulation)];
   const count = steps.filter(s => s.state === 'done').length;
-  const next = steps.find(s => s.state === 'todo') ?? steps.find(s => s.state === 'waiting');
-  const enabled = !!e && count === steps.length && e.checkout_enabled === true && !e.checkout_message
+  const next = stripe.state === 'waiting' ? stripe : steps.find(s => s.state === 'todo') ?? steps.find(s => s.state === 'waiting');
+  const enabled = !!e && stripeReady && !e.stripe_required && count === steps.length && e.checkout_enabled === true && !e.checkout_message
     && e.available > 0 && e.checkout_mode === data.checkout_mode && supportsTicketMode(e.checkout_mode);
   return { steps, count, next, enabled, simulation };
 }

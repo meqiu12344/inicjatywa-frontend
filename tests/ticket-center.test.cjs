@@ -110,6 +110,23 @@ test('brak, niepełne dane i oczekiwanie na Stripe mają różne podpowiedzi', (
   }
 });
 
+test('niespójne lub nieaktywne konto nie udostępnia dodawania biletów nawet przy starej zgodzie', () => {
+  for (const field of Object.keys(ready)) {
+    const result = sandbox(data({}, { payout_account: { ...ready, [field]: false } }));
+    assert.equal(result.enabled, false);
+    assert.equal(result.steps[3].action, undefined);
+    assert.notEqual(result.steps[1].state, 'done');
+    assert.equal(result.next.action.href, '/bilety/organizator/wyplaty');
+  }
+  const blocked = sandbox(data({stripe_required: true}));
+  assert.equal(blocked.enabled, false);
+  assert.equal(blocked.steps[3].state, 'locked');
+  const pending = sandbox(data({platform: false, stripe_required: true}, {payout_account: {...ready, is_ready:false}}));
+  assert.equal(pending.steps[2].action, undefined);
+  assert.equal(pending.next.action.href, '/bilety/organizator/wyplaty');
+  assert.doesNotMatch(sandbox({...data({}, { payout_account:null }),event:null}).steps[2].detail, /wybierz.*platformę/);
+});
+
 test('konto personelu bez zatwierdzenia lub bez weryfikacji e-mail nie daje dostępu do konfiguracji', () => {
   for (const [account, href] of [
     [{ is_staff: true, organizer_approved: false }, '/zostan-organizatorem'],

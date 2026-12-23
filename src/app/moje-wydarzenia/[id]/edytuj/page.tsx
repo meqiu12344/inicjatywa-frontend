@@ -32,6 +32,7 @@ import {
   getEffectiveStatus
 } from '@/lib/eventUtils';
 import { OrganizerEventStatus } from '@/components/events/OrganizerEventStatus';
+import { TicketStripeRequirement, useTicketStripeStatus } from '@/components/events/TicketStripeRequirement';
 import { LOCATION_TYPE_ICONS } from '@/components/events/locationTypeIcons';
 import { getOrganizerStatus } from '@/lib/organizerStatus';
 import type { EventStatus, EventType, GraphicType, LocationType, RecurrenceRule } from '@/types';
@@ -111,9 +112,11 @@ export default function EditEventPage({ params }: Props) {
     enabled: !!eventId,
     staleTime: 0,
     refetchOnMount: 'always',
+    // Po powrocie ze Stripe sprawdzamy uprawnienia, bez ponownego resetowania formularza.
+    refetchOnWindowFocus: false,
   });
 
-  const { data: ticketInventory } = useQuery({
+  const { data: ticketInventory, refetch: refreshInventory } = useQuery({
     queryKey: ['organizer-ticket-types', resolvedParams.id, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/tickets/organizer/event/${eventId}/`);
@@ -122,7 +125,7 @@ export default function EditEventPage({ params }: Props) {
     enabled: !!eventId && event?.event_type === 'platform' && !!user,
     staleTime: 0,
   });
-  const { data: invitation } = useQuery<TicketEligibility>({
+  const { data: invitation, refetch: refreshInvitation } = useQuery<TicketEligibility>({
     queryKey: ['ticket-eligibility', eventId, user?.id],
     queryFn: async () => (await apiClient.get(`/tickets/organizer/event/${eventId}/eligibility/`)).data,
     enabled: !!eventId && !!user && !!event && event.event_type !== 'platform'
@@ -130,7 +133,11 @@ export default function EditEventPage({ params }: Props) {
     staleTime: 0, gcTime: 0, retry: false, refetchOnWindowFocus: true,
   });
   const eligibility = event?.event_type === 'platform' ? ticketInventory : invitation;
-  const canConfigure = canConfigureTickets(eligibility);
+  const eligible = canConfigureTickets(eligibility);
+  const needsStripe = eligibility?.stripe_required === true;
+  const stripe = useTicketStripeStatus(user?.id,
+    hydrated && isAuthenticated && (TICKET_TEST_ENABLED || TICKET_PILOT_ORIGIN) && (eligible || needsStripe));
+  const canConfigure = eligible && stripe.ready;
   const ticketTypes = ticketInventory?.ticket_types;
   const hasOpenReservations = ticketInventory?.has_open_reservations === true;
 
@@ -712,19 +719,23 @@ export default function EditEventPage({ params }: Props) {
                         disabled={lockTicketType}
                       >
                         {EVENT_TYPE_CHOICES
-                          .filter(({ value }) => value !== 'platform' || canConfigure || event?.event_type === 'platform')
+                          .filter(({ value }) => value !== 'platform' || canConfigure || event?.event_type === 'platform' || watchEventType === 'platform')
                           .filter(({ value }) => value !== 'unknown' || user?.is_staff || event?.event_type === 'unknown')
                           .map(({ value, label }) => (
-                            <option key={value} value={value}>{label}</option>
+                            <option key={value} value={value} disabled={value === 'platform' && !canConfigure && event?.event_type !== 'platform'}>{label}</option>
                           ))}
                       </select>
                       {eligibility?.has_signups && (
                         <p className="mt-2 text-sm text-amber-800">Przed przejściem na bilety IK uzgodnij z obsługą, co zrobić z dotychczasowymi zapisami.</p>
                       )}
+                      {(needsStripe || (eligible && !stripe.ready)) && (
+                        <TicketStripeRequirement status={stripe}
+                          recheckEvent={event?.event_type === 'platform' ? refreshInventory : refreshInvitation} />
+                      )}
                       {canConfigure && !TICKET_TEST_ENABLED && (
                         <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
                           <strong>Wydarzenie objęte pilotażem IK</strong>
-                          <p className="mt-1">Połącz konto w <Link className="underline" href="/bilety/organizator/wyplaty">panelu wypłat</Link>. Wybierz bilety przez platformę, zapisz wydarzenie i dodaj rodzaje biletów. IK musi zatwierdzić dane sprzedawcy.</p>
+                          <p className="mt-1">Konto Stripe jest gotowe. Wybierz bilety przez platformę, zapisz wydarzenie i dodaj rodzaje biletów. IK musi zatwierdzić dane sprzedawcy.</p>
                           {eligibility?.checkout_mode === 'disabled' && <p className="mt-1 font-medium">Sprzedaż jest nadal wyłączona.</p>}
                         </div>
                       )}

@@ -52,7 +52,7 @@ test('organizator sam zaznacza dokument, może go usunąć do pierwszego zamówi
       put: (url, data) => calls.push(['PUT', data.required_document]),
     } },
     '@tanstack/react-query': { useQueryClient: () => ({}),
-      useQuery: () => ({ data: { checkout_mode: 'disabled', ticket_types: [saved] } }),
+      useQuery: () => ({ data: { checkout_mode: 'disabled', stripe_connected: true, ticket_types: [saved] } }),
       useMutation: options => ({ mutate: options.mutationFn }) },
     './saleWindow': { saleWindow: () => ({ values: {} }) },
     './TicketInventory': { PoolInventory: () => null }, '../../TicketFeePreview': { TicketFeePreview: () => null },
