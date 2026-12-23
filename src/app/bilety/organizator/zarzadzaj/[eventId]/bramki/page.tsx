@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { use, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { Activity, ChevronDown, Clock3, History, ScanLine, QrCode, Smartphone, ChevronRight, RefreshCw, ClipboardCheck } from 'lucide-react';
+import { Activity, Ban, ChevronDown, Clock3, History, ScanLine, QrCode, Smartphone, ChevronRight, RefreshCw, ClipboardCheck } from 'lucide-react';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
@@ -270,6 +270,10 @@ function Gates({ eventId, userId }: { eventId: string; userId: number }) {
           <span className="text-xs tabular-nums text-slate-300">
             {Number.isFinite(timestamp) && 'Stan z ' + clock.format(timestamp)}
           </span>
+          <Link href={`/bilety/organizator/zarzadzaj/${eventId}/bramki/odmowy`}
+            className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-rose-200 hover:underline">
+            <Ban className="size-4" aria-hidden />Historia odmów wejścia<ChevronRight className="size-4" aria-hidden />
+          </Link>
           <Link href={`/bilety/organizator/zarzadzaj/${eventId}/bramki/wejscia`}
             className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-teal-300 hover:underline">
             <Activity className="size-4" aria-hidden />Wejścia na żywo<ChevronRight className="size-4" aria-hidden />

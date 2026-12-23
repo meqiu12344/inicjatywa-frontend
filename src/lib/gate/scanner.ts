@@ -80,6 +80,9 @@ const tokenKey = (eventId: number) => `gate_token_${eventId}`;
 const manifestKey = (eventId: number) => `gate_manifest_${eventId}`;
 const accessKey = (eventId: number) => `gate_access_${eventId}`;
 const queueKey = (eventId: number) => `gate_queue_${eventId}`;
+// Nigdy nie wkładamy odmowy do kolejki wejść. Nawet starsza karta skanera
+// nie może potraktować odmowy jako polecenia wykorzystania biletu.
+const refusalKey = (eventId: number) => `gate_refusals_${eventId}`;
 const conflictKey = (eventId: number) => `gate_conflicts_${eventId}`;
 
 // ── Token management ──────────────────────────────────────
@@ -98,7 +101,8 @@ function checkPairingStorage(eventId: number, probe: boolean) {
   try {
     if (getDeviceToken(eventId)) return 'connected';
     const queue = JSON.parse(localStorage.getItem(queueKey(eventId)) ?? '[]');
-    if (!Array.isArray(queue) || queue.length) return 'pending';
+    const refusals = JSON.parse(localStorage.getItem(refusalKey(eventId)) ?? '[]');
+    if (!Array.isArray(queue) || queue.length || !Array.isArray(refusals) || refusals.length) return 'pending';
     if (probe) {
       const key = 'gate_storage_check_' + eventId;
       const value = '0'.repeat(43);
@@ -456,7 +460,97 @@ function saveQueue(eventId: number, queue: QueuedScan[]): void {
 }
 
 export function getQueueLength(eventId: number): number {
-  return getQueue(eventId).length;
+  const entries = getQueue(eventId).length;
+  // Nie odłączaj bramki ani nie nadpisuj nieczytelnej kolejki.
+  return entries + (getRefusals(eventId)?.length ?? 1);
+}
+
+type RefusalReason = 'missing_document' | 'invalid_document' | 'no_entitlement';
+interface Refusal {
+  event_id: number;
+  device_id?: number;
+  code: string;
+  client_nonce: string;
+  scanned_at: string;
+  reason: RefusalReason;
+  mode: 'online' | 'offline';
+}
+
+function getRefusals(eventId: number): Refusal[] | null {
+  if (typeof window === 'undefined') return [];
+  try {
+    const rows = JSON.parse(localStorage.getItem(refusalKey(eventId)) ?? '[]');
+    return Array.isArray(rows) ? rows : null;
+  } catch { return null; }
+}
+
+function saveRefusals(eventId: number, rows: Refusal[]) {
+  if (!rows.length) localStorage.removeItem(refusalKey(eventId));
+  else localStorage.setItem(refusalKey(eventId), JSON.stringify(rows));
+}
+
+function validRefusal(row: Refusal, eventId: number, token: string | null) {
+  return row?.event_id === eventId && typeof row.code === 'string' && !!row.code.trim() && row.code.length <= 255 &&
+    typeof row.client_nonce === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(row.client_nonce) &&
+    !gateTokenWarning(row.code, token) && !gateTokenWarning(row.client_nonce, token) &&
+    ['missing_document', 'invalid_document', 'no_entitlement'].includes(row.reason) &&
+    typeof row.scanned_at === 'string' && Number.isFinite(Date.parse(row.scanned_at)) &&
+    (row.mode === 'online' || (row.mode === 'offline' && Number.isSafeInteger(row.device_id) && row.device_id! > 0));
+}
+
+async function postRefusal(row: Refusal, token: string | null) {
+  const route = token ? '/tickets/gate/refuse/' : `/tickets/organizer/event/${row.event_id}/gates/refuse/`;
+  const { event_id, device_id, code, client_nonce, scanned_at, reason, mode } = row;
+  const { data } = await apiClient.post(route, { event_id, device_id, code, client_nonce, scanned_at, reason, mode }, {
+    headers: token ? { 'X-Gate-Token': token } : undefined, timeout: 10_000,
+  });
+  return data?.recorded === true && data.result === reason && data.client_nonce === client_nonce;
+}
+
+export async function refuseEntry(
+  eventId: number, decision: { code: string; token: string | null; tid: string; offline: boolean },
+  reason: RefusalReason, nonce: string,
+): Promise<{ queued: boolean }> {
+  const { code, token, tid } = decision;
+  const manifest = token ? getCachedManifest(eventId) : null;
+  const clock = manifest && serverTime(manifest);
+  const item: Refusal = { event_id: eventId, code, reason, client_nonce: nonce, mode: 'online',
+    scanned_at: new Date(clock?.earliest ?? Date.now()).toISOString() };
+  const failed = 'Nie zapisano odmowy. Sprawdź połączenie z bramką i ponów próbę.';
+  if (token !== getDeviceToken(eventId) || checkGateAccess(eventId).expired || !validRefusal(item, eventId, token)) {
+    throw new Error(failed);
+  }
+  if (navigator.onLine && !decision.offline) {
+    let acknowledged = false;
+    try {
+      acknowledged = await postRefusal(item, token);
+    } catch (error) {
+      if ((error as { response?: unknown })?.response) {
+        if (token) handleGateError(eventId, token, error);
+        throw new Error(failed);
+      }
+      // Po utracie odpowiedzi ponawiamy wyłącznie z tym samym identyfikatorem.
+    }
+    if (acknowledged) return { queued: false };
+  }
+  if (!token || !manifest?.device_id || !clock || clock.earliest < Date.parse(manifest.entry_opens_at) ||
+      (await verifyOffline(code, manifest, clock.latest).catch(() => null))?.tid !== tid) {
+    throw new Error(failed);
+  }
+  const latest = getCachedManifest(eventId);
+  const rule = latest && admissionRule(latest, tid);
+  if (!rule || rule === 'standard' || latest?.device_id !== manifest.device_id || latest.public_key !== manifest.public_key ||
+      token !== getDeviceToken(eventId) || checkGateAccess(eventId).expired) throw new Error(failed);
+  const queue = getRefusals(eventId);
+  if (!queue) throw new Error('Nie można odczytać zapisanych odmów. Połącz się z internetem i ponów próbę.');
+  const earlier = queue.find(r => r.client_nonce === nonce);
+  if (earlier && (earlier.reason !== reason || earlier.code !== code)) throw new Error(failed);
+  if (!earlier) {
+    try {
+      saveRefusals(eventId, [...queue, { ...item, mode: 'offline', device_id: manifest.device_id }]);
+    } catch { throw new Error('Brak zapisu odmowy na telefonie. Sprawdź wolne miejsce i połączenie.'); }
+  }
+  return { queued: true };
 }
 
 // Lokalny rejestr hashy użytych offline na TYM urządzeniu (anty-podwójne wejście)
@@ -645,7 +739,8 @@ async function flush(eventId: number, transfer: boolean): Promise<SyncResult | n
   const token = getDeviceToken(eventId);
   const pending = getQueue(eventId);
   const summary = { synced: 0, duplicates: 0, rejected: 0, review: 0 };
-  if ((transfer ? !!token : !token) || pending.length === 0) return summary;
+  const refusals = getRefusals(eventId) ?? [];
+  if ((transfer ? !!token : !token) || (!pending.length && !refusals.length)) return summary;
 
   try {
     // Kolejka powinna zawierać tylko podpisane bilety. Nigdy nie przesyłaj
@@ -683,6 +778,21 @@ async function flush(eventId: number, transfer: boolean): Promise<SyncResult | n
   } catch (error: unknown) {
     if (token) handleGateError(eventId, token, error, true);
     // Zapisane partie są już rozliczone, resztę prześlemy z tymi samymi identyfikatorami.
+  }
+  for (const row of refusals) {
+    if (getDeviceToken(eventId) !== token) break;
+    if (!validRefusal(row, eventId, token) || row.mode !== 'offline') continue;
+    try {
+      if (!(await postRefusal(row, token))) continue;
+      const current = getRefusals(eventId);
+      if (!current) break;
+      saveRefusals(eventId, current.filter(item =>
+        item?.client_nonce !== row.client_nonce || item.code !== row.code || item.reason !== row.reason));
+      summary.synced++;
+    } catch (error) {
+      if (token) handleGateError(eventId, token, error, true);
+      if (!(error as { response?: unknown })?.response) break;
+    }
   }
   if ((summary.duplicates || summary.rejected || summary.review) && getDeviceToken(eventId) === token) {
     const previous = conflicts(eventId);

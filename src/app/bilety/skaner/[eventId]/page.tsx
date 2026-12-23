@@ -16,7 +16,14 @@ import { takeGatePairing } from '@/lib/gate/pairing';
 import toast from 'react-hot-toast';
 import { TICKET_FORMS, pluralPl } from '@/lib/utils/polish';
 
-type ScanPhase = 'scanning' | 'manual' | 'setup' | 'loading' | 'document' | 'denied' | 'success' | 'error';
+type ScanPhase = 'scanning' | 'manual' | 'setup' | 'loading' | 'document' | 'refusal' | 'savingRefusal' | 'denied' | 'success' | 'error';
+
+const refusalReasons = {
+  missing_document: 'Brak dokumentu',
+  invalid_document: 'Nieważny dokument',
+  no_entitlement: 'Dokument nie potwierdza ulgi',
+};
+type RefusalReason = keyof typeof refusalReasons;
 
 interface DocumentPrompt {
   eventId: number;
@@ -126,9 +133,13 @@ function GateScanner({ eventId }: { eventId: number }) {
   const [scanCount, setScanCount] = useState(0);
   const [prompt, setPrompt] = useState<DocumentPrompt | null>(null);
   const promptHeading = useRef<HTMLHeadingElement>(null);
+  const [reason, setReason] = useState<RefusalReason | null>(null);
+  const refusalNonce = useRef<string | null>(null);
+  const choosingReason = phase === 'refusal' || phase === 'savingRefusal';
+  const checkingDocument = phase === 'document' || choosingReason;
 
   useEffect(() => {
-    if (phase === 'document') promptHeading.current?.focus();
+    if (phase === 'document' || phase === 'refusal') promptHeading.current?.focus();
   }, [phase]);
 
   // Manual code input
@@ -170,19 +181,27 @@ function GateScanner({ eventId }: { eventId: number }) {
     return state;
   }, [eventId, setPhase]);
 
+  const invalidateDocument = useCallback(() => {
+    setPrompt(null);
+    setGateToken(gate.getDeviceToken(eventId));
+    setGateInfo(null);
+    setManifestInfo(null);
+    setPendingCount(gate.getQueueLength(eventId));
+    setErrorMessage('Zmieniło się połączenie z bramką. Zeskanuj bilet ponownie.');
+    setPhase('error');
+  }, [eventId, setPhase]);
+
   useEffect(() => {
-    if (phase !== 'document' || !prompt) return;
+    if (!checkingDocument || !prompt) return;
     const invalidate = () => {
-      if (currentPhase.current !== 'document') return;
+      if (!['document', 'refusal', 'savingRefusal'].includes(currentPhase.current)) return;
       if (prompt.token === gate.getDeviceToken(eventId) && (prompt.token || isOrganizer)) return;
-      setPrompt(null);
-      setErrorMessage('Zmieniło się połączenie z bramką. Zeskanuj bilet ponownie.');
-      setPhase('error');
+      invalidateDocument();
     };
     invalidate();
     window.addEventListener('storage', invalidate);
     return () => window.removeEventListener('storage', invalidate);
-  }, [eventId, gateToken, isOrganizer, phase, prompt, setPhase]);
+  }, [eventId, gateToken, isOrganizer, checkingDocument, prompt, invalidateDocument]);
 
   const toggleInput = (mode: 'manual' | 'setup') => {
     if (syncing || !canChangeInput(currentPhase.current)) return;
@@ -490,9 +509,7 @@ function GateScanner({ eventId }: { eventId: number }) {
       const decision = source === 'document' ? prompt : null;
       if (source === 'document' && (!decision || decision.eventId !== eventId ||
           decision.code !== code || decision.token !== token || (!token && !isOrganizer))) {
-        setPrompt(null);
-        setErrorMessage('Zmieniło się połączenie z bramką. Zeskanuj bilet ponownie.');
-        setPhase('error');
+        invalidateDocument();
         return;
       }
       if (!isOrganizer && !token) return;
@@ -643,7 +660,7 @@ function GateScanner({ eventId }: { eventId: number }) {
         setPhase('error');
       }
     },
-    [eventId, isOrganizer, prompt, setPhase, checkExpiry]
+    [eventId, isOrganizer, prompt, setPhase, checkExpiry, invalidateDocument]
   );
 
   const handleScan = useCallback(
@@ -670,7 +687,7 @@ function GateScanner({ eventId }: { eventId: number }) {
   const scannerActive = hydrated && loadedEvent === eventId && Number.isSafeInteger(eventId) && eventId > 0
     && !storageBlocked && !expired && !pairingCode && !handedOff && (!!gateToken || (isOrganizer && !pendingCount));
   const signals = useScanFeedback(scannerActive, phase);
-  const wake = useScannerWakeLock(scannerActive && (cameraActive || phase === 'manual' || phase === 'document'));
+  const wake = useScannerWakeLock(scannerActive && (cameraActive || phase === 'manual' || checkingDocument));
   const automatic = scannerActive && phase === 'success' && autoNext && !held && !ticketDetails?.hold;
   useEffect(() => {
     // Don't erase an unread result while the phone is asleep or in another app.
@@ -691,10 +708,50 @@ function GateScanner({ eventId }: { eventId: number }) {
     };
   }, [automatic, handleScanNext]);
 
-  const denyEntry = () => {
-    if (currentPhase.current !== 'document') return;
+  const chooseReason = () => {
+    if (currentPhase.current !== 'document' || checkExpiry().expired) return;
+    refusalNonce.current = null;
+    setReason(null);
+    setPhase('refusal');
+  };
+
+  const backFromRefusal = () => {
+    if (currentPhase.current !== 'refusal' || checkExpiry().expired) return;
+    if (!errorMessage) {
+      setPhase('document');
+      return;
+    }
+    // Po utracie odpowiedzi nie zmieniaj decyzji na wpuszczenie w tym samym skanie.
     setPrompt(null);
-    setPhase('denied');
+    setErrorMessage('');
+    setPhase('scanning');
+  };
+
+  const saveRefusal = async () => {
+    const saving = () => currentPhase.current === 'savingRefusal';
+    if (currentPhase.current !== 'refusal' || !prompt || !reason || checkExpiry().expired) return;
+    const sameGate = () => prompt.eventId === eventId && prompt.token === gate.getDeviceToken(eventId)
+      && (prompt.token || isOrganizer);
+    if (!sameGate()) return invalidateDocument();
+    setPhase('savingRefusal');
+    setErrorMessage('');
+    try {
+      // Powtórzenie po utracie odpowiedzi dotyczy dokładnie tej samej decyzji.
+      refusalNonce.current ??= crypto.randomUUID();
+      const { queued } = await gate.refuseEntry(eventId, prompt, reason, refusalNonce.current);
+      if (checkExpiry().expired || !saving()) return;
+      if (!sameGate()) return invalidateDocument();
+      setPendingCount(gate.getQueueLength(eventId));
+      setTicketDetails({ notice: refusalReasons[reason], offline: queued });
+      setPrompt(null);
+      setPhase('denied');
+    } catch (error) {
+      if (checkExpiry().expired || !saving()) return;
+      if (!sameGate()) return invalidateDocument();
+      setErrorMessage((error instanceof Error && error.name === 'Error' && error.message)
+        || 'Nie udało się potwierdzić zapisu odmowy. Spróbuj ponownie.');
+      setPhase('refusal');
+    }
   };
 
   // Auth loading
@@ -859,7 +916,7 @@ function GateScanner({ eventId }: { eventId: number }) {
     <>
     {phase === 'document' && prompt && (
       <section role="alertdialog" aria-modal="true" aria-labelledby="check-heading" aria-describedby="check-details"
-        onKeyDown={event => { if (event.key === 'Escape') denyEntry(); }}
+        onKeyDown={event => { if (event.key === 'Escape') chooseReason(); }}
         className="fixed inset-0 z-[1100] overflow-y-auto bg-amber-100 px-5 py-6 text-amber-950">
         <div className="mx-auto flex min-h-full max-w-sm flex-col justify-center gap-5">
           <div className="text-center">
@@ -883,7 +940,7 @@ function GateScanner({ eventId }: { eventId: number }) {
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-3 py-4 text-lg font-bold text-white active:bg-emerald-950">
               <CheckCircle aria-hidden="true" /> Potwierdź i wpuść
             </button>
-            <button type="button" onClick={denyEntry}
+            <button type="button" onClick={chooseReason}
               className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-red-800 bg-white px-3 py-3 text-lg font-bold text-red-800 active:bg-red-50">
               <Ban aria-hidden="true" /> Odmów wejścia
             </button>
@@ -891,7 +948,44 @@ function GateScanner({ eventId }: { eventId: number }) {
         </div>
       </section>
     )}
-    <div inert={phase === 'document'} className="relative flex min-h-[calc(100dvh-5rem)] flex-col bg-gray-900">
+    {choosingReason && prompt && (
+      <section role="dialog" aria-modal="true" aria-labelledby="refusal-heading" aria-describedby="refusal-detail"
+        onKeyDown={event => { if (event.key === 'Escape' && !errorMessage) backFromRefusal(); }}
+        className="fixed inset-0 z-[1100] overflow-y-auto bg-gray-950 px-5 py-5 text-white">
+        <div className="mx-auto flex min-h-full max-w-sm flex-col justify-center gap-4">
+          <div className="text-center">
+            <Ban className="mx-auto mb-2 size-10 text-red-300" aria-hidden />
+            <h2 id="refusal-heading" ref={promptHeading} tabIndex={-1}
+              className="text-3xl font-bold outline-none">Powód odmowy</h2>
+            <p id="refusal-detail" className="mt-2 text-sm text-gray-200">
+              Wybierz jeden powód. Zapis odmowy nie zużyje biletu.
+            </p>
+          </div>
+          <fieldset className="space-y-2" disabled={phase === 'savingRefusal' || !!errorMessage}>
+            <legend className="sr-only">Powód odmowy wejścia</legend>
+            {(Object.keys(refusalReasons) as RefusalReason[]).map(value => (
+              <label key={value} className={`flex min-h-14 items-center gap-3 rounded-xl border-2 px-4 py-3 font-semibold ${
+                reason === value ? 'border-red-300 bg-red-950' : 'border-gray-600 bg-gray-900'
+              }`}>
+                <input type="radio" name="refusal" value={value} checked={value === reason}
+                  className="size-5 shrink-0 accent-red-600" onChange={() => setReason(value)} />
+                {refusalReasons[value]}
+              </label>
+            ))}
+          </fieldset>
+          {errorMessage && <p role="alert" className="rounded-xl bg-red-950 p-3 text-red-100">{errorMessage}</p>}
+          <button type="button" disabled={!reason || phase === 'savingRefusal'} onClick={saveRefusal}
+            className="min-h-14 w-full rounded-xl bg-red-700 px-3 py-3 text-lg font-bold disabled:bg-gray-700 disabled:text-gray-300">
+            {phase === 'savingRefusal' ? 'Zapisywanie…' : errorMessage ? 'Ponów zapis odmowy' : 'Zapisz odmowę'}
+          </button>
+          <button type="button" disabled={phase === 'savingRefusal'} onClick={backFromRefusal}
+            className="min-h-12 w-full rounded-xl border border-gray-500 px-3 py-3 font-semibold disabled:opacity-50">
+            {errorMessage ? 'Pomiń zapis i wróć do skanowania' : 'Wróć do kontroli dokumentu'}
+          </button>
+        </div>
+      </section>
+    )}
+    <div inert={checkingDocument} className="relative flex min-h-[calc(100dvh-5rem)] flex-col bg-gray-900">
       {/* Header */}
       <div className="bg-gray-900/90 backdrop-blur-sm px-4 py-3 flex flex-wrap gap-y-2 items-center justify-between z-10 border-b border-gray-700">
         <div className="flex items-center gap-2">
@@ -1126,6 +1220,10 @@ function GateScanner({ eventId }: { eventId: number }) {
               <Ban className="mx-auto mb-3 h-16 w-16 text-red-300" aria-hidden="true" />
               <div role="status">
                 <h2 className="text-3xl font-bold">Odmowa wejścia</h2>
+                <p className="mt-3 text-xl font-bold text-red-200">{ticketDetails?.notice}</p>
+                <p className="mt-2">{ticketDetails?.offline
+                  ? 'Odmowa zapisana na telefonie. Połącz się z internetem, aby wysłać ją do organizatora.'
+                  : 'Zapisano odmowę w historii bramki.'}</p>
                 <p className="mt-2">Bilet nie został wykorzystany. Można go zeskanować ponownie po okazaniu dokumentu.</p>
               </div>
               <button type="button" onClick={handleScanNext}

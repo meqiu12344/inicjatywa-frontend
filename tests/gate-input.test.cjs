@@ -46,7 +46,8 @@ async function scanner(t, organizer = false, overrides = {}) {
     '@/lib/gate/entryWindow': {}, '@/lib/utils/polish': {},
   };
   const exports = {};
-  vm.runInNewContext(code, { window, document, navigator, exports, require: name => mocks[name] ?? require(name) });
+  vm.runInNewContext(code, { window, document, navigator, crypto: require('node:crypto').webcrypto,
+    exports, require: name => mocks[name] ?? require(name) });
   const main = document.querySelector('main');
   const root = createRoot(main);
   t.after(() => act(() => root.unmount()));
@@ -259,7 +260,14 @@ test('zatrzymanie wyniku anuluje licznik, tak samo jak wcześniejsze ręczne wzn
 });
 
 test('kontrola dokumentu i odmowa nie wznawiają kamery, potwierdzony bilet ulgowy tak', async t => {
-  const view = await scanner(t);
+  const refusals = [];
+  let resolveSave;
+  const view = await scanner(t, false, {
+    refuseEntry: (...args) => {
+      refusals.push(args);
+      return new Promise(resolve => { resolveSave = resolve; });
+    },
+  });
   const { timers, advance } = automaticTimers(t);
   const partial = { admit: false, result: 'document_required', ticket: { type: 'Ulgowy', tid: 'A', required_document: 'Legitymacja' } };
   const button = name => [...view.main.querySelectorAll('button')].find(el => el.textContent.includes(name));
@@ -267,6 +275,25 @@ test('kontrola dokumentu i odmowa nie wznawiają kamery, potwierdzony bilet ulgo
   await view.reply(partial);
   assert.equal(timers.size, 0);
   await act(() => button('Odmów wejścia').click());
+  assert.equal(button('Zapisz odmowę').disabled, true);
+  assert.equal(view.main.querySelector('[name=refusal]:checked'), null);
+  await act(() => view.main.querySelector('[value=no_entitlement]').click());
+  await act(() => button('Wróć do kontroli dokumentu').click());
+  assert.equal(refusals.length, 0);
+  await act(() => button('Odmów wejścia').click());
+  assert.equal(button('Zapisz odmowę').disabled, true);
+  await act(() => view.main.querySelector('[value=invalid_document]').click());
+  const save = button('Zapisz odmowę');
+  await act(() => { save.click(); save.click(); view.camera.onScan('B'); });
+  assert.equal(refusals.length, 1);
+  assert.equal(refusals[0][0], 42);
+  assert.equal(refusals[0][1].code, 'A');
+  assert.equal(refusals[0][2], 'invalid_document');
+  assert.equal(button('Wróć do kontroli dokumentu').disabled, true);
+  assert.ok(!button('Potwierdź i wpuść'));
+  await act(() => resolveSave({ queued: false }));
+  assert.match(view.main.textContent, /Nieważny dokument/);
+  assert.match(view.main.textContent, /Zapisano odmowę w historii/);
   await advance();
   assert.equal(view.camera.paused, true);
   assert.equal(view.calls.length, 1);
@@ -279,6 +306,35 @@ test('kontrola dokumentu i odmowa nie wznawiają kamery, potwierdzony bilet ulgo
   assert.equal(timers.size, 1);
   await advance();
   assert.equal(view.camera.paused, false);
+});
+
+test('niepewny zapis odmowy można ponowić bez zmiany decyzji i bez powielenia wpisu', async t => {
+  const calls = [];
+  const view = await scanner(t, false, {
+    refuseEntry: async (_id, _prompt, reason, nonce) => {
+      calls.push({ reason, nonce });
+      if (calls.length === 1) throw new Error('test');
+      return { queued: true };
+    },
+  });
+  const button = name => [...view.main.querySelectorAll('button')].find(el => el.textContent.includes(name));
+  await act(() => { view.camera.onScan('A'); });
+  await view.reply({ admit: false, result: 'document_required', ticket: {
+    type: 'Ulgowy', tid: 'A', required_document: 'Legitymacja',
+  } });
+  await act(() => button('Odmów wejścia').click());
+  await act(() => view.main.querySelector('[value=no_entitlement]').click());
+  await act(() => button('Zapisz odmowę').click());
+  assert.ok(view.main.querySelector('[role=alert]'));
+  assert.ok(view.main.querySelector('[name=refusal]').matches(':disabled'));
+  assert.equal(view.camera.paused, true);
+  assert.doesNotMatch(view.main.textContent, /Zapisano odmowę|Potwierdź i wpuść|SUKCES/);
+  await act(() => button('Ponów zapis odmowy').click());
+  assert.deepEqual(calls[0], calls[1]);
+  assert.ok(calls[0].nonce);
+  assert.equal(calls[0].reason, 'no_entitlement');
+  assert.match(view.main.textContent, /Odmowa zapisana na telefonie/);
+  assert.equal(view.calls.length, 1);
 });
 
 test('wyłączenie automatycznego powrotu pozostawia wynik do decyzji obsługi', async t => {

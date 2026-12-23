@@ -196,6 +196,10 @@ function Totals({ live, gates }: { live: LiveReport['live']; gates: string }) {
           </div>
         ))}
       </div>
+      <Link href={gates + '/odmowy'}
+        className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-indigo-700 hover:underline">
+        <Ban size={16} aria-hidden /> Historia odmów wejścia <ArrowRight size={16} aria-hidden />
+      </Link>
       {live.pending > 0 && <Link href={gates + '#sprawdzenie'}
         className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-950 hover:underline">
         Sprawdź skany czekające na Twoją decyzję <ArrowRight size={18} className="shrink-0" aria-hidden />
