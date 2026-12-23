@@ -6,7 +6,7 @@ import { Suspense, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { CheckCircle2, ExternalLink, RefreshCw, Wallet } from 'lucide-react';
+import { CheckCircle2, ExternalLink, RefreshCw, Ticket, Wallet } from 'lucide-react';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
 import {
@@ -172,6 +172,8 @@ function PayoutPanel() {
 }
 
 export default function OrganizerPayoutPage() {
+  const { isAuthenticated, isOrganizer } = useAuthStore();
+  const hydrated = useHydration();
   return (
     <div className="min-h-screen bg-gray-50 py-12 px-4">
       <div className="max-w-3xl mx-auto">
@@ -183,9 +185,18 @@ export default function OrganizerPayoutPage() {
           <Suspense fallback={loading}>
             <PayoutPanel />
           </Suspense>
-          <Link href="/moje-wydarzenia" className="mt-6 inline-block text-indigo-600 hover:underline">
-            ← Wróć do moich wydarzeń
-          </Link>
+          <nav aria-label="Nawigacja organizatora" className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-1">
+            {hydrated && isAuthenticated && isOrganizer() && (
+              <Link href="/bilety/organizator/centrum" prefetch={false}
+                className="inline-flex min-h-11 items-center gap-2 font-semibold text-indigo-700 hover:underline">
+                <Ticket className="h-5 w-5 shrink-0" aria-hidden />
+                Centrum sprzedaży biletów
+              </Link>
+            )}
+            <Link href="/moje-wydarzenia" className="inline-flex min-h-11 items-center text-indigo-600 hover:underline">
+              ← Wróć do moich wydarzeń
+            </Link>
+          </nav>
         </div>
       </div>
     </div>

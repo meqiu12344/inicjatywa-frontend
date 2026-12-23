@@ -29,7 +29,7 @@ const EMPTY_EVENTS: EventListItem[] = [];
 
 export default function MyEventsPage() {
   const router = useRouter();
-  const { isAuthenticated, user } = useAuthStore();
+  const { isAuthenticated, user, isOrganizer } = useAuthStore();
   const hydrated = useHydration();
   const queryClient = useQueryClient();
   
@@ -173,9 +173,18 @@ export default function MyEventsPage() {
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
           <div>
             <h1 className="text-3xl font-bold text-white">Moje wydarzenia</h1>
-            <p className="text-gray-400 mt-1">Zarządzaj swoimi wydarzeniami</p>
+            {isOrganizer() ? (
+              <Link href="/bilety/organizator/centrum" prefetch={false}
+                className="mt-1 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-sky-300 hover:text-sky-100 hover:underline">
+                <Ticket size={19} aria-hidden className="shrink-0" />
+                Centrum sprzedaży biletów
+                <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
+              </Link>
+            ) : (
+              <p className="text-gray-400 mt-1">Zarządzaj swoimi wydarzeniami</p>
+            )}
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3 sm:justify-end">
             <Link
               href="/wydarzenia/dodaj"
               className="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-black font-semibold rounded-xl shadow-lg shadow-amber-500/25 hover:shadow-amber-500/40 transition-all duration-300 transform hover:scale-105"
