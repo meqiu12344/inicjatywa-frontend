@@ -1,5 +1,5 @@
 'use client';
-import { isPayoutPilot, TICKET_PILOT_ORIGIN, TICKET_SALES_ENABLED, type OrganizerPayouts } from '@/lib/ticketSales';
+import { isPayoutPilot, payoutHistoryOnly, TICKET_PILOT_ORIGIN, TICKET_SALES_ENABLED, type OrganizerPayouts } from '@/lib/ticketSales';
 
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -154,7 +154,9 @@ export default function ProfilePage() {
     retry: false,
     refetchOnWindowFocus: false,
   });
-  const showPilot = checkPilot && payouts.isSuccess && !payouts.isFetching && isPayoutPilot(payouts.data);
+  const payoutData = checkPilot && payouts.isSuccess && !payouts.isFetching ? payouts.data : null;
+  const showPilot = payoutData && isPayoutPilot(payoutData);
+  const showHistory = payoutData && payoutHistoryOnly(payoutData);
 
   // Form dla profilu
   const {
@@ -589,13 +591,13 @@ export default function ProfilePage() {
                     <Ticket className="w-4 h-4 shrink-0" aria-hidden />
                     Centrum sprzedaży biletów
                   </Link>
-                  {(TICKET_SALES_ENABLED || showPilot) && organizerData.status === 'approved' && (
+                  {(TICKET_SALES_ENABLED || showPilot || showHistory) && organizerData.status === 'approved' && (
                     <Link
                       href="/bilety/organizator/wyplaty"
                       className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 text-white border border-emerald-500/30 rounded-lg text-sm font-medium transition-colors"
                     >
                       <CreditCard className="w-4 h-4" />
-                      {showPilot ? 'Pilotaż wypłat Stripe' : 'Wypłaty i bilety'}
+                      {showPilot ? 'Pilotaż wypłat Stripe' : showHistory ? 'Historia rozliczeń' : 'Wypłaty i bilety'}
                     </Link>
                   )}
                 </div>

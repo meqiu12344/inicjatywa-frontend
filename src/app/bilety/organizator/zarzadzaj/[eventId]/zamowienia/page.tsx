@@ -9,7 +9,7 @@ import { OrderSettlement, SettlementPanel, type SettlementRow, type SettlementSu
 import { Attendance } from '../../../Attendance';
 import type { TicketCounts } from '@/types';
 import { useRouter } from 'next/navigation';
-import { isRefundPending, warsawTime } from '@/lib/ticketSales';
+import { DISPUTE_HOLD_MESSAGE, isRefundPending, warsawTime } from '@/lib/ticketSales';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
 
@@ -58,6 +58,7 @@ const formatDateTime = (value: string) => {
 };
 
 const ticketLabel: Record<string, string> = {
+  dispute_hold: DISPUTE_HOLD_MESSAGE,
   pending: 'Zarezerwowany',
   valid: 'Ważny', used: 'Wykorzystany', cancelled: 'Anulowany',
   refunded: 'Unieważniony', refund_pending: 'Zwrot w toku', expired: 'Wygasły',

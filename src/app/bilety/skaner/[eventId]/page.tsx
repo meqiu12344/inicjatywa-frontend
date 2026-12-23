@@ -68,11 +68,15 @@ const pairingMessages = {
   pending: 'Na telefonie są niewysłane skany. Przed połączeniem kolejnej bramki przekaż je organizatorowi.',
 };
 
-function conflictNotice({ duplicates, rejected, review }: { duplicates: number; rejected: number; review?: number }) {
+function conflictNotice({ duplicates, rejected, review, refusalConflicts }: ReturnType<typeof gate.conflicts>) {
   const conflicts = duplicates || rejected
     ? `Duplikaty (${duplicates}), odrzucone skany (${rejected}). Nie wpuszczaj ponownie. Podaj organizatorowi nazwę bramki i wspólnie sprawdźcie historię wejść.`
     : '';
-  return review ? `Do decyzji organizatora w panelu bramek przekazano skany (${review}). ${conflicts}` : conflicts;
+  return [
+    review && `Do decyzji organizatora w panelu bramek przekazano skany (${review}).`,
+    refusalConflicts && `Odmowy wymagające uwagi (${refusalConflicts}). Organizator znajdzie je w sekcji „Sprawdzenie skanów offline”.`,
+    conflicts,
+  ].filter(Boolean).join(' ');
 }
 
 export default function TicketScannerPage({ params }: Props) {
@@ -316,7 +320,8 @@ function GateScanner({ eventId }: { eventId: number }) {
       setSyncWarning('Dostęp do bramki wyłączony. Skontaktuj się z organizatorem.');
       return;
     }
-    if (res && (res.duplicates || res.rejected || res.review)) {
+    if (res?.refusalConflicts) setManifestInfo(gate.getCachedManifest(eventId));
+    if (res && (res.duplicates || res.rejected || res.review || res.refusalConflicts)) {
       setSyncWarning(conflictNotice(gate.conflicts(eventId)) || conflictNotice(res));
     } else if (res?.synced) {
       toast.success(`Zapisano skany offline (${res.synced}).`);
@@ -387,11 +392,12 @@ function GateScanner({ eventId }: { eventId: number }) {
     try {
       const result = await gate.handoff(eventId);
       const remaining = gate.getQueueLength(eventId);
+      const notice = conflictNotice(gate.conflicts(eventId)) || (result && conflictNotice(result));
       setPendingCount(remaining);
       if (remaining > 0) {
-        setSyncWarning('Nie wszystkie skany zostały potwierdzone. Sprawdź połączenie oraz uprawnienia do wydarzenia i ponów przekazanie. Pozostałe skany są nadal na urządzeniu.');
+        setSyncWarning([notice, 'Nie wszystkie skany zostały potwierdzone. Sprawdź połączenie oraz uprawnienia do wydarzenia i ponów przekazanie. Pozostałe skany są nadal na urządzeniu.'].filter(Boolean).join(' '));
       } else {
-        setSyncWarning(conflictNotice(gate.conflicts(eventId)) || 'Serwer potwierdził odbiór skanów.');
+        setSyncWarning(notice || 'Serwer potwierdził odbiór skanów.');
         setHandedOff(true);
         toast.success(`Potwierdzono odbiór skanów (${result?.synced ?? 0}). Sprawdź decyzje w panelu bramek.`);
       }
@@ -470,6 +476,10 @@ function GateScanner({ eventId }: { eventId: number }) {
     try {
       const [manifest] = await Promise.all([gate.fetchManifest(eventId, token), syncQueue()]);
       if (gate.getDeviceToken(eventId) !== token) return;
+      if (manifest.signing_enabled && !gate.getCachedManifest(eventId)) {
+        setManifestInfo(null);
+        return;
+      }
       showManifest(manifest);
     } catch (error) {
       if (checkExpiry().expired || error instanceof gate.SupersededRefresh) return;
@@ -812,6 +822,8 @@ function GateScanner({ eventId }: { eventId: number }) {
           <p className="text-sm text-gray-300">Przed przekazaniem telefonu obsłudze wyloguj się z konta organizatora.</p>
           <Link className="block rounded-lg bg-indigo-600 p-3 text-center font-semibold"
             href={`/bilety/organizator/zarzadzaj/${eventId}/bramki#sprawdzenie`}>Sprawdź wejścia</Link>
+          <Link className="block rounded-lg border border-amber-500 p-3 text-center font-semibold text-amber-200"
+            href={`/bilety/organizator/zarzadzaj/${eventId}/bramki/odmowy`}>Sprawdź historię odmów</Link>
           <button type="button" className="w-full rounded-lg border border-gray-600 p-3"
             onClick={() => { setPhase('setup'); setHandedOff(false); }}>Ustaw nową bramkę</button>
         </section>

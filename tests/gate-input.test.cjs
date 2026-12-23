@@ -88,6 +88,18 @@ test('organizator wznawia przekazanie, a nowa bramka jest dostępna po ostatnim 
   assert.equal(view.camera.paused, true);
 });
 
+test('organizator widzi liczbę odmów wymagających sprawdzenia i przechodzi do ich historii', async t => {
+  let pending = 1;
+  const view = await scanner(t, true, {
+    getQueueLength: () => pending,
+    handoff: async () => { pending--; return { synced: 1, refusalConflicts: 1 }; },
+  });
+  const button = [...view.main.querySelectorAll('button')].find(el => el.textContent.includes('Przekaż do sprawdzenia'));
+  await act(() => button.click());
+  assert.match(view.main.textContent, /Odmowy wymagające uwagi \(1\).*Sprawdzenie skanów offline/);
+  assert.ok(view.main.querySelector('a[href="/bilety/organizator/zarzadzaj/42/bramki/odmowy"]'));
+});
+
 test('panel wymaga decyzji organizatora, pokazuje ograniczenie i historię potwierdzeń', async t => {
   const fileName = 'src/app/bilety/organizator/zarzadzaj/[eventId]/bramki/GateReviews.tsx';
   const module = ts.transpileModule(fs.readFileSync(fileName, 'utf8'), { fileName, compilerOptions: {

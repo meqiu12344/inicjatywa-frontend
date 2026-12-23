@@ -10,7 +10,7 @@ import { CheckCircle2, ExternalLink, RefreshCw, Ticket, Wallet } from 'lucide-re
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
 import {
-  connectDestination, connectErrorMessage, isPayoutPilot, payoutState, TICKET_PILOT_ORIGIN,
+  connectDestination, connectErrorMessage, isPayoutPilot, payoutHistoryOnly, payoutState, TICKET_PILOT_ORIGIN,
   TICKET_SALES_ENABLED, TICKET_TEST_ENABLED, type OrganizerPayouts,
 } from '@/lib/ticketSales';
 
@@ -76,7 +76,8 @@ function StripeStatus({ userId }: { userId: number }) {
 
   const state = payoutState(data);
   if (state === 'simulation') return <p>Zakupy działają w trybie symulacji. Podłączenie konta Stripe nie jest potrzebne.</p>;
-  if (state === 'disabled') return <p>{unavailable}</p>;
+  const historyOnly = payoutHistoryOnly(data);
+  if (state === 'disabled' && !historyOnly) return <p>{unavailable}</p>;
 
   const account = data.payout_account;
   const pilot = isPayoutPilot(data);
@@ -95,7 +96,11 @@ function StripeStatus({ userId }: { userId: number }) {
         </p>
       )}
       <div role="status">
-        {state === 'ready' ? (
+        {historyOnly ? (
+          <p>Możesz sprawdzić stan konta i rozliczenia. Konfiguracja Stripe jest zamknięta.
+            {(!TICKET_SALES_ENABLED || data.checkout_mode === 'disabled') && ' Sprzedaż biletów przez portal jest wyłączona.'}
+          </p>
+        ) : state === 'ready' ? (
           <p className="flex items-center gap-2 font-semibold text-emerald-800">
             <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
             {pilot ? 'Konto Stripe jest przygotowane do pilotażu.'
@@ -115,8 +120,8 @@ function StripeStatus({ userId }: { userId: number }) {
         <dl className="divide-y divide-gray-100 text-sm">
           {[
             { label: 'Dane organizatora', value: account.details_submitted ? 'Przesłane' : 'Do uzupełnienia' },
-            { label: pilot ? 'Płatności na koncie Stripe' : 'Płatności', value: account.charges_enabled ? 'Aktywne' : 'Nieaktywne' },
-            { label: pilot ? 'Wypłaty z konta Stripe' : 'Wypłaty', value: account.payouts_enabled ? 'Aktywne' : 'Nieaktywne' },
+            { label: pilot || historyOnly ? 'Płatności na koncie Stripe' : 'Płatności', value: account.charges_enabled ? 'Aktywne' : 'Nieaktywne' },
+            { label: pilot || historyOnly ? 'Wypłaty z konta Stripe' : 'Wypłaty', value: account.payouts_enabled ? 'Aktywne' : 'Nieaktywne' },
           ].map(({ label, value }) => (
             <div className="flex flex-wrap justify-between gap-2 py-2" key={label}>
               <dt>{label}</dt>
@@ -125,13 +130,13 @@ function StripeStatus({ userId }: { userId: number }) {
           ))}
         </dl>
       )}
-      {connect.isError && (
+      {!historyOnly && connect.isError && (
         <p className="text-red-700" role="alert">
           {connectErrorMessage(isAxiosError<{ code?: unknown }>(connect.error) ? connect.error.response?.data?.code : undefined)}
         </p>
       )}
       <div className="flex flex-wrap gap-3">
-        {state !== 'ready' && (
+        {(state === 'new' || state === 'pending' || state === 'incomplete') && (
           <button
             type="button"
             className="inline-flex items-center gap-2 rounded-lg bg-indigo-700 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-800 disabled:opacity-50"
@@ -144,7 +149,7 @@ function StripeStatus({ userId }: { userId: number }) {
         )}
         {refresh}
       </div>
-      {data.settlement && (state === 'ready' || data.settlement.orders > 0) && (
+      {data.settlement && (historyOnly || state === 'ready' || data.settlement.orders > 0) && (
         <SettlementPanel data={data.settlement} />
       )}
     </section>

@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { CheckCircle, Clock, AlertCircle } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
-import { isAwaitingPayment, isRefundPending, latePaymentState, TICKET_SALES_ENABLED, TICKET_TEST_ENABLED, type ExistingPayment } from '@/lib/ticketSales';
+import { DISPUTE_HOLD_MESSAGE, hasDisputeHold, isAwaitingPayment, isRefundPending, latePaymentState, TICKET_SALES_ENABLED, TICKET_TEST_ENABLED, type ExistingPayment } from '@/lib/ticketSales';
 import { LatePaymentNotice } from '../LatePaymentNotice';
 import { refundMessage } from '../RefundNotice';
 import { PendingOrderActions } from '../PendingOrderActions';
@@ -50,7 +50,8 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
   const late = latePaymentState(data);
   const refundPending = isRefundPending(data);
   const refund = refundMessage(data);
-  const paid = !late && !order.isError && !refund && status === 'paid';
+  const held = hasDisputeHold(data);
+  const paid = !held && !late && !order.isError && !refund && status === 'paid';
   const waiting = !late && isAwaitingPayment(status);
   const stopped = !late && !order.isError && (status === 'cancelled' || status === 'expired' || status === 'failed');
   const retryUrl = `/bilety/zakup/${cancelled ? 'anulowano' : 'sukces'}?order_number=${number}`;
@@ -72,6 +73,9 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
   } else if (order.isError) {
     title = 'Nie udało się potwierdzić płatności';
     message = 'Upewnij się, że używasz konta z zakupu. Sprawdź „Moje bilety” przed ponowieniem zamówienia.';
+  } else if (held) {
+    title = 'Status biletu';
+    message = DISPUTE_HOLD_MESSAGE;
   } else if (refund) {
     ({ title, message } = refund);
   } else if (paid) {

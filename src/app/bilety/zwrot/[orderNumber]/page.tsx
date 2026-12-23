@@ -9,7 +9,7 @@ import { RotateCcw } from 'lucide-react';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-import { canRefundOrder, isRefundPending, latePaymentState, refundState, warsawTime, type LatePayment, type RefundEligibility } from '@/lib/ticketSales';
+import { canRefundOrder, DISPUTE_HOLD_MESSAGE, hasDisputeHold, isRefundPending, latePaymentState, refundState, warsawTime, type LatePayment, type RefundEligibility } from '@/lib/ticketSales';
 import { LatePaymentNotice } from '../../LatePaymentNotice';
 import { RefundNotice } from '../../RefundNotice';
 import { useTicketDeadlines } from '../../useTicketDeadlines';
@@ -123,6 +123,8 @@ export default function RefundRequestPage({ params }: Props) {
             <p role="alert">Nie udało się pobrać danych zamówienia.</p>
           ) : latePaymentState(order) ? (
             <LatePaymentNotice order={order} />
+          ) : hasDisputeHold(order) ? (
+            <p role="status" className="rounded-lg bg-amber-50 p-4 text-amber-950">{DISPUTE_HOLD_MESSAGE}</p>
           ) : (
             <>
               <RefundNotice value={order} />
@@ -175,7 +177,7 @@ export default function RefundRequestPage({ params }: Props) {
             </>
           )}
 
-          {message && (!refund || refund === 'failed') && <p role="alert" className="my-4">{message}</p>}
+          {message && !hasDisputeHold(order) && (!refund || refund === 'failed') && <p role="alert" className="my-4">{message}</p>}
 
           <div className="mt-6">
             <Link href="/moje-bilety" className="text-indigo-600 hover:underline">

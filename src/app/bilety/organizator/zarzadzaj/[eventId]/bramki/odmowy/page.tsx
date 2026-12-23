@@ -14,6 +14,8 @@ type Refusal = {
   mode: 'online' | 'offline';
   result: string;
   label: string;
+  conflict?: string;
+  review_pending?: boolean;
   scanned_at: string;
   received_at: string;
 };
@@ -153,6 +155,12 @@ function HistoryView({ eventId, userId }: { eventId: string; userId: number }) {
                       <div className="min-w-0 break-words">
                         <p className="font-semibold text-red-800">{row.label}</p>
                         <p className="mt-0.5 text-xs text-slate-600">{group(row.result)}</p>
+                        {row.conflict && <div className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-950">
+                          <p>{row.conflict}</p>
+                          {row.review_pending ? <Link className="font-semibold underline" href={gates + '#sprawdzenie'}>
+                            Sprawdź odmowę w panelu bramek
+                          </Link> : <span className="font-semibold">Sprawdzono odmowę</span>}
+                        </div>}
                       </div>
                       <div className="flex min-w-0 items-baseline gap-2 sm:block">
                         <p className="min-w-0 break-words font-medium">{!row.gate || row.gate === '—' ? 'Bez przypisanej bramki' : row.gate}</p>

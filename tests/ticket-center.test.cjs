@@ -72,6 +72,18 @@ test('zamknięta produkcja nie udostępnia konfiguracji Stripe ani puli', () => 
   assert.doesNotMatch(empty.next.detail, /Bilety przez naszą platformę/);
 });
 
+test('po zamknięciu sprzedaży organizator ma wgląd w rozliczenia bez edycji puli', () => {
+  const closed = data({ can_configure_tickets: false, checkout_enabled: false, checkout_mode: 'disabled' },
+    { checkout_mode: 'disabled', connect_mode: 'disabled', stripe_available: false });
+  const result = production(closed);
+  assert.equal(result.enabled, false);
+  assert.equal(result.steps[1].state, 'locked');
+  assert.equal(result.steps[1].action.href, '/bilety/organizator/wyplaty');
+  assert.equal(result.steps[3].action, undefined);
+  assert.equal(production({ ...closed, organizer_approved: false }).steps[1].action, undefined);
+  assert.equal(loadGuide(false, 'https://other.invalid')(closed).steps[1].action, undefined);
+});
+
 test('pilotaż udostępnia tylko zaproszonemu organizatorowi ustawienia, nigdy zakupu', () => {
   const pilot = data({ checkout_mode: 'disabled', checkout_enabled: false, available: 0 },
     { checkout_mode: 'disabled', connect_mode: 'stripe_live' });
