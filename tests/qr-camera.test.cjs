@@ -96,6 +96,7 @@ function fixture() {
               frames = 0;
             },
             get frames() { return frames; },
+            pause: () => render(true),
             resume: () => render(false),
             unmount() { root.unmount(); clearInterval(timer); },
           };
@@ -134,6 +135,14 @@ test('QR camera reads different frame sizes, pauses between tickets and releases
       const next = ticket + '.2';
       await page.evaluate(options => window.startCamera(options), { width, height, size, ticket });
       await page.waitForFunction(() => window.camera.scans.length > 0, null, { timeout: 8000 });
+      if (width === height) {
+        await page.evaluate(() => window.camera.resume());
+        await page.waitForFunction(() => document.body.textContent.includes('Odsuń zeskanowany bilet'), null, { timeout: 5000 });
+        const start = await page.evaluate(() => window.camera.frames);
+        await page.waitForFunction(n => window.camera.frames >= n + 24, start, { timeout: 5000 });
+        assert.deepEqual(await page.evaluate(() => window.camera.scans), [ticket]);
+        await page.evaluate(() => window.camera.pause());
+      }
       await page.evaluate(value => window.camera.present(value), next);
       await page.waitForFunction(() => window.camera.frames >= 10, null, { timeout: 3000 });
       assert.deepEqual(await page.evaluate(() => window.camera.scans), [ticket]);

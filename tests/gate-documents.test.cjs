@@ -73,6 +73,7 @@ async function view(t, options) {
   let camera;
   const Page = loadPage({
     react: { ...React, use: params => params },
+    ...require('./scanner-hooks.cjs')(window),
     '@/components/QRScanner': props => { camera = props; return null; },
     'next/link': props => React.createElement('a', props),
     '@/lib/auth/store': { useHydration: () => true, useAuthStore: () => !!options.organizer },

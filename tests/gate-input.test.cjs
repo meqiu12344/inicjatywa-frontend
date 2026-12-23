@@ -29,6 +29,7 @@ async function scanner(t, organizer = false, overrides = {}) {
   };
   const mocks = {
     react: { ...React, use: params => params },
+    ...require('./scanner-hooks.cjs')(window),
     '@/components/QRScanner': props => { camera = props; return null; },
     'next/link': props => React.createElement('a', props),
     '@/lib/auth/store': { useHydration: () => true, useAuthStore: () => organizer },
@@ -155,7 +156,8 @@ test('bramka akceptuje tylko kod ręczny pomimo klatki z kamery, podwójnego Ent
   assert.deepEqual(view.calls, [['gate', 'ABC']]);
   assert.equal(view.manual.disabled, true);
   assert.equal(view.settings.disabled, true);
-  await view.reply({ admit: true, ticket: { code: 'ABC' } });
+  await view.reply({ admit: true, result: 'admit', ticket: { code: 'ABC' } });
+  assert.doesNotMatch(view.main.textContent, /Zatrzymaj wynik/);
   assert.match(view.main.textContent, /SUKCES/);
   await act(() => { view.manual.click(); oldFrame('QR-4'); });
   assert.deepEqual(view.calls, [['gate', 'ABC']]);
@@ -184,4 +186,137 @@ test('organizator wstrzymuje aparat w ustawieniach i blokuje skan przez całą w
   await view.reply({ data: { success: true } });
   assert.match(view.main.textContent, /SUKCES/);
   assert.deepEqual(view.calls, [['/tickets/verify/', 'QR-1'], ['/tickets/mark-used/', 'XYZ']]);
+});
+
+function automaticTimers(t) {
+  const timers = new Map();
+  const schedule = window.setTimeout, cancel = window.clearTimeout;
+  let next = -1;
+  window.setTimeout = (fn, delay, ...args) => {
+    if (delay !== 2000) return schedule.call(window, fn, delay, ...args);
+    timers.set(next, fn);
+    return next--;
+  };
+  window.clearTimeout = id => {
+    if (!timers.delete(id)) cancel.call(window, id);
+  };
+  t.after(() => {
+    window.setTimeout = schedule;
+    window.clearTimeout = cancel;
+    window.localStorage.clear();
+  });
+  return { timers, advance: () => act(() => {
+    for (const [id, fn] of [...timers]) {
+      timers.delete(id);
+      fn();
+    }
+  }) };
+}
+
+test('tylko zatwierdzone wejście wznawia odczyt QR, błąd nadal wymaga kliknięcia', async t => {
+  const view = await scanner(t);
+  const { timers, advance } = automaticTimers(t);
+  await act(() => { view.camera.onScan('A'); });
+  assert.equal(timers.size, 0);
+  await view.reply({ admit: true, result: 'admit', ticket: { code: 'A' } });
+  assert.equal(view.camera.paused, true);
+  assert.equal(timers.size, 1);
+  await advance();
+  assert.equal(view.camera.paused, false);
+  assert.doesNotMatch(view.main.textContent, /SUKCES/);
+  await act(() => { view.camera.onScan('B'); });
+  await view.reply({ admit: false, result: 'already_used', message: 'Duplikat' });
+  assert.equal(timers.size, 0);
+  await advance();
+  assert.equal(view.camera.paused, true);
+  await act(() => { view.camera.onScan('C'); });
+  assert.equal(view.calls.length, 2);
+  await view.next();
+  assert.equal(view.camera.paused, false);
+});
+
+test('zatrzymanie wyniku anuluje licznik, tak samo jak wcześniejsze ręczne wznowienie', async t => {
+  const view = await scanner(t);
+  const { timers, advance } = automaticTimers(t);
+  const success = { admit: true, result: 'admit', offline: true, message: 'Zapisano' };
+  await act(() => { view.camera.onScan('A'); });
+  await view.reply(success);
+  assert.equal(timers.size, 1);
+  await act(() => [...view.main.querySelectorAll('button')].find(el => el.textContent === 'Zatrzymaj wynik').click());
+  assert.equal(timers.size, 0);
+  await advance();
+  assert.equal(view.camera.paused, true);
+  await view.next();
+  await act(() => { view.camera.onScan('B'); });
+  await view.reply(success);
+  assert.equal(timers.size, 1);
+  await view.next();
+  assert.equal(timers.size, 0);
+  await act(() => { view.camera.onScan('C'); });
+  await view.reply({ ...success, time_uncertain: true });
+  assert.equal(timers.size, 0);
+  assert.equal(view.camera.paused, true);
+});
+
+test('kontrola dokumentu i odmowa nie wznawiają kamery, potwierdzony bilet ulgowy tak', async t => {
+  const view = await scanner(t);
+  const { timers, advance } = automaticTimers(t);
+  const partial = { admit: false, result: 'document_required', ticket: { type: 'Ulgowy', tid: 'A', required_document: 'Legitymacja' } };
+  const button = name => [...view.main.querySelectorAll('button')].find(el => el.textContent.includes(name));
+  await act(() => { view.camera.onScan('A'); });
+  await view.reply(partial);
+  assert.equal(timers.size, 0);
+  await act(() => button('Odmów wejścia').click());
+  await advance();
+  assert.equal(view.camera.paused, true);
+  assert.equal(view.calls.length, 1);
+  await view.next();
+  await act(() => { view.camera.onScan('A'); });
+  await view.reply(partial);
+  await act(() => button('Potwierdź i wpuść').click());
+  assert.equal(timers.size, 0);
+  await view.reply({ admit: true, result: 'admit' });
+  assert.equal(timers.size, 1);
+  await advance();
+  assert.equal(view.camera.paused, false);
+});
+
+test('wyłączenie automatycznego powrotu pozostawia wynik do decyzji obsługi', async t => {
+  const view = await scanner(t);
+  const { timers } = automaticTimers(t);
+  await act(() => view.settings.click());
+  const auto = view.main.querySelector('[aria-label="Automatyczny powrót"]');
+  assert.equal(auto.getAttribute('aria-checked'), 'true');
+  await act(() => auto.click());
+  assert.equal(window.localStorage.getItem('ik.scanner.autoNext'), 'off');
+  await act(() => view.settings.click());
+  await act(() => { view.camera.onScan('A'); });
+  await view.reply({ admit: true, result: 'admit' });
+  assert.equal(timers.size, 0);
+  assert.equal(view.camera.paused, true);
+  await view.next();
+  assert.equal(view.camera.paused, false);
+});
+
+test('organizator wznawia odczyt dopiero po zapisie i po powrocie do karty', async t => {
+  const view = await scanner(t, true);
+  const { timers, advance } = automaticTimers(t);
+  t.after(() => { delete document.hidden; });
+  await act(() => { view.camera.onScan('A'); });
+  await view.reply({ data: { ticket_code: 'A' } });
+  assert.equal(timers.size, 0);
+  await view.reply({ data: { success: true } });
+  assert.equal(timers.size, 1);
+  const hidden = value => act(() => {
+    Object.defineProperty(document, 'hidden', { value, configurable: true });
+    document.dispatchEvent(new window.Event('visibilitychange'));
+  });
+  await hidden(true);
+  assert.equal(timers.size, 0);
+  await advance();
+  assert.equal(view.camera.paused, true);
+  await hidden(false);
+  assert.equal(timers.size, 1);
+  await advance();
+  assert.equal(view.camera.paused, false);
 });

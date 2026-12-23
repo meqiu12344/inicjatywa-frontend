@@ -1,21 +1,36 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { FRAME_RATIO, readTicketFrame } from '../lib/gate/qrReader';
+import { FRAME_RATIO, readTicketFrame, sampleWidths } from '../lib/gate/qrReader';
+
+// Niektóre bilety dają się odczytać tylko przy jednej skali próbkowania.
+// Pojedynczy brak odczytu nie oznacza, że bilet zniknął z kadru.
+const EMPTY_FRAMES_TO_REARM = 2 * sampleWidths.length;
 
 interface QRScannerProps {
-  onScan: (decodedText: string) => void;
+  onScan: (decodedText: string) => void | boolean;
+  onCameraActive?: (ready: boolean) => void;
   paused: boolean;
   className?: string;
 }
 
-export default function QRScanner({ onScan, paused, className }: QRScannerProps) {
+export default function QRScanner({ onScan, onCameraActive, paused, className }: QRScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const onScanRef = useRef(onScan);
+  const activeRef = useRef(onCameraActive);
+  // Tylko w pamięci bieżącego czytnika, również podczas wyświetlania wyniku.
+  const heldCode = useRef<string | null>(null);
+  const [held, setHeld] = useState(false);
   const [cameraError, setCameraError] = useState(false);
   const [ready, setReady] = useState(false);
 
   useEffect(() => { onScanRef.current = onScan; }, [onScan]);
+  useEffect(() => { activeRef.current = onCameraActive; }, [onCameraActive]);
+  useEffect(() => { activeRef.current?.(ready); }, [ready, cameraError]);
+  useEffect(() => () => {
+    heldCode.current = null;
+    activeRef.current?.(false);
+  }, []);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -23,6 +38,7 @@ export default function QRScanner({ onScan, paused, className }: QRScannerProps)
     let active = true;
     let stream: MediaStream | undefined;
     function stop() {
+      stream?.getVideoTracks()[0]?.removeEventListener('ended', failed);
       stream?.getTracks().forEach(track => track.stop());
       if (video && video.srcObject === stream) video.srcObject = null;
     }
@@ -44,7 +60,7 @@ export default function QRScanner({ onScan, paused, className }: QRScannerProps)
         stream.getVideoTracks()[0]?.addEventListener('ended', failed, { once: true });
         target.srcObject = stream;
         await target.play();
-        if (active) setReady(true);
+        if (active && target.srcObject === stream) setReady(true);
       } catch {
         failed();
       }
@@ -68,26 +84,43 @@ export default function QRScanner({ onScan, paused, className }: QRScannerProps)
     let timer: number;
     let attempt = 0;
     let failures = 0;
+    let emptyFrames = 0;
+    let lastFrameTime = -1;
     function scan() {
       if (!video || !ctx) return;
-      if (!document.hidden) {
+      if (document.hidden || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+        emptyFrames = 0;
+      } else {
         let code: string | null = null;
         try {
           code = readTicketFrame(ctx, video, attempt++);
           failures = 0;
         } catch {
           // Zmiana orientacji może chwilowo przerwać dostęp do klatek.
+          emptyFrames = 0;
           if (++failures >= 3) {
             setReady(false);
             setCameraError(true);
             return;
           }
         }
-        if (code) {
-          // Po odczycie czekaj na wznowienie przez obsługę bramki.
-          onScanRef.current(code);
-          return;
+        const normalized = code?.trim();
+        if (normalized) {
+          emptyFrames = 0;
+          if (normalized === heldCode.current) {
+            setHeld(true);
+          } else if (onScanRef.current(normalized) !== false) {
+            heldCode.current = normalized;
+            setHeld(false);
+            return;
+          }
+        } else if (!failures && heldCode.current && video.currentTime !== lastFrameTime) {
+          if (++emptyFrames >= EMPTY_FRAMES_TO_REARM) {
+            heldCode.current = null;
+            setHeld(false);
+          }
         }
+        lastFrameTime = video.currentTime;
       }
       timer = window.setTimeout(scan, 100);
     }
@@ -111,8 +144,8 @@ export default function QRScanner({ onScan, paused, className }: QRScannerProps)
         )}
       </div>
       {!paused && !cameraError && (
-        <p className="mt-3 text-center text-sm text-gray-200">
-          {ready ? 'Umieść cały kod QR w ramce' : 'Uruchamianie aparatu…'}
+        <p role="status" className="mt-3 text-center text-sm text-gray-200">
+          {!ready ? 'Uruchamianie aparatu…' : held ? 'Odsuń zeskanowany bilet' : 'Umieść cały kod QR w ramce'}
         </p>
       )}
     </div>
