@@ -290,13 +290,13 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
               Wydarzenie ID: <strong>{resolvedParams.eventId}</strong>
             </div>
             <div className="flex flex-wrap items-center gap-4">
-              <Link
+              <a
                 href={`/bilety/skaner/${resolvedParams.eventId}`}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
               >
                 <ScanLine className="w-4 h-4" />
                 Skanuj bilety
-              </Link>
+              </a>
               <Link
                 href={`/bilety/organizator/zarzadzaj/${resolvedParams.eventId}/bramki`}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-lg transition-colors"

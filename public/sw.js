@@ -13,9 +13,24 @@ self.addEventListener('activate', event => {
   })());
 });
 
+const publicResponse = response => response?.status === 200 && !response.redirected && response.type === 'basic';
+const mime = response => response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+
+async function usableAsset(response, path, inspectScript = false) {
+  if (!publicResponse(response)) return false;
+  const type = mime(response);
+  if (path.endsWith('.css')) return type === 'text/css';
+  if (!path.endsWith('.js')) return type !== 'text/html';
+  if (!/^(?:text|application)\/(?:x-)?(?:java|ecma)script$/.test(type)) return false;
+  if (!inspectScript) return true;
+  // Niektóre odpowiedzi zastępcze mają status 200 i typ nadany na podstawie rozszerzenia.
+  const body = (await response.clone().text()).trimStart();
+  return body.length > 0 && !body.startsWith('<');
+}
+
 async function fresh(cache, request, requireStorage = false) {
   const response = await fetch(request);
-  if (response.status === 200 && !response.redirected && response.type === 'basic') {
+  if (await usableAsset(response, new URL(request.url).pathname, requireStorage)) {
     const saved = cache.put(request, response.clone());
     if (requireStorage) await saved;
     else await saved.catch(() => undefined);
@@ -35,30 +50,36 @@ self.addEventListener('message', event => {
     const urls = new Set();
     // Po instalacji z widoku konkretnego wydarzenia przeglądarka nie pobrała
     // jeszcze skryptów strony wyboru otwieranej przez skrót w trybie samolotowym.
-    const pages = await Promise.allSettled([...new Set([page.pathname, '/bilety/skaner'])].map(async path => {
-      const request = new Request(new URL(path, page), { credentials: 'omit', redirect: 'manual' });
-      const response = await fresh(cache, request, true);
-      const html = await response.text();
+    // Nie zastępuj ostatniej działającej wersji HTML przed zapisaniem wszystkich
+    // jej zależności. W trakcie publikacji część nowych plików może być niedostępna.
+    const pages = await Promise.all([...new Set([page.pathname, '/bilety/skaner'])].map(async path => {
+      const request = new Request(new URL(path, page), { credentials: 'omit', redirect: 'manual', cache: 'no-store' });
+      const response = await fetch(request);
+      if (!publicResponse(response) || mime(response) !== 'text/html') throw new Error('Brak strony skanera.');
+      const html = await response.clone().text();
       let hasScript = false;
       for (const match of html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)=["']([^"']+)["']/gi)) {
         const url = new URL(match[1].replace(/&amp;/g, '&'), page);
         if (url.origin !== page.origin || !asset(url.pathname)) continue;
-        if (url.pathname.endsWith('.js')) hasScript = true;
+        if (url.pathname.endsWith('.js') && /^<script\b/i.test(match[0])) hasScript = true;
         urls.add(url.pathname + url.search);
       }
-      return hasScript;
+      if (!hasScript) throw new Error('Brak skryptów skanera.');
+      return { request, response };
     }));
     for (const value of event.data.resources || []) {
       const url = new URL(value, page);
       if (url.origin === page.origin && asset(url.pathname)) urls.add(url.pathname + url.search);
     }
     const resources = await Promise.allSettled([...urls].map(async url => {
-      if (!await cache.match(url)) {
-        await fresh(cache, new Request(new URL(url, page), { credentials: 'omit', redirect: 'manual' }), true);
+      const target = new URL(url, page);
+      if (!await usableAsset(await cache.match(url), target.pathname, true)) {
+        await fresh(cache, new Request(target, { credentials: 'omit', redirect: 'manual', cache: 'no-store' }), true);
       }
     }));
-    return pages.every(p => p.status === 'fulfilled' && p.value) &&
-      resources.every(r => r.status === 'fulfilled');
+    if (resources.some(r => r.status === 'rejected')) return false;
+    await Promise.all(pages.map(({ request, response }) => cache.put(request, response)));
+    return true;
   })().catch(() => false).then(ready => event.ports?.[0]?.postMessage({ ready })));
 });
 
@@ -105,7 +126,8 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     try {
       const cache = await caches.open(CACHE);
-      return (await cache.match(request)) || fresh(cache, request);
+      const cached = await cache.match(request);
+      return await usableAsset(cached, url.pathname) ? cached : fresh(cache, request);
     } catch {
       return fetch(request);
     }

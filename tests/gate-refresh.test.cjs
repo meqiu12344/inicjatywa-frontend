@@ -365,6 +365,13 @@ test('the scanner worker leaves gate API calls and links with parameters to the 
   }
 });
 
+function publicFile(body, type = 'text/html; charset=utf-8', status = 200) {
+  return {
+    status, type: 'basic', headers: new Headers({ 'Content-Type': type }),
+    text: async () => body, clone() { return this; },
+  };
+}
+
 test('the offline-ready signal waits for all assets and refuses redirected or missing resources', async () => {
   const listeners = {}, cache = new Map(), origin = 'https://test.invalid';
   const self = { location: { origin }, addEventListener(key, fn) { listeners[key] = fn; } };
@@ -377,7 +384,8 @@ test('the offline-ready signal waits for all assets and refuses redirected or mi
   const fetch = async req => {
     if (blocked) return { status: 0, redirected: true, type: 'opaqueredirect' };
     if (normalize(req).includes('reader.js')) await new Promise(resolve => { release = resolve; });
-    return { status: 200, type: 'basic', text: async () => '<script src="/_next/static/main.js"></script>', clone() { return this; } };
+    if (normalize(req).endsWith('.js')) return publicFile('/* script */', 'application/javascript');
+    return publicFile('<script src="/_next/static/main.js"></script>');
   };
   vm.runInNewContext(read('public/sw.js'), { self, Request, URL, caches, fetch });
   let task;
@@ -412,10 +420,12 @@ test('installing from a gate also prepares the picker and its JS for a cold offl
   const fetch = async req => {
     if (!online) throw new Error('offline');
     assert.equal(req.credentials, 'omit');
+    if (key(req).endsWith('.js')) return publicFile('/* script */', 'text/javascript; charset=utf-8');
+    assert.equal(req.cache, 'no-store');
     const script = key(req).endsWith('/42') ? 'gate' : 'chooser';
     const html = '<script src="/_next/static/' + script + '.js"></script>' +
       '<script src="https://external.invalid/_next/static/remote.js"></script><link href="/api/profile">';
-    return { status: 200, ok: true, type: 'basic', text: async () => html, clone() { return this; } };
+    return publicFile(html);
   };
   vm.runInNewContext(read('public/sw.js'), { self, Request, URL, caches, fetch });
   let task;
@@ -444,4 +454,73 @@ test('installing from a gate also prepares the picker and its JS for a cold offl
     request: { url: origin + '/bilety/skaner/42?test=1', method: 'GET', mode: 'navigate' },
     respondWith() { assert.fail('scanner cache must ignore URLs containing parameters'); },
   });
+});
+
+test('incomplete publication preserves both working offline pages until all new assets are present', async () => {
+  const origin = 'https://test.invalid';
+  const listeners = {}, cache = new Map(), picker = '/bilety/skaner', gate = picker + '/42';
+  const self = { location: { origin }, addEventListener(name, fn) { listeners[name] = fn; } };
+  const key = req => new URL(req.url || req, origin).pathname;
+  const caches = { open: async name => {
+    assert.equal(name, 'gate-scanner-v5');
+    return {
+      put: async (req, res) => cache.set(key(req), res),
+      match: async req => cache.get(key(req)),
+    };
+  } };
+  let version = 1, offline = false, missing = null;
+  const script = '/_next/static/gate-2.js';
+  const fetch = async req => {
+    if (offline) throw new Error('offline');
+    const path = key(req);
+    if (path === script && missing) return missing;
+    if (path.endsWith('.js')) return publicFile('/* ' + version + ' */', 'application/javascript');
+    const page = path === picker ? 'picker' : 'gate';
+    return publicFile('<script src="/_next/static/' + page + '-' + version + '.js"></script>');
+  };
+  vm.runInNewContext(read('public/sw.js'), { self, Request, Response, URL, caches, fetch });
+  async function prepare() {
+    let task, ready;
+    listeners.message({
+      source: { url: origin + gate + '?start=1' }, data: { type: 'gate-ready' },
+      ports: [{ postMessage: reply => { ready = reply.ready; } }], waitUntil(p) { task = p; },
+    });
+    await task;
+    return ready;
+  }
+  async function load(path) {
+    let task;
+    listeners.fetch({
+      request: { url: origin + path, method: 'GET', mode: path.startsWith(picker) ? 'navigate' : 'cors' },
+      respondWith(p) { task = p; },
+    });
+    return task;
+  }
+  assert.equal(await prepare(), true);
+  const first = [cache.get(gate), cache.get(picker)];
+  version = 2;
+  for (const bad of [
+    publicFile('missing', 'text/plain', 404),
+    publicFile('<html>fallback</html>'),
+    publicFile('  <!DOCTYPE html>', 'application/javascript'),
+    publicFile('/* bad MIME */', 'text/plain'),
+    publicFile('', 'text/javascript'),
+  ]) {
+    missing = bad;
+    assert.equal(await prepare(), false);
+    assert.equal(cache.has(script), false);
+    offline = true;
+    assert.equal(await load(gate), first[0]);
+    assert.equal(await load(picker), first[1]);
+    assert.equal(await load('/_next/static/gate-1.js'), cache.get('/_next/static/gate-1.js'));
+    offline = false;
+  }
+  // Poprzednia wersja workera mogła zapisać stronę zastępczą zamiast pliku JS.
+  cache.set(script, publicFile('<html>old fallback</html>'));
+  missing = null;
+  assert.equal(await prepare(), true);
+  offline = true;
+  assert.match(await (await load(gate)).text(), /gate-2\.js/);
+  assert.match(await (await load(picker)).text(), /picker-2\.js/);
+  assert.equal(await (await load(script)).text(), '/* 2 */');
 });

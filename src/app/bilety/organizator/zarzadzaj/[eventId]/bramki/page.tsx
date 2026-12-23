@@ -128,13 +128,13 @@ export default function OrganizerGatesPage({ params }: Props) {
           <DoorOpen className="w-7 h-7 text-indigo-600" />
           <h1 className="text-2xl font-bold text-gray-900">Bramki skanujące</h1>
         </div>
-        <Link
+        <a
           href={`/bilety/skaner/${eventId}`}
           className="flex items-center gap-2 px-4 py-2 bg-gray-900 text-white rounded-lg text-sm font-medium hover:bg-gray-800 transition-colors"
         >
           <ScanLine className="w-4 h-4" />
           Otwórz skaner
-        </Link>
+        </a>
       </div>
 
       <section className="mb-6 space-y-2 rounded-xl bg-indigo-50 p-4 text-sm text-indigo-950">
