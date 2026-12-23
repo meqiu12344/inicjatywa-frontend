@@ -29,6 +29,7 @@ export interface GateScanOutcome {
   admit: boolean;
   is_duplicate: boolean;
   offline: boolean;
+  time_uncertain?: boolean;
   message?: string;
   ticket?: {
     code?: string;
@@ -583,6 +584,7 @@ export async function scan(
   }
   rememberUse(eventId, verified.tid);
   return { result: 'admit', admit: true, is_duplicate: false, offline: true,
+    time_uncertain: clock.uncertain || checkedAt.uncertain,
     ...(confirmation && { ticket: { tid: verified.tid, type: confirmation.type } }),
     message: clock.uncertain || checkedAt.uncertain
       ? 'Niepewny czas skanu. Po synchronizacji organizator musi sprawdzić to wejście.'

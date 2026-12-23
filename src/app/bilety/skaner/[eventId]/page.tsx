@@ -6,10 +6,12 @@ import { useState, useEffect, useCallback, useRef, use } from 'react';
 import QRScanner from '@/components/QRScanner';
 import Link from 'next/link';
 import { entryWindowLabel } from '@/lib/gate/entryWindow';
-import { ScanLine, CheckCircle, XCircle, Camera, Keyboard, Wifi, WifiOff, Settings, RefreshCw, IdCard, Ban } from 'lucide-react';
+import { ScanLine, CheckCircle, XCircle, Camera, Keyboard, Wifi, WifiOff, Settings, RefreshCw, IdCard, Ban, Sun, Volume2, Vibrate, Repeat2 } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/lib/auth/store';
 import * as gate from '@/lib/gate/scanner';
+import { useScannerWakeLock } from '@/lib/gate/useScannerWakeLock';
+import { useScanFeedback } from '@/lib/gate/useScanFeedback';
 import { takeGatePairing } from '@/lib/gate/pairing';
 import toast from 'react-hot-toast';
 import { TICKET_FORMS, pluralPl } from '@/lib/utils/polish';
@@ -34,6 +36,7 @@ function canChangeInput(phase: ScanPhase) {
 interface TicketDetails {
   offline?: boolean;
   notice?: string;
+  hold?: boolean;
   attendee_name?: string;
   ticket_code?: string;
   ticket_type?: string;
@@ -72,6 +75,28 @@ export default function TicketScannerPage({ params }: Props) {
   return <GateScanner key={eventId} eventId={eventId} />;
 }
 
+function ScanOption({ label, detail, checked, onChange, disabled = false, icon: Icon }: {
+  label: string; detail: string; checked: boolean; onChange: () => void; disabled?: boolean; icon: typeof ScanLine;
+}) {
+  return (
+    <button type="button" role="switch" aria-label={label} aria-checked={checked && !disabled}
+      onClick={onChange} disabled={disabled}
+      className="flex min-h-14 w-full items-center gap-3 py-3 text-left text-white disabled:text-gray-300">
+      <Icon aria-hidden className="size-5 shrink-0 text-indigo-300" />
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">{label}</span>
+        <span className="mt-0.5 block text-xs leading-5 text-gray-300">{detail}</span>
+      </span>
+      <span aria-hidden className={`w-11 shrink-0 rounded-full p-1 ${checked && !disabled ? 'bg-indigo-500' : 'bg-gray-600'}`}>
+        <span className={`block size-4 rounded-full bg-white motion-safe:transition-transform ${checked && !disabled ? 'translate-x-5' : ''}`} />
+      </span>
+    </button>
+  );
+}
+
+const AUTO_NEXT = 'ik.scanner.autoNext';
+const SUCCESS_MS = 2000;
+
 function GateScanner({ eventId }: { eventId: number }) {
   const hydrated = useHydration();
   const isOrganizer = useAuthStore((state) => state.can('isOrganizer'));
@@ -87,6 +112,17 @@ function GateScanner({ eventId }: { eventId: number }) {
   }, []);
   const [errorMessage, setErrorMessage] = useState('');
   const [ticketDetails, setTicketDetails] = useState<TicketDetails | null>(null);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [autoNext, setAutoNext] = useState(true);
+  const [held, setHeld] = useState(false);
+  const cameraSource = useRef(false);
+  useEffect(() => {
+    try { setAutoNext(window.localStorage.getItem(AUTO_NEXT) !== 'off'); } catch { /* Without storage: use session defaults. */ }
+  }, []);
+  const toggleAuto = () => {
+    setAutoNext(!autoNext);
+    try { window.localStorage.setItem(AUTO_NEXT, autoNext ? 'off' : 'on'); } catch { /* Session only. */ }
+  };
   const [scanCount, setScanCount] = useState(0);
   const [prompt, setPrompt] = useState<DocumentPrompt | null>(null);
   const promptHeading = useRef<HTMLHeadingElement>(null);
@@ -460,6 +496,8 @@ function GateScanner({ eventId }: { eventId: number }) {
         return;
       }
       if (!isOrganizer && !token) return;
+      if (source !== 'document') cameraSource.current = source === 'scanning';
+      setHeld(false);
       setPhase('loading');
       setPrompt(null);
       setManualCode('');
@@ -513,13 +551,14 @@ function GateScanner({ eventId }: { eventId: number }) {
           const details: TicketDetails = {
             attendee_name: outcome.ticket?.attendee,
             notice: outcome.message,
+            hold: !cameraSource.current || outcome.time_uncertain,
             ticket_code: outcome.ticket?.code,
             offline: outcome.offline,
             ticket_type: outcome.ticket?.type,
             used_at: outcome.ticket?.used_at || undefined,
           };
 
-          if (outcome.admit) {
+          if (outcome.admit === true && !outcome.is_duplicate && outcome.result === 'admit') {
             setTicketDetails(details);
             setPhase('success');
             setScanCount((c) => c + 1);
@@ -559,6 +598,7 @@ function GateScanner({ eventId }: { eventId: number }) {
           return;
         }
         const details: TicketDetails = {
+          hold: !cameraSource.current,
           attendee_name: data.attendee_name,
           ticket_code: data.ticket_code,
           ticket_type: data.ticket_type,
@@ -571,7 +611,7 @@ function GateScanner({ eventId }: { eventId: number }) {
           code: data.ticket_code || code, event_id: eventId, ...(decision && { document_verified: true }),
         });
 
-        if (markRes.data?.success) {
+        if (markRes.data?.success === true) {
           setTicketDetails(details);
           setPhase('success');
           setScanCount((c) => c + 1);
@@ -607,7 +647,11 @@ function GateScanner({ eventId }: { eventId: number }) {
   );
 
   const handleScan = useCallback(
-    (decodedText: string) => { void processTicket(decodedText, 'scanning'); },
+    (decodedText: string) => {
+      if (currentPhase.current !== 'scanning' || !decodedText.trim() || document.hidden) return false;
+      void processTicket(decodedText, 'scanning');
+      return currentPhase.current !== 'scanning';
+    },
     [processTicket]
   );
 
@@ -616,12 +660,36 @@ function GateScanner({ eventId }: { eventId: number }) {
     if (trimmed) void processTicket(trimmed, 'manual');
   };
 
-  const handleScanNext = () => {
-    if (!['success', 'error', 'denied'].includes(currentPhase.current)) return;
+  const handleScanNext = useCallback(() => {
+    if (!['success', 'error', 'denied'].includes(currentPhase.current) || checkExpiry().expired) return;
     setPhase('scanning');
     setErrorMessage('');
     setTicketDetails(null);
-  };
+  }, [setPhase, checkExpiry]);
+
+  const scannerActive = hydrated && loadedEvent === eventId && Number.isSafeInteger(eventId) && eventId > 0
+    && !storageBlocked && !expired && !pairingCode && !handedOff && (!!gateToken || (isOrganizer && !pendingCount));
+  const signals = useScanFeedback(scannerActive, phase);
+  const wake = useScannerWakeLock(scannerActive && (cameraActive || phase === 'manual' || phase === 'document'));
+  const automatic = scannerActive && phase === 'success' && autoNext && !held && !ticketDetails?.hold;
+  useEffect(() => {
+    // Don't erase an unread result while the phone is asleep or in another app.
+    if (!automatic) return;
+    let timer: number | undefined;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (document.hidden) return;
+      timer = window.setTimeout(() => {
+        if (!document.hidden && currentPhase.current === 'success') handleScanNext();
+      }, SUCCESS_MS);
+    };
+    document.addEventListener('visibilitychange', schedule);
+    schedule();
+    return () => {
+      document.removeEventListener('visibilitychange', schedule);
+      window.clearTimeout(timer);
+    };
+  }, [automatic, handleScanNext]);
 
   const denyEntry = () => {
     if (currentPhase.current !== 'document') return;
@@ -778,13 +846,21 @@ function GateScanner({ eventId }: { eventId: number }) {
   }
 
   const inputDisabled = syncing || !canChangeInput(phase);
+  const unlockSound = signals.soundSupported && signals.sound && !signals.soundReady;
+  const wakeDescription = {
+    unsupported: 'Przeglądarka nie obsługuje tej opcji. Zmień czas wygaszania w telefonie.',
+    inactive: wake.enabled ? 'Działa, gdy skaner jest aktywny.' : 'Obowiązują ustawienia telefonu.',
+    active: 'Ekran pozostanie włączony podczas skanowania.',
+    pending: 'Włączamy ochronę przed wygaszeniem.',
+    failed: 'Telefon może wygasić ekran. Dotknij ekranu, aby ponowić próbę.',
+  }[wake.status];
 
   return (
     <>
     {phase === 'document' && prompt && (
       <section role="alertdialog" aria-modal="true" aria-labelledby="check-heading" aria-describedby="check-details"
         onKeyDown={event => { if (event.key === 'Escape') denyEntry(); }}
-        className="fixed inset-0 z-50 overflow-y-auto bg-amber-100 px-5 py-6 text-amber-950">
+        className="fixed inset-0 z-[1100] overflow-y-auto bg-amber-100 px-5 py-6 text-amber-950">
         <div className="mx-auto flex min-h-full max-w-sm flex-col justify-center gap-5">
           <div className="text-center">
             <IdCard className="mx-auto mb-2 h-14 w-14" aria-hidden="true" />
@@ -815,7 +891,7 @@ function GateScanner({ eventId }: { eventId: number }) {
         </div>
       </section>
     )}
-    <div inert={phase === 'document'} className="min-h-screen bg-gray-900 flex flex-col relative">
+    <div inert={phase === 'document'} className="relative flex min-h-[calc(100dvh-5rem)] flex-col bg-gray-900">
       {/* Header */}
       <div className="bg-gray-900/90 backdrop-blur-sm px-4 py-3 flex flex-wrap gap-y-2 items-center justify-between z-10 border-b border-gray-700">
         <div className="flex items-center gap-2">
@@ -823,11 +899,6 @@ function GateScanner({ eventId }: { eventId: number }) {
           <h1 className="text-lg font-semibold text-white">Skaner biletów</h1>
         </div>
         <div className="flex items-center gap-3">
-          {scanCount > 0 && (
-            <span className="text-sm text-gray-400">
-              Zeskanowano: <span className="text-white font-medium">{scanCount}</span>
-            </span>
-          )}
           {gateToken && (
             <span
               className={`flex items-center gap-1 text-xs px-2 py-1 rounded-full ${
@@ -865,6 +936,24 @@ function GateScanner({ eventId }: { eventId: number }) {
         </div>
       </div>
 
+      {phase === 'scanning' && (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-gray-900 px-4 py-1.5 text-xs text-gray-300">
+          <span className="inline-flex items-center gap-1.5">
+            <Repeat2 aria-hidden className="size-4 text-indigo-300" />{autoNext ? 'Tryb automatyczny' : 'Powrót ręczny'}
+          </span>
+          {scanCount > 0 && <span>Wejścia <strong className="tabular-nums text-white">{scanCount}</strong></span>}
+          {wake.status === 'active' && <span className="inline-flex items-center gap-1.5">
+            <Sun className="size-4 text-amber-300" aria-hidden />Bez wygaszania
+          </span>}
+          {unlockSound && <button type="button" onClick={signals.activateSound}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-indigo-600 px-3 text-sm font-semibold text-white">
+            <Volume2 className="size-4" aria-hidden />Włącz dźwięk
+          </button>}
+          {wake.enabled && (wake.status === 'failed' || wake.status === 'unsupported') &&
+            <span className="text-amber-200">Ekran może się wygasić.</span>}
+        </div>
+      )}
+
       {gateToken && gateInfo && (
         <div className="bg-gray-800 px-4 py-2 text-sm text-gray-200">
           <strong>{gateInfo.event_title} · {gateInfo.gate_name}</strong>
@@ -899,7 +988,27 @@ function GateScanner({ eventId }: { eventId: number }) {
 
       {/* Gate setup panel */}
       {phase === 'setup' && (
-        <div className="bg-gray-800 px-4 py-4 z-10 border-b border-gray-700 space-y-3">
+        <div className="z-10 space-y-4 border-b border-gray-700 bg-gray-800 px-4 py-4">
+          <section aria-label="Ustawienia skanowania" className="mx-auto max-w-xl">
+            <h2 className="text-lg font-semibold text-white">Ustawienia skanowania</h2>
+            <div className="divide-y divide-gray-700">
+              <ScanOption icon={Repeat2} label="Automatyczny powrót" checked={autoNext} onChange={toggleAuto}
+                detail="Po udanym skanie QR aparat wróci po 2 sekundach. Przy uldze poczeka na decyzję." />
+              <ScanOption icon={Volume2} label="Dźwięki" checked={signals.sound} disabled={!signals.soundSupported}
+                onChange={signals.toggleSound}
+                detail={signals.soundSupported ? 'Krótki sygnał przy wejściu, dwa przy kontroli dokumentu, niski przy odmowie.' : 'Dźwięki są niedostępne w tej przeglądarce.'} />
+              <ScanOption icon={Vibrate} label="Wibracje" checked={signals.vibration} disabled={!signals.vibrationSupported}
+                onChange={signals.toggleVibration}
+                detail={signals.vibrationSupported ? 'Krótkie przy wejściu, podwójne przy kontroli, długie przy odmowie.' : 'Wibracje są niedostępne w tej przeglądarce.'} />
+              <ScanOption icon={Sun} label="Nie wygaszaj ekranu" checked={wake.enabled} disabled={wake.status === 'unsupported'}
+                onChange={wake.toggle} detail={wakeDescription} />
+            </div>
+            <button type="button" disabled={syncing} onClick={() => toggleInput('setup')}
+              className="mt-2 min-h-11 w-full rounded-xl bg-indigo-600 px-4 font-semibold text-white disabled:opacity-50">
+              Wróć do skanowania
+            </button>
+          </section>
+          <div className="mx-auto max-w-xl space-y-3 border-t border-gray-600 pt-4">
           {gateToken ? (
             <>
               <div className="flex items-center justify-between">
@@ -944,8 +1053,7 @@ function GateScanner({ eventId }: { eventId: number }) {
                   onChange={(e) => setGateTokenInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSaveGateToken()}
                   placeholder="Token bramki (X-Gate-Token)..."
-                  className="flex-1 bg-gray-700 text-white border border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  autoFocus
+                  className="min-w-0 flex-1 bg-gray-700 text-white border border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
                 <button
                   onClick={handleSaveGateToken}
@@ -957,6 +1065,7 @@ function GateScanner({ eventId }: { eventId: number }) {
               </div>
             </>
           )}
+          </div>
         </div>
       )}
 
@@ -969,7 +1078,7 @@ function GateScanner({ eventId }: { eventId: number }) {
             onChange={(e) => setManualCode(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && !e.repeat && handleManualSubmit()}
             placeholder="Wpisz kod biletu..."
-            className="flex-1 bg-gray-700 text-white border border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="min-w-0 flex-1 bg-gray-700 text-white border border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             autoFocus
           />
           <button
@@ -983,14 +1092,15 @@ function GateScanner({ eventId }: { eventId: number }) {
       )}
 
       {/* Camera viewfinder */}
-      <div className="flex-1 relative flex items-center justify-center overflow-hidden">
+      <div className={phase === 'setup' ? 'hidden' : 'relative flex flex-1 items-center justify-center overflow-hidden'}>
         <QRScanner
+          onCameraActive={setCameraActive}
           onScan={handleScan}
           paused={phase !== 'scanning'}
           className="w-full py-3"
         />
 
-        {(phase === 'manual' || phase === 'setup') && (
+        {phase === 'manual' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gray-900/90 px-4 text-center text-gray-200">
             <p>Odczyt kodów z aparatu wstrzymany</p>
             <button type="button" disabled={syncing} onClick={() => toggleInput(phase)}
@@ -1011,7 +1121,7 @@ function GateScanner({ eventId }: { eventId: number }) {
         )}
 
         {phase === 'denied' && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-gray-900/95 p-5 text-center text-white">
+          <div className="fixed inset-0 z-[1100] flex items-center justify-center overflow-y-auto bg-gray-900 p-5 text-center text-white">
             <div className="my-auto max-w-sm">
               <Ban className="mx-auto mb-3 h-16 w-16 text-red-300" aria-hidden="true" />
               <div role="status">
@@ -1028,13 +1138,15 @@ function GateScanner({ eventId }: { eventId: number }) {
 
         {/* Success overlay */}
         {phase === 'success' && (
-          <div className="absolute inset-0 bg-green-600/95 backdrop-blur-sm flex items-center justify-center z-20">
-            <div className="text-center px-6 max-w-sm">
-              <CheckCircle className="w-24 h-24 text-white mx-auto mb-4" />
-              <h2 className="text-4xl font-bold text-white mb-2">SUKCES</h2>
-              <p className="text-green-100 text-lg mb-6">
-                {ticketDetails?.offline ? ticketDetails.notice : 'Bilet oznaczony jako wykorzystany'}
-              </p>
+          <div className="fixed inset-0 z-[1100] flex items-center justify-center overflow-y-auto bg-emerald-800 px-5 py-6 text-white">
+            <div className="my-auto w-full max-w-sm text-center [overflow-wrap:anywhere]">
+              <CheckCircle aria-hidden className="mx-auto mb-3 size-20" />
+              <div role="status">
+                <h2 className="mb-2 text-4xl font-bold">SUKCES</h2>
+                <p className="mb-4 text-lg text-emerald-50">
+                  {ticketDetails?.offline ? ticketDetails.notice : 'Bilet oznaczony jako wykorzystany'}
+                </p>
+              </div>
 
               {ticketDetails && (
                 <div className="bg-white/20 rounded-xl p-4 mb-8 text-left space-y-1">
@@ -1065,9 +1177,17 @@ function GateScanner({ eventId }: { eventId: number }) {
                 </div>
               )}
 
-              <button
-                onClick={handleScanNext}
-                className="w-full py-4 bg-white text-green-700 rounded-xl text-xl font-bold hover:bg-green-50 transition-colors active:scale-95"
+              {automatic && (
+                <div className="mb-3">
+                  <p className="text-sm">Powrót do skanowania za 2 sekundy</p>
+                  <button type="button" onClick={() => setHeld(true)}
+                    className="mt-2 min-h-11 w-full rounded-xl border border-emerald-200 font-semibold">
+                    Zatrzymaj wynik
+                  </button>
+                </div>
+              )}
+              <button type="button" onClick={handleScanNext}
+                className="w-full rounded-xl bg-white py-4 text-xl font-bold text-emerald-900 hover:bg-emerald-50"
               >
                 <Camera className="w-6 h-6 inline mr-2" />
                 Skanuj kolejny
@@ -1078,11 +1198,13 @@ function GateScanner({ eventId }: { eventId: number }) {
 
         {/* Error overlay */}
         {phase === 'error' && (
-          <div className="absolute inset-0 bg-red-600/95 backdrop-blur-sm flex items-center justify-center z-20">
-            <div className="text-center px-6 max-w-sm">
-              <XCircle className="w-24 h-24 text-white mx-auto mb-4" />
-              <h2 className="text-4xl font-bold text-white mb-2">BŁĄD</h2>
-              <p className="text-red-100 text-lg mb-6">{errorMessage}</p>
+          <div className="fixed inset-0 z-[1100] flex items-center justify-center overflow-y-auto bg-red-800 px-5 py-6 text-white">
+            <div className="my-auto w-full max-w-sm text-center [overflow-wrap:anywhere]">
+              <XCircle aria-hidden className="mx-auto mb-3 size-20" />
+              <div role="alert">
+                <h2 className="mb-2 text-4xl font-bold">BŁĄD</h2>
+                <p className="mb-6 text-lg text-red-50">{errorMessage}</p>
+              </div>
 
               {ticketDetails?.used_at && (
                 <div className="bg-white/20 rounded-xl p-4 mb-4 text-left">

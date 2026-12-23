@@ -58,6 +58,7 @@ async function phone(t, { pending = false, close = start + 5_000, skew = 0 } = {
   const mocks = {
     react: { ...React, use: params => params },
     'react-hot-toast': { success() {}, error() {} },
+    ...require('./scanner-hooks.cjs')(window),
     '@/components/QRScanner': props => { scan = props.onScan; return React.createElement('span', null, 'Aparat'); },
     'next/link': props => React.createElement('a', props),
     '@/lib/auth/store': { useHydration: () => true, useAuthStore: () => true },
