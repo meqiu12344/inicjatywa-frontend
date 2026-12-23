@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
+import { useGateExpiry, type GateWindow } from '@/lib/gate/useGateExpiry';
 
 type Counts = {
   entries: number;
@@ -20,12 +21,12 @@ type Counts = {
 };
 
 type GateCounts = Counts & { id: number | null; last_entry_at: string | null };
-type Device = { id: number; name: string; is_active: boolean };
+type Device = { id: number; name: string; is_active: boolean; expired?: boolean };
 type Scan = {
   id: number; mode: 'online' | 'offline'; gate: string; result: string;
   label: string; scanned_at: string; received_at: string;
 };
-type LiveReport = {
+type LiveReport = GateWindow & {
   live: Counts & {
     event_id: number; title: string; updated_at: string;
     tickets: number; unused: number; gates: GateCounts[];
@@ -69,7 +70,7 @@ export default function LiveAttendancePage({ params }: { params: Promise<{ event
 function LiveView({ eventId, userId }: { eventId: string; userId: number }) {
   const [paused, setPaused] = useState(false);
   const gates = '/bilety/organizator/zarzadzaj/' + eventId + '/bramki';
-  const { data, error, isFetching, isError, isPaused, refetch } = useQuery({
+  const { data, dataUpdatedAt, error, isFetching, isError, isPaused, refetch } = useQuery({
     queryKey: ['gate-devices', eventId, userId, 'live'],
     queryFn: async ({ signal }) => {
       const response = await apiClient.get<LiveReport>(
@@ -88,6 +89,7 @@ function LiveView({ eventId, userId }: { eventId: string; userId: number }) {
   });
   const denied = restricted(error);
   const report = !denied && data?.live?.event_id === Number(eventId) ? data : null;
+  const { expired, canSync } = useGateExpiry(report, dataUpdatedAt);
   const stale = isError || isPaused;
   const button = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 hover:border-indigo-400 disabled:opacity-60';
 
@@ -130,9 +132,13 @@ function LiveView({ eventId, userId }: { eventId: string; userId: number }) {
           {stale && <p role="alert" className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
             Nie udało się odświeżyć podglądu. Pokazujemy ostatnie dostępne dane. Sprawdź połączenie.
           </p>}
+          {expired && <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">
+            Wydarzenie zakończone. Dostęp do bramek wygasł.
+            {canSync && ' Wyniki mogą się jeszcze zmienić po przesłaniu wcześniejszych skanów offline.'}
+          </p>}
           <Totals live={report.live} gates={gates} />
           <div className="mt-5 grid items-start gap-5 lg:grid-cols-2">
-            <GateBreakdown report={report} />
+            <GateBreakdown report={report} expired={expired} />
             <ScanHistory report={report} />
           </div>
         </>
@@ -198,12 +204,13 @@ function Totals({ live, gates }: { live: LiveReport['live']; gates: string }) {
   );
 }
 
-function GateBreakdown({ report }: { report: LiveReport }) {
+function GateBreakdown({ report, expired }: { report: LiveReport; expired: boolean }) {
   const { live, devices } = report;
   const byGate = new Map(live.gates.map(row => [row.id, row]));
-  const rows: { name: string; id: number | null; inactive: boolean; stats?: GateCounts }[] =
-    devices.map(d => ({ name: d.name, id: d.id, inactive: !d.is_active, stats: byGate.get(d.id) }));
-  if (byGate.has(null)) rows.push({ name: 'Bez przypisanej bramki', id: null, inactive: false, stats: byGate.get(null) });
+  const rows: { name: string; id: number | null; status?: string; stats?: GateCounts }[] =
+    devices.map(d => ({ name: d.name, id: d.id, stats: byGate.get(d.id),
+      status: d.expired || (expired && d.is_active) ? 'Dostęp wygasł' : !d.is_active ? 'Wyłączona' : undefined }));
+  if (byGate.has(null)) rows.push({ name: 'Bez przypisanej bramki', id: null, stats: byGate.get(null) });
 
   return (
     <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
@@ -212,13 +219,13 @@ function GateBreakdown({ report }: { report: LiveReport }) {
       </h2>
       {!rows.length && <p className="mt-4 text-sm text-slate-600">Nie ma jeszcze bramek ani potwierdzonych wejść.</p>}
       <ul className="mt-2 divide-y divide-slate-100">
-        {rows.map(({ id, name, inactive, stats }) => {
+        {rows.map(({ id, name, status, stats }) => {
           const entries = stats?.entries ?? 0;
           return (
             <li key={id ?? 'other'} className="py-4 last:pb-1">
               <div className="flex items-baseline justify-between gap-3">
                 <h3 className="min-w-0 break-words font-semibold">{name}
-                  {inactive && <span className="ml-2 text-xs font-normal text-slate-500">Wyłączona</span>}
+                  {status && <span className="ml-2 text-xs font-normal text-slate-500">{status}</span>}
                 </h3>
                 <span className="text-lg font-bold tabular-nums">{entries.toLocaleString('pl-PL')}</span>
               </div>

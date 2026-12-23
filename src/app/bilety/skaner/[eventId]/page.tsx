@@ -100,6 +100,8 @@ function GateScanner({ eventId }: { eventId: number }) {
 
   // ── Gate mode (device token + offline) ──
   const [gateToken, setGateToken] = useState<string | null>(null);
+  const [expired, setExpired] = useState(false);
+  const [retryPairing, setRetryPairing] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
   const [loadedEvent, setLoadedEvent] = useState<number | null>(null);
@@ -115,6 +117,22 @@ function GateScanner({ eventId }: { eventId: number }) {
   const [syncWarning, setSyncWarning] = useState('');
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [offlinePage, setOfflinePage] = useState<'waiting' | 'ready' | 'failed'>('waiting');
+
+  const checkExpiry = useCallback(() => {
+    const state = gate.checkGateAccess(eventId);
+    if (state.expired) {
+      setExpired(true);
+      setGateToken(gate.getDeviceToken(eventId));
+      setPendingCount(gate.getQueueLength(eventId));
+      setGateInfo(null);
+      setManifestInfo(null);
+      setTicketDetails(null);
+      setPrompt(null);
+      setManualCode('');
+      setPhase('scanning');
+    }
+    return state;
+  }, [eventId, setPhase]);
 
   useEffect(() => {
     if (phase !== 'document' || !prompt) return;
@@ -148,6 +166,7 @@ function GateScanner({ eventId }: { eventId: number }) {
     acceptInvitation();
     window.addEventListener('ik:gate-pairing', acceptInvitation);
     try {
+      checkExpiry();
       const token = gate.getDeviceToken(eventId);
       setGateToken(token);
       const cached = gate.getCachedManifest(eventId);
@@ -162,7 +181,24 @@ function GateScanner({ eventId }: { eventId: number }) {
     setHandedOff(false);
     setRefreshFailed(false);
     return () => window.removeEventListener('ik:gate-pairing', acceptInvitation);
-  }, [eventId]);
+  }, [eventId, checkExpiry]);
+
+  // Termin bramki jest niezależny od 30-minutowej listy biletów offline.
+  useEffect(() => {
+    if (storageBlocked || loadedEvent !== eventId) return;
+    let timer: number | undefined;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      const { nextCheck } = checkExpiry();
+      if (nextCheck !== null) timer = window.setTimeout(schedule, Math.min(nextCheck, 2_147_483_647));
+    };
+    schedule();
+    window.addEventListener('storage', schedule);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('storage', schedule);
+    };
+  }, [checkExpiry, loadedEvent, eventId, storageBlocked, gateToken, gateInfo, expired]);
 
   // Nie czekaj na następny skan lub minutowy cykl po wygaśnięciu listy.
   useEffect(() => {
@@ -218,7 +254,7 @@ function GateScanner({ eventId }: { eventId: number }) {
     const res = await gate.reconcile(eventId);
     const remaining = gate.getQueueLength(eventId);
     setPendingCount(remaining);
-    if (!gate.getDeviceToken(eventId)) {
+    if (!checkExpiry().expired && !gate.getDeviceToken(eventId)) {
       setGateToken(null);
       setGateInfo(null);
       setManifestInfo(null);
@@ -231,13 +267,14 @@ function GateScanner({ eventId }: { eventId: number }) {
       toast.success(`Zapisano skany offline (${res.synced}).`);
     }
     if (remaining > 0) toast.error('Część skanów czeka na ponowną synchronizację.');
-  }, [eventId]);
+  }, [eventId, checkExpiry]);
 
   // Ponów także po otwarciu strony z niewysłaną kolejką.
   useEffect(() => {
     let active = true;
     const refresh = async () => {
       if (!gateToken) return;
+      const closed = checkExpiry().expired;
       setManifestInfo(gate.getCachedManifest(eventId));
       try {
         if (!navigator.onLine || gate.getDeviceToken(eventId) !== gateToken) return;
@@ -246,6 +283,7 @@ function GateScanner({ eventId }: { eventId: number }) {
         void syncQueue().catch(() => {
           if (active) setSyncWarning('Sprawdź oczekujące skany i ponów synchronizację.');
         });
+        if (closed) return;
         const fresh = await gate.fetchManifest(eventId, gateToken);
         if (active && gate.getDeviceToken(eventId) === gateToken) {
           setRefreshFailed(false);
@@ -258,7 +296,7 @@ function GateScanner({ eventId }: { eventId: number }) {
           setRefreshFailed(true);
         }
       } finally {
-        if (active && !gate.getDeviceToken(eventId)) {
+        if (active && !checkExpiry().expired && !gate.getDeviceToken(eventId)) {
           setGateToken(null);
           setGateInfo(null);
           setManifestInfo(null);
@@ -274,7 +312,7 @@ function GateScanner({ eventId }: { eventId: number }) {
       active = false;
       stop();
     };
-  }, [eventId, gateToken, syncQueue]);
+  }, [eventId, gateToken, syncQueue, checkExpiry]);
 
   const showManifest = (manifest: gate.GateManifest) => {
     setGateInfo(manifest);
@@ -321,6 +359,8 @@ function GateScanner({ eventId }: { eventId: number }) {
         return;
       }
       setPairingCode(null);
+      setExpired(false);
+      setRetryPairing(false);
       setGateTokenInput('');
       setManualCode('');
       setSyncWarning('');
@@ -348,18 +388,25 @@ function GateScanner({ eventId }: { eventId: number }) {
     try {
       const manifest = await gate.fetchManifest(eventId, trimmed);
       gate.setDeviceToken(eventId, trimmed);
+      setExpired(false);
+      setRetryPairing(false);
       setGateToken(trimmed);
       setSyncWarning('');
       setPhase('scanning');
       setTicketDetails(null);
       showManifest(manifest);
       setGateTokenInput('');
-    } catch {
-      toast.error('Nie udało się połączyć. Sprawdź token bramki i dostęp do internetu.');
+    } catch (error) {
+      const status = (error as { response?: { status?: number } }).response?.status;
+      if (status === 410) {
+        setGateTokenInput('');
+        checkExpiry();
+        toast.error('Dostęp do bramki wygasł.');
+      } else toast.error('Nie udało się połączyć. Sprawdź token bramki i dostęp do internetu.');
     } finally {
       setSyncing(false);
     }
-  }, [eventId, gateTokenInput, syncing, setPhase]);
+  }, [eventId, gateTokenInput, syncing, setPhase, checkExpiry]);
 
   const handleSyncManifest = useCallback(async () => {
     const token = gate.getDeviceToken(eventId);
@@ -370,7 +417,7 @@ function GateScanner({ eventId }: { eventId: number }) {
       if (gate.getDeviceToken(eventId) !== token) return;
       showManifest(manifest);
     } catch (error) {
-      if (error instanceof gate.SupersededRefresh) return;
+      if (checkExpiry().expired || error instanceof gate.SupersededRefresh) return;
       if (!gate.getCachedManifest(eventId)) setManifestInfo(null);
       if (!gate.getDeviceToken(eventId)) {
         setGateToken(null);
@@ -383,7 +430,7 @@ function GateScanner({ eventId }: { eventId: number }) {
     } finally {
       setSyncing(false);
     }
-  }, [eventId, syncQueue]);
+  }, [eventId, syncQueue, checkExpiry]);
 
   const handleDisconnectGate = useCallback(() => {
     if (gate.getQueueLength(eventId)) {
@@ -401,7 +448,7 @@ function GateScanner({ eventId }: { eventId: number }) {
 
   const processTicket = useCallback(
     async (code: string, source: 'scanning' | 'manual' | 'document') => {
-      if (currentPhase.current !== source) return;
+      if (currentPhase.current !== source || checkExpiry().expired) return;
       code = code.trim();
       const token = gate.getDeviceToken(eventId);
       const decision = source === 'document' ? prompt : null;
@@ -444,6 +491,7 @@ function GateScanner({ eventId }: { eventId: number }) {
           const outcome = await gate.scan(eventId, code, {
             online: navigator.onLine, confirmation: decision || undefined,
           });
+          if (checkExpiry().expired) return;
           if (!gate.getDeviceToken(eventId)) {
             setGateToken(null);
             setGateInfo(null);
@@ -555,7 +603,7 @@ function GateScanner({ eventId }: { eventId: number }) {
         setPhase('error');
       }
     },
-    [eventId, isOrganizer, prompt, setPhase]
+    [eventId, isOrganizer, prompt, setPhase, checkExpiry]
   );
 
   const handleScan = useCallback(
@@ -653,6 +701,7 @@ function GateScanner({ eventId }: { eventId: number }) {
         <section className="mx-auto max-w-md space-y-4 rounded-2xl bg-gray-900 p-6 ring-1 ring-gray-700">
           <ScanLine className="h-10 w-10 text-amber-300" />
           <h1 className="text-2xl font-semibold">Niewysłane skany ({pendingCount})</h1>
+          {expired && <p className="text-amber-300">Dostęp do bramki wygasł. Automatyczna synchronizacja jest już niedostępna.</p>}
           <p>Wydarzenie #{eventId}. Przekaż urządzenie organizatorowi. Zachowaj dane przeglądarki do czasu potwierdzenia odbioru.</p>
           <p className="text-sm text-gray-300">Właściciel wydarzenia lub administrator może przekazać skany do sprawdzenia. Dopiero wtedy podłącz nową bramkę. Samo przekazanie nie potwierdza wejść.</p>
           {syncWarning && <p role="alert" className="text-amber-300">{syncWarning}</p>}
@@ -673,7 +722,37 @@ function GateScanner({ eventId }: { eventId: number }) {
     );
   }
 
-  if (!isOrganizer && !gateToken) {
+  if (expired && !retryPairing) {
+    return (
+      <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
+        <section className="mx-auto max-w-md space-y-4 rounded-2xl bg-gray-900 p-6 ring-1 ring-gray-700">
+          <Ban className="h-10 w-10 text-amber-300" aria-hidden />
+          <h1 className="text-2xl font-semibold" role="status">Dostęp do bramki wygasł</h1>
+          <p>Wydarzenie #{eventId} zakończyło się. Skaner nie przyjmuje już nowych wejść.</p>
+          {pendingCount > 0 ? <>
+            <p className="text-amber-300">Niewysłane skany ({pendingCount})</p>
+            <p>Połącz telefon z internetem i zostaw tę stronę otwartą. Na wysłanie każdego skanu masz do 12 godzin od jego wykonania. Zachowaj dane przeglądarki do potwierdzenia odbioru.</p>
+            <button type="button" disabled={!isOnline || syncing}
+              onClick={async () => {
+                setSyncing(true);
+                try { await syncQueue(); } catch { setSyncWarning('Ponów synchronizację. Zachowaj dane przeglądarki.'); }
+                finally { setSyncing(false); }
+              }}
+              className="w-full rounded-lg bg-indigo-600 p-3 font-semibold disabled:opacity-50">
+              {syncing ? 'Wysyłanie…' : 'Wyślij wcześniejsze skany'}
+            </button>
+          </> : <>
+            <p className="text-gray-300">Nie ma oczekujących skanów. Telefon został odłączony od bramki.</p>
+            <button type="button" className="w-full rounded-lg border border-gray-600 p-3"
+              onClick={() => setRetryPairing(true)}>Wprowadź nowy token</button>
+          </>}
+          {syncWarning && <p role="alert" className="text-amber-300">{syncWarning}</p>}
+        </section>
+      </main>
+    );
+  }
+
+  if ((!isOrganizer || expired) && !gateToken) {
     return (
       <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
         <form className="mx-auto max-w-md space-y-5 rounded-2xl bg-gray-900 p-6 ring-1 ring-gray-700"

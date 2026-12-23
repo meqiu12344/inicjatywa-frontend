@@ -15,6 +15,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
+import { useGateExpiry, type GateWindow } from '@/lib/gate/useGateExpiry';
 import { MIN_NEW_TICKET_PRICE, canConfigureTickets, supportsTicketMode, TICKET_PILOT_ORIGIN, TICKET_TEST_ENABLED, type TicketCatalog, warsawTime } from '@/lib/ticketSales';
 
 interface Props {
@@ -40,7 +41,7 @@ interface TicketType {
   sales_end?: string | null;
 }
 
-interface TicketTypesResponse {
+interface TicketTypesResponse extends GateWindow {
   inventory: Inventory;
   checkout_start_before?: string | null;
   checkout_message?: string;
@@ -106,7 +107,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
     }
   }, [hydrated, isAuthenticated, router]);
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, dataUpdatedAt } = useQuery({
     queryKey: ['organizer-ticket-types', resolvedParams.eventId, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/tickets/organizer/event/${resolvedParams.eventId}/`);
@@ -119,6 +120,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
     refetchInterval: query => query.state.data?.checkout_mode === 'disabled' ? false : 60000,
   });
 
+  const { expired } = useGateExpiry(data, dataUpdatedAt);
   const canEdit = canConfigureTickets(data) && (data?.stripe_connected === true || data?.checkout_mode === 'simulation');
   const needsStripe = data?.stripe_required && data.can_manage_payouts && isOrganizer()
     && (TICKET_TEST_ENABLED || TICKET_PILOT_ORIGIN);
@@ -300,13 +302,13 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
               Wydarzenie ID: <strong>{resolvedParams.eventId}</strong>
             </div>
             <div className="flex flex-wrap items-center gap-4">
-              <a
+              {expired ? <span className="text-sm font-medium text-slate-600">Dostęp do bramek wygasł</span> : <a
                 href={`/bilety/skaner/${resolvedParams.eventId}`}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
               >
                 <ScanLine className="w-4 h-4" />
                 Skanuj bilety
-              </a>
+              </a>}
               <Link
                 href={`/bilety/organizator/zarzadzaj/${resolvedParams.eventId}/bramki`}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-lg transition-colors"

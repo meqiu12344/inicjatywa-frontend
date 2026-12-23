@@ -8,6 +8,7 @@ import { Activity, DoorOpen, Plus, ScanLine, QrCode } from 'lucide-react';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
+import { useGateExpiry, type GateWindow } from '@/lib/gate/useGateExpiry';
 import { GateReviews } from './GateReviews';
 import { GatePairing, type PairingTarget } from './GatePairing';
 
@@ -19,6 +20,7 @@ interface GateDevice {
   id: number;
   name: string;
   is_active: boolean;
+  expired?: boolean;
   last_seen_at: string | null;
   created_at: string;
 }
@@ -33,7 +35,7 @@ interface GateHistory {
   received_at: string;
 }
 
-interface GateListResponse extends EntryWindow {
+interface GateListResponse extends EntryWindow, GateWindow {
   devices: GateDevice[];
   recent_scans: GateHistory[];
   recent_conflicts: GateHistory[];
@@ -77,7 +79,7 @@ function Gates({ eventId, userId }: { eventId: string; userId: number }) {
   }, []);
 
   const pollUntil = target?.pollUntil;
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, dataUpdatedAt } = useQuery({
     queryKey: ['gate-devices', eventId, userId],
     queryFn: async () => {
       const res = await apiClient.get(`/tickets/organizer/event/${eventId}/gates/`);
@@ -85,12 +87,15 @@ function Gates({ eventId, userId }: { eventId: string; userId: number }) {
     },
     enabled: !!eventId,
     refetchInterval: () => pollUntil && pollUntil > Date.now() ? 5_000 : 30_000,
+    refetchOnWindowFocus: 'always',
     gcTime: 0,
   });
 
+  const { expired, canSync } = useGateExpiry(data, dataUpdatedAt);
+  const canSetUp = !!data && !isError && !expired;
   const selected = data?.devices.find(device => device.id === target?.id);
   const connected = !!selected?.last_seen_at;
-  const unavailable = selected?.is_active === false || isError;
+  const unavailable = selected?.is_active === false || !canSetUp;
   useEffect(() => {
     if (!target || (!unavailable && !connected)) return;
     setNotice(unavailable ? 'Kod ukryto. Sprawdź stan bramki na liście.' : `Telefon połączony z bramką „${target.name}”.`);
@@ -115,7 +120,7 @@ function Gates({ eventId, userId }: { eventId: string; userId: number }) {
   });
 
   async function createGate() {
-    if (creating || !newName.trim()) return;
+    if (!canSetUp || creating || !newName.trim()) return;
     setCreating(true);
     try {
       const res = await apiClient.post(`/tickets/organizer/event/${eventId}/gates/`, {
@@ -148,18 +153,25 @@ function Gates({ eventId, userId }: { eventId: string; userId: number }) {
             className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
             <Activity className="size-4" aria-hidden /> Wejścia na żywo
           </Link>
-          <a href={`/bilety/skaner/${eventId}`}
+          {canSetUp && <a href={`/bilety/skaner/${eventId}`}
             className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">
             <ScanLine className="size-4" aria-hidden /> Otwórz skaner
-          </a>
+          </a>}
         </div>
       </div>
 
-      <section className="mb-6 space-y-2 rounded-xl bg-indigo-50 p-4 text-sm text-indigo-950">
+      {expired && <section role="status" className="mb-6 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-800">
+        <h2 className="text-base font-semibold">Dostęp do bramek wygasł</h2>
+        <p>Wydarzenie zakończyło się {formatDate(data?.entry_closes_at)}. Historia wejść i decyzje dotyczące skanów pozostają dostępne.</p>
+        {canSync
+          ? <p>Poproś obsługę o połączenie telefonów z internetem. Wcześniejsze skany offline można wysłać do 12 godzin od skanu, najpóźniej {formatDate(data?.sync_until)}.</p>
+          : <p>Automatyczna synchronizacja jest już zamknięta. Jeśli na telefonie zostały niewysłane skany, zachowaj dane urządzenia.</p>}
+      </section>}
+      {canSetUp && <section className="mb-6 space-y-2 rounded-xl bg-indigo-50 p-4 text-sm text-indigo-950">
         {data && <p className="font-semibold">{entryWindowLabel(data)}</p>}
-        <p>Wejście otwiera się 2 godziny przed startem, a przy samym dniu od północy.
-          Bez godziny zakończenia bilety obowiązują do końca ostatniego dnia.
-          Wydarzenia stałe wymagają połączenia z internetem.</p>
+        <p>{data?.entry_closes_at
+          ? 'Po zakończeniu wydarzenia dostęp do bramek wygaśnie automatycznie. Jeśli nie podano godziny zakończenia, bramki działają do końca ostatniego dnia.'
+          : 'Wydarzenie nie ma daty zakończenia. Bramki działają tylko online. Po pracy wyłącz je ręcznie.'}</p>
         <p>Utwórz osobną bramkę dla każdego telefonu. Pokaż obsłudze kod QR, aby mogła skanować bilety bez logowania na Twoje konto.</p>
         <button type="button" className="font-semibold text-indigo-700 underline" onClick={async () => {
           const link = window.location.origin + '/bilety/skaner/' + eventId;
@@ -167,9 +179,9 @@ function Gates({ eventId, userId }: { eventId: string; userId: number }) {
           catch { setCopyMessage(link); }
         }}>Kopiuj link do skanera</button>
         <p role="status" className="break-all">{copyMessage}</p>
-      </section>
+      </section>}
 
-      {notice && <p role="status" className="mb-4 break-words rounded-xl bg-sky-50 p-4 text-sm font-medium text-sky-950">{notice}</p>}
+      {notice && canSetUp && <p role="status" className="mb-4 break-words rounded-xl bg-sky-50 p-4 text-sm font-medium text-sky-950">{notice}</p>}
       {target && !unavailable && !connected && (
         <GatePairing key={target.attempt} target={target} eventId={eventId}
           onRetry={() => startPairing(target.id, target.name, target.token)}
@@ -177,7 +189,7 @@ function Gates({ eventId, userId }: { eventId: string; userId: number }) {
       )}
 
       {/* Create form */}
-      <div className="mb-8 rounded-xl border border-gray-200 bg-white p-4">
+      {canSetUp && <div className="mb-8 rounded-xl border border-gray-200 bg-white p-4">
         <label htmlFor="gate-name" className="block text-sm font-medium text-gray-700 mb-1">Nazwa nowej bramki</label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <input
@@ -197,8 +209,8 @@ function Gates({ eventId, userId }: { eventId: string; userId: number }) {
             {creating ? 'Tworzenie...' : 'Utwórz bramkę'}
           </button>
         </div>
-        {formError && <p className="mt-2 text-sm text-red-600">{formError}</p>}
-      </div>
+      </div>}
+      {formError && <p role="alert" className="mb-3 text-sm text-red-600">{formError}</p>}
 
       {/* Device list */}
       {isLoading ? (
@@ -206,7 +218,7 @@ function Gates({ eventId, userId }: { eventId: string; userId: number }) {
       ) : isError ? (
         <p className="text-red-600">Nie udało się pobrać listy bramek.</p>
       ) : devices.length === 0 ? (
-        <p className="text-gray-500">Brak bramek. Utwórz pierwszą powyżej.</p>
+        <p className="text-gray-500">{expired ? 'Brak bramek.' : 'Brak bramek. Utwórz pierwszą powyżej.'}</p>
       ) : (
         <ul className="space-y-2">
           {devices.map((d) => (
@@ -222,23 +234,25 @@ function Gates({ eventId, userId }: { eventId: string; userId: number }) {
               </div>
               <span
                 className={`text-xs px-2 py-1 rounded-full ${
-                  d.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'
+                  !expired && d.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'
                 }`}
               >
-                {d.is_active ? 'Aktywna' : 'Nieaktywna'}
+                {d.expired || (expired && d.is_active) ? 'Dostęp wygasł' : d.is_active ? 'Aktywna' : 'Wyłączona'}
               </span>
-              {d.is_active && d.last_seen_at === null && (
+              {canSetUp && d.is_active && d.last_seen_at === null && (
                 <button type="button" disabled={revoke.isPending || creating || target?.id === d.id}
                   className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
                   onClick={() => startPairing(d.id, d.name)}>
                   <QrCode className="size-4" aria-hidden />Połącz telefon
                 </button>
               )}
-              {d.is_active && <button type="button" disabled={revoke.isPending}
+              {((d.is_active && !expired) || (canSync && (d.expired || d.is_active))) && <button type="button" disabled={revoke.isPending}
                 className="rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 disabled:opacity-50"
                 onClick={() => {
-                  if (window.confirm(`Wyłączyć bramkę „${d.name}”? Najpierw zsynchronizuj skaner. Po wyłączeniu tokenu niewysłane skany trzeba przekazać do sprawdzenia na urządzeniu. Bez internetu bramka może działać do 30 minut od pobrania listy.`)) revoke.mutate(d.id);
-                }}>Wyłącz bramkę</button>}
+                  const question = expired ? `Zablokować wysyłanie zaległych skanów z bramki „${d.name}”? Niewysłane skany trzeba będzie przekazać organizatorowi z telefonu.`
+                    : `Wyłączyć bramkę „${d.name}”? Najpierw zsynchronizuj skaner. Po wyłączeniu tokenu niewysłane skany trzeba przekazać do sprawdzenia na urządzeniu. Bez internetu bramka może działać do 30 minut od pobrania listy, najpóźniej do końca wydarzenia.`;
+                  if (window.confirm(question)) revoke.mutate(d.id);
+                }}>{expired ? 'Zablokuj synchronizację' : 'Wyłącz bramkę'}</button>}
             </li>
           ))}
         </ul>
