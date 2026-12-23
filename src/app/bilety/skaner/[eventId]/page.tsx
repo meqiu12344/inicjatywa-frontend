@@ -125,6 +125,7 @@ function GateScanner({ eventId }: { eventId: number }) {
 
   // Load device token + cached manifest on mount
   useEffect(() => {
+    window.dispatchEvent(new window.Event('ik:scanner-ready'));
     const token = gate.getDeviceToken(eventId);
     setGateToken(token);
     const cached = gate.getCachedManifest(eventId);
@@ -948,12 +949,12 @@ function GateScanner({ eventId }: { eventId: number }) {
 
       {/* Footer */}
       <div className="bg-gray-900/90 backdrop-blur-sm px-4 py-3 border-t border-gray-700 z-10">
-        <Link
+        <a
           href={isOrganizer ? '/moje-wydarzenia' : '/bilety/skaner'}
           className="text-indigo-400 hover:text-indigo-300 text-sm transition-colors"
         >
           {isOrganizer ? '← Wróć do moich wydarzeń' : '← Wybierz wydarzenie'}
-        </Link>
+        </a>
       </div>
     </div>
     </>

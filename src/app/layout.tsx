@@ -7,6 +7,7 @@ import { Footer } from "@/components/layout/Footer";
 import { MarketingTags } from "@/components/analytics/MarketingTags";
 import { ComingSoonCounter } from "../components/ComingSoonCounter";
 import { IS_TEST_ENV, getSiteUrl } from "@/lib/env";
+import { scannerStartup } from "@/lib/gate/startup";
 import "@/lib/logger"; // Initialize console logger
 
 const inter = Inter({
@@ -52,6 +53,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="pl" className={`${inter.variable} ${poppins.variable}`}>
+      <head>
+        <script id="ik-scanner-start" dangerouslySetInnerHTML={{ __html: scannerStartup }} />
+      </head>
       <body className="min-h-screen flex flex-col bg-slate-50 overflow-x-hidden" suppressHydrationWarning>
         {IS_TEST_ENV ? (
           <div className="bg-amber-400 px-4 py-1 text-center text-sm font-semibold text-amber-950">

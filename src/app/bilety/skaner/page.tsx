@@ -8,6 +8,7 @@ export default function ScannerHome() {
   const [id, setId] = useState('');
 
   useEffect(() => {
+    window.dispatchEvent(new window.Event('ik:scanner-ready'));
     const saved = Object.keys(window.localStorage)
       .map(key => /^gate_token_([1-9]\d*)$/.exec(key)?.[1])
       .filter((key): key is string => !!key);
