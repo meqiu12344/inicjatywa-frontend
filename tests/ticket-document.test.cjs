@@ -40,12 +40,13 @@ test('organizator sam zaznacza dokument, może go usunąć do pierwszego zamówi
   const saved = { id: 8, name: 'Ulgowy', price: 10, max_per_order: 2, quantity_total: 20,
     quantity_sold: 0, quantity_reserved: 0, is_active: true, is_hidden: false,
     required_document: 'Legitymacja szkolna' };
+  let expired = false;
   const page = load('src/app/bilety/organizator/zarzadzaj/[eventId]/page.tsx', {
     react: { ...React, use: params => params },
-    'next/navigation': { useRouter: () => ({}) }, 'next/link': props => React.createElement('a', props),
+    'next/navigation': { useRouter: () => ({}) }, 'next/link': ({ prefetch, ...props }) => React.createElement('a', props),
     '@/app/bilety/TicketDocument': controls,
     '@/stores/authStore': { useAuthStore: () => ({ isAuthenticated: true, user: { id: 5 } }), useHydration: () => true },
-    '@/lib/gate/useGateExpiry': { useGateExpiry: () => ({ expired: false, canSync: false }) },
+    '@/lib/gate/useGateExpiry': { useGateExpiry: () => ({ expired, canSync: false }) },
     '@/lib/ticketSales': { canConfigureTickets: () => true, supportsTicketMode: () => false,
       warsawTime: () => null, MIN_NEW_TICKET_PRICE: 2 },
     '@/lib/api/client': { apiClient: {
@@ -66,6 +67,16 @@ test('organizator sam zaznacza dokument, może go usunąć do pierwszego zamówi
     node.dispatchEvent(new window.Event('input', { bubbles: true }));
   });
   const submit = form => React.act(() => { form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })); });
+  await render();
+  const entranceLinks = () => [...document.querySelectorAll('a[href*="/bramki"], a[href*="/skaner/"]')]
+    .map(link => [link.getAttribute('href'), link.textContent.trim()]);
+  const expected = [['/bilety/organizator/zarzadzaj/4/bramki', 'Obsługa wejść']];
+  assert.deepEqual(entranceLinks(), expected);
+  expired = true;
+  await render();
+  assert.deepEqual(entranceLinks(), expected);
+  assert.match(document.body.textContent, /Historia wejść jest dostępna/);
+  expired = false;
   await render();
   const create = document.querySelector('form');
   fill(create.querySelector('[placeholder="np. Standard"]'), 'Ulgowy');

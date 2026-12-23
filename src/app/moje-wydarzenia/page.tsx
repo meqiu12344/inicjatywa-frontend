@@ -16,7 +16,6 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { promotionLevel, promotionLogin, promotionNames, withPromotionPlan } from '@/lib/promotionSelection';
 import { eventsApi } from '@/lib/api/events';
-import { isEventExpired } from '@/lib/eventUtils';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
@@ -463,13 +462,14 @@ function MyEventsContent() {
                         <BarChart3 className="w-4 h-4" />
                         Statystyki
                       </Link>
-                      {event.event_type === 'platform' && !isEventExpired(event) && <a
-                        href={`/bilety/skaner/${event.id}`}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 rounded-lg transition-colors"
+                      {event.event_type === 'platform' && <Link
+                        href={`/bilety/organizator/zarzadzaj/${event.id}/bramki`}
+                        prefetch={false}
+                        className="inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-sm font-medium text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 rounded-lg transition-colors"
                       >
-                        <ScanLine className="w-4 h-4" />
-                        Skanuj bilety
-                      </a>}
+                        <ScanLine className="h-4 w-4" aria-hidden />
+                        Obsługa wejść
+                      </Link>}
                       
                       {/* Status Dropdown */}
                       {getOrganizerStatus(event).allowed_transitions.some(value => value !== event.status) && (

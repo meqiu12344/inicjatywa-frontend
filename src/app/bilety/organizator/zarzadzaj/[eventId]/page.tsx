@@ -8,7 +8,7 @@ import { TicketInventory, PoolInventory, type Inventory } from './TicketInventor
 import { saleWindow } from './saleWindow';
 import { Attendance } from '../../Attendance';
 import type { TicketCounts } from '@/types';
-import { Activity, TicketCheck, AlertTriangle, Ticket, Plus, Trash2, Pencil, X, Check, ScanLine, DoorOpen } from 'lucide-react';
+import { TicketCheck, AlertTriangle, Ticket, Plus, Trash2, Pencil, X, Check, DoorOpen } from 'lucide-react';
 import { use } from 'react';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -302,27 +302,15 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
               Wydarzenie ID: <strong>{resolvedParams.eventId}</strong>
             </div>
             <div className="flex flex-wrap items-center gap-4">
-              {expired ? <span className="text-sm font-medium text-slate-600">Dostęp do bramek wygasł</span> : <a
-                href={`/bilety/skaner/${resolvedParams.eventId}`}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
-              >
-                <ScanLine className="w-4 h-4" />
-                Skanuj bilety
-              </a>}
-              <Link
+              {data && !isError && <Link
                 href={`/bilety/organizator/zarzadzaj/${resolvedParams.eventId}/bramki`}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-lg transition-colors"
+                prefetch={false}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-indigo-700"
               >
-                <DoorOpen className="w-4 h-4" />
-                Bramki
-              </Link>
-                <Link
-                  href={`/bilety/organizator/zarzadzaj/${resolvedParams.eventId}/bramki/wejscia`}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors"
-                >
-                  <Activity className="w-4 h-4" aria-hidden />
-                  Wejścia na żywo
-                </Link>
+                <DoorOpen className="h-4 w-4" aria-hidden />
+                Obsługa wejść
+              </Link>}
+              {expired && !isError && <span className="text-sm text-slate-600">Skanowanie zakończone. Historia wejść jest dostępna.</span>}
               <Link
                 href={`/bilety/organizator/zarzadzaj/${resolvedParams.eventId}/zamowienia`}
                 className="text-indigo-600 hover:underline"
