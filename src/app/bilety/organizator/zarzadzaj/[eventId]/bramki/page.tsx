@@ -4,11 +4,12 @@ import Link from 'next/link';
 import { use, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { DoorOpen, Plus, ScanLine, Copy, Check, ShieldAlert } from 'lucide-react';
+import { DoorOpen, Plus, ScanLine, QrCode } from 'lucide-react';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
 import { GateReviews } from './GateReviews';
+import { GatePairing, type PairingTarget } from './GatePairing';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -46,77 +47,91 @@ const formatDate = (value?: string | null) => {
 };
 
 export default function OrganizerGatesPage({ params }: Props) {
-  const resolvedParams = use(params);
-  const eventId = resolvedParams.eventId;
+  const { eventId } = use(params);
   const router = useRouter();
   const { isAuthenticated, user } = useAuthStore();
+  const hydrated = useHydration();
+  useEffect(() => {
+    if (hydrated && !isAuthenticated) router.push('/logowanie?redirect=/moje-wydarzenia');
+  }, [hydrated, isAuthenticated, router]);
+
+  if (!hydrated || !isAuthenticated || !user?.id) return null;
+  return <Gates key={`${eventId}:${user.id}`} eventId={eventId} userId={user.id} />;
+}
+
+function Gates({ eventId, userId }: { eventId: string; userId: number }) {
   const [copyMessage, setCopyMessage] = useState('');
   const [conflicts, setConflicts] = useState(false);
-  const hydrated = useHydration();
   const queryClient = useQueryClient();
 
   const [newName, setNewName] = useState('');
-  const [issuedToken, setIssuedToken] = useState<{ id: number; name: string; token: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [target, setTarget] = useState<PairingTarget | null>(null);
+  const [notice, setNotice] = useState('');
+  const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (hydrated && !isAuthenticated) {
-      router.push('/logowanie?redirect=/moje-wydarzenia');
-    }
-  }, [hydrated, isAuthenticated, router]);
+    const hide = () => setTarget(null);
+    window.addEventListener('pagehide', hide);
+    return () => window.removeEventListener('pagehide', hide);
+  }, []);
 
+  const pollUntil = target?.pollUntil;
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['gate-devices', eventId, user?.id],
+    queryKey: ['gate-devices', eventId, userId],
     queryFn: async () => {
       const res = await apiClient.get(`/tickets/organizer/event/${eventId}/gates/`);
       return res.data as GateListResponse;
     },
-    enabled: hydrated && isAuthenticated && !!eventId,
-    refetchInterval: 30_000,
+    enabled: !!eventId,
+    refetchInterval: () => pollUntil && pollUntil > Date.now() ? 5_000 : 30_000,
     gcTime: 0,
   });
+
+  const selected = data?.devices.find(device => device.id === target?.id);
+  const connected = !!selected?.last_seen_at;
+  const unavailable = selected?.is_active === false || isError;
+  useEffect(() => {
+    if (!target || (!unavailable && !connected)) return;
+    setNotice(unavailable ? 'Kod ukryto. Sprawdź stan bramki na liście.' : `Telefon połączony z bramką „${target.name}”.`);
+    setTarget(null);
+  }, [target, connected, unavailable]);
+
+  const startPairing = (id: number, name: string, token?: string) => {
+    setNotice('');
+    const pollUntil = Date.now() + 180_000;
+    setTarget(previous => ({ id, name, token, pollUntil, attempt: (previous?.attempt ?? 0) + 1 }));
+  };
 
   const revoke = useMutation({
     mutationFn: (id: number) => apiClient.patch(`/tickets/organizer/event/${eventId}/gates/`, { device_id: id }),
     onSuccess: (_, id) => {
-      if (issuedToken?.id === id) setIssuedToken(null);
+      setTarget(current => current?.id === id ? null : current);
+      setNotice('Bramka wyłączona.');
       setFormError(null);
       queryClient.invalidateQueries({ queryKey: ['gate-devices', eventId] });
     },
     onError: (error) => setFormError(getErrorMessage(error, 'Nie udało się odłączyć bramki.')),
   });
 
-  const createMutation = useMutation({
-    mutationFn: async () => {
+  async function createGate() {
+    if (creating || !newName.trim()) return;
+    setCreating(true);
+    try {
       const res = await apiClient.post(`/tickets/organizer/event/${eventId}/gates/`, {
         name: newName.trim(),
       });
-      return res.data as { id: number; name: string; token: string };
-    },
-    onSuccess: (created) => {
-      setIssuedToken(created);
+      // Neither the fallback token nor the QR belongs in the shared mutation cache.
+      startPairing(res.data.id, res.data.name, res.data.token);
       setNewName('');
       setFormError(null);
       queryClient.invalidateQueries({ queryKey: ['gate-devices', eventId] });
-    },
-    onError: (error) => {
+    } catch (error) {
       setFormError(getErrorMessage(error, 'Nie udało się utworzyć bramki.'));
-    },
-  });
-
-  const handleCopy = async () => {
-    if (!issuedToken) return;
-    try {
-      await navigator.clipboard.writeText(issuedToken.token);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      /* clipboard niedostępny */
+    } finally {
+      setCreating(false);
     }
-  };
-
-  if (!hydrated || !isAuthenticated) return null;
+  }
 
   const devices = data?.devices ?? [];
   const recent = (conflicts ? data?.recent_conflicts : data?.recent_scans) ?? [];
@@ -142,8 +157,7 @@ export default function OrganizerGatesPage({ params }: Props) {
         <p>Wejście otwiera się 2 godziny przed startem, a przy samym dniu od północy.
           Bez godziny zakończenia bilety obowiązują do końca ostatniego dnia.
           Wydarzenia stałe wymagają połączenia z internetem.</p>
-        <p>Utwórz osobną bramkę dla każdego urządzenia. Przekaż obsłudze link i osobno token.
-          Pracownik może sprawdzać bilety bez logowania na Twoje konto.</p>
+        <p>Utwórz osobną bramkę dla każdego telefonu. Pokaż obsłudze kod QR, aby mogła skanować bilety bez logowania na Twoje konto.</p>
         <button type="button" className="font-semibold text-indigo-700 underline" onClick={async () => {
           const link = window.location.origin + '/bilety/skaner/' + eventId;
           try { await navigator.clipboard.writeText(link); setCopyMessage('Skopiowano sam link.'); }
@@ -152,57 +166,32 @@ export default function OrganizerGatesPage({ params }: Props) {
         <p role="status" className="break-all">{copyMessage}</p>
       </section>
 
-      {/* Issued token banner (shown once) */}
-      {issuedToken && (
-        <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4">
-          <div className="flex items-start gap-2 mb-2">
-            <ShieldAlert className="w-5 h-5 text-amber-600 mt-0.5" />
-            <div>
-              <p className="font-semibold text-amber-900">Token bramki „{issuedToken.name}”</p>
-              <p className="text-sm text-amber-800">
-                Zapisz teraz — nie będzie ponownie widoczny. Wklej go w skanerze (ustawienia bramki).
-              </p>
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <code className="flex-1 bg-white border border-amber-200 rounded-lg px-3 py-2 text-sm break-all">
-              {issuedToken.token}
-            </code>
-            <button
-              onClick={handleCopy}
-              className="flex items-center gap-1 px-3 py-2 bg-amber-600 text-white rounded-lg text-sm font-medium hover:bg-amber-700 transition-colors"
-            >
-              {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              {copied ? 'Skopiowano' : 'Kopiuj'}
-            </button>
-          </div>
-          <button
-            onClick={() => setIssuedToken(null)}
-            className="mt-2 text-xs text-amber-700 hover:text-amber-900"
-          >
-            Zapisałem token — ukryj
-          </button>
-        </div>
+      {notice && <p role="status" className="mb-4 break-words rounded-xl bg-sky-50 p-4 text-sm font-medium text-sky-950">{notice}</p>}
+      {target && !unavailable && !connected && (
+        <GatePairing key={target.attempt} target={target} eventId={eventId}
+          onRetry={() => startPairing(target.id, target.name, target.token)}
+          onHide={() => setTarget(null)} />
       )}
 
       {/* Create form */}
       <div className="mb-8 rounded-xl border border-gray-200 bg-white p-4">
-        <label className="block text-sm font-medium text-gray-700 mb-1">Nazwa nowej bramki</label>
-        <div className="flex gap-2">
+        <label htmlFor="gate-name" className="block text-sm font-medium text-gray-700 mb-1">Nazwa nowej bramki</label>
+        <div className="flex flex-col gap-2 sm:flex-row">
           <input
+            id="gate-name" maxLength={100} disabled={creating}
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && newName.trim() && createMutation.mutate()}
+            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void createGate()}
             placeholder="np. Brama A / Wejście główne"
             className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
           <button
-            onClick={() => createMutation.mutate()}
-            disabled={!newName.trim() || createMutation.isPending}
-            className="flex items-center gap-1 px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium disabled:opacity-50 hover:bg-indigo-700 transition-colors"
+            onClick={createGate}
+            disabled={!newName.trim() || creating}
+            className="flex min-h-11 items-center justify-center gap-1 px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium disabled:opacity-50 hover:bg-indigo-700 transition-colors"
           >
             <Plus className="w-4 h-4" />
-            {createMutation.isPending ? 'Tworzenie...' : 'Utwórz bramkę'}
+            {creating ? 'Tworzenie...' : 'Utwórz bramkę'}
           </button>
         </div>
         {formError && <p className="mt-2 text-sm text-red-600">{formError}</p>}
@@ -222,7 +211,7 @@ export default function OrganizerGatesPage({ params }: Props) {
               key={d.id}
               className="flex flex-wrap items-center gap-3 justify-between rounded-xl border border-gray-200 bg-white px-4 py-3"
             >
-              <div>
+              <div className="min-w-0 flex-1 basis-52 break-words">
                 <p className="font-medium text-gray-900">{d.name}</p>
                 <p className="text-xs text-gray-500">
                   Ostatnia aktywność: {formatDate(d.last_seen_at)} · utworzono {formatDate(d.created_at)}
@@ -235,6 +224,13 @@ export default function OrganizerGatesPage({ params }: Props) {
               >
                 {d.is_active ? 'Aktywna' : 'Nieaktywna'}
               </span>
+              {d.is_active && d.last_seen_at === null && (
+                <button type="button" disabled={revoke.isPending || creating || target?.id === d.id}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+                  onClick={() => startPairing(d.id, d.name)}>
+                  <QrCode className="size-4" aria-hidden />Połącz telefon
+                </button>
+              )}
               {d.is_active && <button type="button" disabled={revoke.isPending}
                 className="rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 disabled:opacity-50"
                 onClick={() => {
@@ -245,7 +241,7 @@ export default function OrganizerGatesPage({ params }: Props) {
         </ul>
       )}
 
-      {data && user && <GateReviews key={`${eventId}:${user.id}`} eventId={Number(eventId)} userId={user.id} />}
+      {data && <GateReviews eventId={Number(eventId)} userId={userId} />}
 
       {data && <section className="mt-8 rounded-xl border border-gray-200 bg-white p-4">
         <h2 className="font-semibold text-gray-900">Historia wejść</h2>

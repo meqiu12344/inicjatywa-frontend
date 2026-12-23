@@ -33,6 +33,52 @@ function start(t, path = '/bilety/skaner/1665?start=1', online = true) {
   return { window, document, next, emit, missing, tick: () => timeout?.() };
 }
 
+test('pairing fragment is removed before startup, scoped to one event and consumed once', t => {
+  const code = '52.temporary_code:abc:' + 'q'.repeat(43);
+  const s = start(t, '/bilety/skaner/1686?start=1#pair=' + encodeURIComponent(code));
+  const { window } = s;
+  assert.equal(window.location.href, 'https://site.test/bilety/skaner/1686?start=1');
+  assert.equal(window.history.state, null);
+  assert.equal(window.localStorage.length + window.sessionStorage.length, 0);
+  assert.equal(window.document.documentElement.outerHTML.includes(code), false);
+  assert.equal(window.__ikTakeGatePairing(99), null);
+  assert.equal(window.__ikTakeGatePairing(1686), code);
+  assert.equal(window.__ikTakeGatePairing(1686), null);
+  s.missing();
+  assert.equal(s.next[0].hash, '');
+});
+
+test('pairing rejects malformed or duplicated values and forgets invitations on exit', t => {
+  for (const raw of ['%', 'short', 'x'.repeat(401), 'z'.repeat(40) + '&pair=abc', 'a'.repeat(20) + '%0A']) {
+    const s = start(t, '/bilety/skaner/9#pair=' + raw);
+    assert.equal(s.window.location.hash, '');
+    assert.equal(s.window.__ikTakeGatePairing(9), 'invalid');
+  }
+  const s = start(t, '/bilety/skaner/9/#pair=' + 'x'.repeat(40));
+  s.emit('pagehide');
+  assert.equal(s.window.__ikTakeGatePairing(9), null);
+});
+
+test('a second QR can be scanned with the scanner tab already open', t => {
+  const scope = new JSDOM('', { url: 'https://site.test/bilety/skaner/1686', runScripts: 'outside-only' });
+  t.after(() => scope.window.close());
+  const { window } = scope;
+  window.eval(out.scannerStartup);
+  const pairing = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/gate/pairing.ts', 'utf8'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
+  }).outputText, { exports: pairing, window });
+  let received;
+  const code = '12.' + 'q'.repeat(22) + ':one:two';
+  window.addEventListener('ik:gate-pairing', () => { received = pairing.takeGatePairing(1686); });
+  window.history.replaceState({ other: true }, '', '#pair=' + code);
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.equal(window.location.hash, '');
+  assert.equal(window.history.state.other, true);
+  assert.equal(received, code);
+  assert.equal(pairing.takeGatePairing(1686), null);
+});
+
 test('first scanner load retries one failed local chunk, preserving the event and start link', t => {
   const s = start(t);
   s.missing('https://external.test/_next/static/broken.js');

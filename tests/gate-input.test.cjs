@@ -40,6 +40,7 @@ async function scanner(t, organizer = false, overrides = {}) {
       watchGateConnection: () => () => {},
       scan: (_, ticket) => send('gate', ticket), ...overrides,
     },
+    '@/lib/gate/pairing': { takeGatePairing: () => null },
     '@/lib/gate/entryWindow': {}, '@/lib/utils/polish': {},
   };
   const exports = {};

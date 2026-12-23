@@ -10,6 +10,7 @@ import { ScanLine, CheckCircle, XCircle, Camera, Keyboard, Wifi, WifiOff, Settin
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/lib/auth/store';
 import * as gate from '@/lib/gate/scanner';
+import { takeGatePairing } from '@/lib/gate/pairing';
 import toast from 'react-hot-toast';
 import { TICKET_FORMS, pluralPl } from '@/lib/utils/polish';
 
@@ -48,6 +49,14 @@ interface Props {
 const polishClock = new Intl.DateTimeFormat('pl-PL', {
   timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit', second: '2-digit',
 });
+
+const pairingMessages = {
+  invalid: 'Kod QR jest nieprawidłowy, wygasł lub został już użyty. Poproś organizatora o nowy kod.',
+  network: 'Nie udało się potwierdzić połączenia. Sprawdź internet i spróbuj ponownie. Jeśli kod został już użyty, zgłoś to organizatorowi.',
+  storage: 'Nie można zapisać połączenia w tej przeglądarce. Zezwól na zapisywanie danych lub zwolnij miejsce, a następnie ponownie zeskanuj kod QR.',
+  connected: 'Ten telefon jest już połączony z bramką tego wydarzenia. Aby zmienić bramkę, najpierw wyślij skany i odłącz obecną bramkę w ustawieniach skanera.',
+  pending: 'Na telefonie są niewysłane skany. Przed połączeniem kolejnej bramki przekaż je organizatorowi.',
+};
 
 function conflictNotice({ duplicates, rejected, review }: { duplicates: number; rejected: number; review?: number }) {
   const conflicts = duplicates || rejected
@@ -96,6 +105,10 @@ function GateScanner({ eventId }: { eventId: number }) {
   const [loadedEvent, setLoadedEvent] = useState<number | null>(null);
   const [handedOff, setHandedOff] = useState(false);
   const [gateTokenInput, setGateTokenInput] = useState('');
+  const [pairingCode, setPairingCode] = useState<string | null>(null);
+  const [pairingError, setPairingError] = useState<keyof typeof pairingMessages | null>(null);
+  const pairingBusy = useRef(false);
+  const [storageBlocked, setStorageBlocked] = useState(false);
   const [manifestInfo, setManifestInfo] = useState<gate.GateManifest | null>(null);
   const [gateInfo, setGateInfo] = useState<gate.GateManifest | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -126,16 +139,29 @@ function GateScanner({ eventId }: { eventId: number }) {
   // Load device token + cached manifest on mount
   useEffect(() => {
     window.dispatchEvent(new window.Event('ik:scanner-ready'));
-    const token = gate.getDeviceToken(eventId);
-    setGateToken(token);
-    const cached = gate.getCachedManifest(eventId);
-    setManifestInfo(cached);
-    setGateInfo(cached);
-    setPendingCount(gate.getQueueLength(eventId));
-    setSyncWarning(conflictNotice(gate.conflicts(eventId)));
+    const acceptInvitation = () => {
+      const code = takeGatePairing(eventId);
+      if (code === null || pairingBusy.current || !canChangeInput(currentPhase.current)) return;
+      setPairingError(code === 'invalid' ? 'invalid' : null);
+      setPairingCode(code);
+    };
+    acceptInvitation();
+    window.addEventListener('ik:gate-pairing', acceptInvitation);
+    try {
+      const token = gate.getDeviceToken(eventId);
+      setGateToken(token);
+      const cached = gate.getCachedManifest(eventId);
+      setManifestInfo(cached);
+      setGateInfo(cached);
+      setPendingCount(gate.getQueueLength(eventId));
+      setSyncWarning(conflictNotice(gate.conflicts(eventId)));
+    } catch {
+      setStorageBlocked(true);
+    }
     setLoadedEvent(eventId);
     setHandedOff(false);
     setRefreshFailed(false);
+    return () => window.removeEventListener('ik:gate-pairing', acceptInvitation);
   }, [eventId]);
 
   // Nie czekaj na następny skan lub minutowy cykl po wygaśnięciu listy.
@@ -279,6 +305,33 @@ function GateScanner({ eventId }: { eventId: number }) {
     } catch {
       setSyncWarning('Nie udało się potwierdzić odbioru. Zachowaj dane urządzenia i ponów przekazanie.');
     } finally {
+      setSyncing(false);
+    }
+  };
+
+  const connectByQr = async () => {
+    if (!pairingCode || gateToken || pendingCount || syncing || pairingBusy.current) return;
+    pairingBusy.current = true;
+    setSyncing(true);
+    setPairingError(null);
+    try {
+      const result = await gate.pairDevice(eventId, pairingCode);
+      if (result.error) {
+        setPairingError(result.error);
+        return;
+      }
+      setPairingCode(null);
+      setGateTokenInput('');
+      setManualCode('');
+      setSyncWarning('');
+      setManifestInfo(null);
+      setGateInfo(null);
+      setPhase('scanning');
+      // Zmiana tokenu uruchamia watchGateConnection i pobranie listy biletów.
+      setGateToken(result.token);
+      toast.success('Telefon połączony z bramką.');
+    } finally {
+      pairingBusy.current = false;
       setSyncing(false);
     }
   };
@@ -542,6 +595,40 @@ function GateScanner({ eventId }: { eventId: number }) {
 
   if (!Number.isSafeInteger(eventId) || eventId < 1) return <p>Nieprawidłowy numer wydarzenia.</p>;
 
+  if (storageBlocked) return (
+    <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
+      <p className="mx-auto max-w-md" role="alert">{pairingMessages.storage}</p>
+    </main>
+  );
+
+  if (pairingCode) {
+    const problem = pendingCount ? 'pending' : gateToken ? 'connected' : pairingError;
+    return (
+      <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
+        <section className="mx-auto max-w-md space-y-5 rounded-2xl bg-gray-900 p-6 ring-1 ring-gray-700">
+          <ScanLine className="h-10 w-10 text-indigo-300" aria-hidden />
+          <h1 className="text-2xl font-semibold">Połącz telefon z bramką</h1>
+          <p>Wydarzenie #{eventId}</p>
+          {problem && <p role="alert" className="text-amber-300">{pairingMessages[problem]}</p>}
+          {(!problem || problem === 'network') && <>
+            <p className="text-gray-300">Potwierdź, jeśli kod QR pochodzi od organizatora. Ten telefon będzie mógł sprawdzać bilety i rejestrować wejścia.</p>
+            <p className="text-sm text-gray-300">Połączenie zostanie zapisane na tym urządzeniu. Po pracy wyślij skany i odłącz bramkę w ustawieniach skanera.</p>
+            {!isOnline && <p className="text-amber-300" role="status">Do połączenia potrzebujesz internetu.</p>}
+            <button type="button" disabled={syncing || !isOnline} onClick={connectByQr}
+              className="w-full rounded-lg bg-indigo-600 p-3 font-semibold disabled:opacity-50">
+              {syncing ? 'Łączenie…' : 'Połącz bramkę'}
+            </button>
+          </>}
+          <button type="button" disabled={syncing}
+            onClick={() => { setPairingCode(null); setPairingError(null); }}
+            className="w-full rounded-lg border border-gray-600 p-3 disabled:opacity-50">
+            {problem ? 'Wróć do skanera' : 'Anuluj'}
+          </button>
+        </section>
+      </main>
+    );
+  }
+
   if (handedOff && signedIn) {
     return (
       <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
@@ -593,7 +680,8 @@ function GateScanner({ eventId }: { eventId: number }) {
           onSubmit={(e) => { e.preventDefault(); void handleSaveGateToken(); }}>
           <ScanLine className="h-10 w-10 text-indigo-300" />
           <h1 className="text-2xl font-semibold">Połącz skaner z bramką</h1>
-          <p className="text-gray-300">Wydarzenie #{eventId}. Wklej token przekazany przez organizatora. Nie musisz się logować.</p>
+          <p className="text-gray-300">Wydarzenie #{eventId}. Zeskanuj kod QR bramki aparatem telefonu lub wklej token od organizatora.</p>
+          <p className="text-sm text-gray-400">Jeśli po zeskanowaniu kodu pojawiło się logowanie, po zalogowaniu zeskanuj kod ponownie.</p>
           {syncWarning && <p role="alert" className="text-amber-300">{syncWarning}</p>}
           <label className="block">Token bramki
             <input type="password" autoComplete="off" value={gateTokenInput}

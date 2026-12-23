@@ -2,6 +2,34 @@
 // Only static source is embedded. Never insert request values or gate data here.
 export const scannerStartup = String.raw`
 (function () {
+  // Capture before the router and analytics start. The invitation is never part
+  // of the request, persistent storage, page markup or the recovery URL.
+  var pending = null;
+  function capture() {
+    var match = /^\/bilety\/skaner\/([1-9]\d*)\/?$/.exec(location.pathname);
+    if (!match || location.hash.indexOf('#pair=') !== 0) return;
+    var raw = location.hash.slice(6);
+    pending = null;
+    history.replaceState(history.state, '', location.pathname + location.search);
+    var code = '';
+    try { if (raw.length <= 1200) code = decodeURIComponent(raw); } catch (_) {}
+    pending = {
+      id: match[1],
+      value: /^[A-Za-z0-9_:.~-]{20,400}$/.test(code) ? code : 'invalid'
+    };
+    window.dispatchEvent(new window.Event('ik:gate-pairing'));
+  }
+  window.__ikTakeGatePairing = function (id) {
+    if (!pending || pending.id !== String(id)) return null;
+    var result = pending.value;
+    pending = null;
+    return result;
+  };
+  window.addEventListener('pagehide', function () { pending = null; });
+  window.addEventListener('hashchange', capture);
+  capture();
+})();
+(function () {
   var path = location.pathname;
   if (!/^\/bilety\/skaner(?:\/[1-9]\d*)?\/?$/.test(path)) return;
 
@@ -10,6 +38,7 @@ export const scannerStartup = String.raw`
   function retry() {
     if (done || location.pathname !== path) return;
     var url = new URL(location.href);
+    if (url.hash.indexOf('#pair=') === 0) url.hash = '';
     url.searchParams.set(marker, String(Date.now()));
     location.replace(url.href);
   }
