@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { use, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { DoorOpen, Plus, ScanLine, QrCode } from 'lucide-react';
+import { Activity, DoorOpen, Plus, ScanLine, QrCode } from 'lucide-react';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
@@ -143,13 +143,16 @@ function Gates({ eventId, userId }: { eventId: string; userId: number }) {
           <DoorOpen className="w-7 h-7 text-indigo-600" />
           <h1 className="text-2xl font-bold text-gray-900">Bramki skanujące</h1>
         </div>
-        <a
-          href={`/bilety/skaner/${eventId}`}
-          className="flex items-center gap-2 px-4 py-2 bg-gray-900 text-white rounded-lg text-sm font-medium hover:bg-gray-800 transition-colors"
-        >
-          <ScanLine className="w-4 h-4" />
-          Otwórz skaner
-        </a>
+        <div className="flex flex-wrap gap-2">
+          <Link href={`/bilety/organizator/zarzadzaj/${eventId}/bramki/wejscia`}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
+            <Activity className="size-4" aria-hidden /> Wejścia na żywo
+          </Link>
+          <a href={`/bilety/skaner/${eventId}`}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">
+            <ScanLine className="size-4" aria-hidden /> Otwórz skaner
+          </a>
+        </div>
       </div>
 
       <section className="mb-6 space-y-2 rounded-xl bg-indigo-50 p-4 text-sm text-indigo-950">

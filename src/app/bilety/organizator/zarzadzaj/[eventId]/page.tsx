@@ -8,7 +8,7 @@ import { TicketInventory, PoolInventory, type Inventory } from './TicketInventor
 import { saleWindow } from './saleWindow';
 import { Attendance } from '../../Attendance';
 import type { TicketCounts } from '@/types';
-import { TicketCheck, AlertTriangle, Ticket, Plus, Trash2, Pencil, X, Check, ScanLine, DoorOpen } from 'lucide-react';
+import { Activity, TicketCheck, AlertTriangle, Ticket, Plus, Trash2, Pencil, X, Check, ScanLine, DoorOpen } from 'lucide-react';
 import { use } from 'react';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -314,6 +314,13 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                 <DoorOpen className="w-4 h-4" />
                 Bramki
               </Link>
+                <Link
+                  href={`/bilety/organizator/zarzadzaj/${resolvedParams.eventId}/bramki/wejscia`}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors"
+                >
+                  <Activity className="w-4 h-4" aria-hidden />
+                  Wejścia na żywo
+                </Link>
               <Link
                 href={`/bilety/organizator/zarzadzaj/${resolvedParams.eventId}/zamowienia`}
                 className="text-indigo-600 hover:underline"
