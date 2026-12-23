@@ -62,6 +62,57 @@ function device() {
   return { gate, open, apiClient, time, qr, list, navigator, window, document, values };
 }
 
+test('skaner blokuje własny i cudzy token przed przesłaniem kodu, bez zmiany uwierzytelnienia', async () => {
+  const { gate, apiClient, qr } = device();
+  const current = crypto.randomBytes(32).toString('base64url');
+  const other = '-_A'.repeat(14) + 'B';
+  gate.setDeviceToken(42, current);
+  const sent = [];
+  apiClient.post = async (_, { code }, options) => {
+    sent.push(code);
+    assert.equal(options.headers['X-Gate-Token'], current);
+    return { data: { result: 'admit', admit: true } };
+  };
+  for (const online of [true, false]) {
+    for (const code of [current, ' ' + other + ' ', 'TICKET:' + other, 'https://example.invalid/#token=' + current]) {
+      const result = await gate.scan(42, code, { online });
+      assert.equal(result.admit, false);
+      assert.match(result.message, /kod do połączenia bramki/);
+      assert.ok(!JSON.stringify(result).includes(current) && !JSON.stringify(result).includes(other));
+    }
+  }
+  assert.deepEqual(sent, []);
+  assert.equal(gate.getQueueLength(42), 0);
+  assert.equal(gate.getDeviceToken(42), current);
+  const hash = 'a'.repeat(64);
+  const codes = ['AABBCCDDEEFF', hash, 'TICKET:' + hash, qr(hash)];
+  for (const code of codes) assert.ok((await gate.scan(42, code, { online: true })).admit);
+  assert.deepEqual(sent, codes);
+});
+
+for (const transfer of [false, true]) {
+  test((transfer ? 'przekazanie' : 'synchronizacja') + ' pomija sekrety i zachowuje niepotwierdzone bilety', async () => {
+    const { gate, apiClient, list, qr, values } = device();
+    apiClient.get = async () => ({ data: list('a', 'b', 'c') });
+    await gate.fetchManifest(42, 'test');
+    for (const id of ['a','b','c']) assert.ok((await gate.scan(42, qr(id), { online: false })).admit);
+    const [first, second, third] = gate.getQueue(42);
+    const secret = crypto.randomBytes(32).toString('base64url');
+    third.client_nonce = secret;
+    values.set('gate_queue_42', JSON.stringify([{ ...first, code: secret }, first, second, third]));
+    if (transfer) gate.clearDeviceToken(42);
+    let body;
+    apiClient.post = async (_, data) => {
+      body = data;
+      return { data: { results: [{ ...first, result: transfer ? 'review' : 'admit' }] } };
+    };
+    const result = await (transfer ? gate.handoff(42) : gate.reconcile(42));
+    assert.equal(result.synced, 1);
+    assert.equal(JSON.stringify(body.scans), JSON.stringify([first, second]));
+    assert.equal(JSON.stringify(gate.getQueue(42)), JSON.stringify([second, third]));
+  });
+}
+
 test('a clock 20 seconds fast does not submit a future scan after a five-second outage', async () => {
   const { gate, apiClient, list, time, qr, open } = device();
   const data = list('ok');
