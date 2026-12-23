@@ -359,6 +359,42 @@ test('a checkout cannot proceed with an empty, stale, oversized or duplicate sel
   }
 });
 
+test('koszyk ogranicza liczbę rodzajów osobno od liczby sztuk i wspólnej puli', () => {
+  const { validBasket, basketProblem, selectionLimit, ticketLimit } = sales();
+  const kinds = Array.from({ length: 51 }, (_, i) => ({ ...tt, id: i + 1, name: 'Typ ' + (i + 1), max_per_order: 55, quantity_available: 55 }));
+  const offer = { ...catalog, ticket_types: kinds };
+  const lines = kinds.map(t => ({ ticket_type_id: t.id, quantity: 2, price: t.price }));
+  const accepted = lines.slice(0, 50);
+  const check = items => validBasket({ checkout_key: 'key', items }, offer);
+  assert.equal(check(accepted), true);
+  assert.equal(check(lines), false);
+  assert.match(basketProblem(lines, offer), /50 rodzajów/);
+  assert.equal(selectionLimit(kinds[50], null, accepted), 0);
+  assert.equal(selectionLimit(kinds[0], null, accepted), 50);
+  assert.equal(ticketLimit(kinds[0]), 50);
+  assert.equal(check([{ ...lines[0], quantity: 50 }]), true);
+  assert.equal(check([{ ...lines[0], quantity: 51 }]), false);
+  assert.match(basketProblem([{ ...lines[0], quantity: 51 }], offer), /Typ 1.*50/);
+  assert.match(basketProblem(accepted, { ...offer, remaining_capacity: 99 }), /wolnych miejsc/);
+  assert.equal(ticketLimit({ ...tt, quantity_available: NaN }), 0);
+  assert.equal(ticketLimit({ ...tt, price: '1.999' }), 0);
+  assert.equal(ticketLimit({ ...tt, price: '1000000.00' }), 0);
+});
+
+test('koszyk akceptuje 99 999 999 groszy i zatrzymuje zamówienie o grosz większe', () => {
+  const { validBasket, basketProblem, selectionLimit, checkoutQuote } = sales();
+  for (const [price, allowed] of [['499999.99', true], ['500000.00', false]]) {
+    const kinds = [{ ...tt, price: '500000.00' }, { ...tt, id: 3, price }];
+    const offer = { ...catalog, checkout_mode: 'stripe_test', ticket_types: kinds };
+    const items = kinds.map(t => ({ ticket_type_id: t.id, quantity: 1, price: t.price }));
+    const basket = { checkout_key: 'key', items };
+    assert.equal(validBasket(basket, offer), allowed);
+    assert.equal(selectionLimit(kinds[1], null, items), allowed ? 1 : 0);
+    if (allowed) assert.equal(checkoutQuote(basket).expected_total_cents, 99_999_999);
+    else assert.match(basketProblem(items, offer), /999 999,99 zł/);
+  }
+});
+
 test('checkout sends the accepted quote in grosze including each price even if the total would stay the same', () => {
   const { checkoutQuote, basketTotal, validBasket } = sales();
   const basket = { checkout_key: 'confirmed', items: [

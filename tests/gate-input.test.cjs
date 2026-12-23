@@ -22,10 +22,10 @@ const code = ts.transpileModule(fs.readFileSync(fileName, 'utf8'), { fileName, c
 
 async function scanner(t, organizer = false, overrides = {}) {
   const calls = [];
-  let camera, reply;
+  let camera, reply, reject;
   const send = (method, ticket) => {
     calls.push([method, ticket]);
-    return new Promise(resolve => { reply = resolve; });
+    return new Promise((resolve, fail) => { reply = resolve; reject = fail; });
   };
   const mocks = {
     react: { ...React, use: params => params },
@@ -57,6 +57,7 @@ async function scanner(t, organizer = false, overrides = {}) {
     manual: main.querySelector('[title="Wpisz kod ręcznie"]'),
     settings: main.querySelector('[title="Ustawienia bramki"]'),
     reply: data => act(() => reply(data)),
+    fail: (status, message) => act(() => reject({ response: { status, data: { message } } })),
     next: () => act(() => [...main.querySelectorAll('button')].find(b => b.textContent.includes('Skanuj kolejny')).click()),
   };
 }
@@ -145,6 +146,41 @@ test('panel wymaga decyzji organizatora, pokazuje ograniczenie i historię potwi
   assert.match(main.textContent, /Odrzucono skan/);
   assert.match(main.textContent, /Organizator/);
   assert.equal(buttons('Potwierdź wejście').length, 0);
+});
+
+for (const organizer of [false, true]) {
+  for (const manual of [false, true]) {
+    test((organizer ? 'organizator' : 'bramka') + (manual ? ' ręcznie' : ' QR') + ' pokazuje przyczynę zwrotu', async t => {
+      const view = await scanner(t, organizer);
+      if (organizer) assert.match(view.main.textContent, /Skaner organizatora/);
+      const message = 'Bilet został zwrócony';
+      if (manual) {
+        await act(() => view.manual.click());
+        const input = view.main.querySelector('input');
+        await act(() => {
+          Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, 'MANUAL');
+          input.dispatchEvent(new window.Event('input', { bubbles: true }));
+        });
+        await act(() => input.nextElementSibling.click());
+      } else {
+        await act(() => { view.camera.onScan('QR-1'); });
+      }
+      if (organizer) await view.fail(400, message);
+      else await view.reply({ result: 'invalid', admit: false, message });
+      assert.match(view.main.querySelector('[role="alert"]').textContent, /Bilet został zwrócony/);
+      assert.doesNotMatch(view.main.textContent, /nie zostało opłacone|SUKCES|Bilet został już wykorzystany/);
+      assert.equal(view.calls.length, 1);
+    });
+  }
+}
+
+test('zwrot między sprawdzeniem i zapisem wejścia zachowuje powód odmowy z serwera', async t => {
+  const view = await scanner(t, true);
+  await act(() => { view.camera.onScan('QR-1'); });
+  await view.reply({ data: { valid: true, success: true, ticket_code: 'XYZ' } });
+  await view.fail(409, 'Bilet został zwrócony');
+  assert.match(view.main.textContent, /Bilet został zwrócony/);
+  assert.doesNotMatch(view.main.textContent, /QR-1|Bilet został już wykorzystany|SUKCES/);
 });
 
 test('bramka akceptuje tylko kod ręczny pomimo klatki z kamery, podwójnego Enter i kliknięcia', async t => {

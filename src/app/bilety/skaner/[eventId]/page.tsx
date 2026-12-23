@@ -652,13 +652,10 @@ function GateScanner({ eventId }: { eventId: number }) {
         const msg = err?.response?.data?.message || err?.response?.data?.error;
 
         if (status === 409) {
-          // Already used
+          // Zmiana między weryfikacją i zapisem może oznaczać również zwrot.
           const usedAt = err?.response?.data?.used_at;
-          setErrorMessage(msg || 'Bilet został już wykorzystany');
-          setTicketDetails({
-            ticket_code: code,
-            used_at: usedAt,
-          });
+          setErrorMessage(msg || (usedAt ? 'Bilet został już wykorzystany' : 'Nie udało się potwierdzić wejścia.'));
+          if (usedAt) setTicketDetails({ used_at: usedAt });
         } else if (status === 403) {
           setErrorMessage(msg || 'Brak uprawnień do tego biletu');
         } else if (status === 404) {
@@ -1002,7 +999,7 @@ function GateScanner({ eventId }: { eventId: number }) {
       <div className="bg-gray-900/90 backdrop-blur-sm px-4 py-3 flex flex-wrap gap-y-2 items-center justify-between z-10 border-b border-gray-700">
         <div className="flex items-center gap-2">
           <ScanLine className="w-6 h-6 text-indigo-400" />
-          <h1 className="text-lg font-semibold text-white">Skaner biletów</h1>
+          <h1 className="text-lg font-semibold text-white">{!gateToken && isOrganizer ? 'Skaner organizatora' : 'Skaner biletów'}</h1>
         </div>
         <div className="flex items-center gap-3">
           {gateToken && (

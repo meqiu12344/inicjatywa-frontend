@@ -80,6 +80,23 @@ function setup(t) {
   return s;
 }
 
+test('skaner organizatora ma osobną nazwę i potwierdzenie dokumentu, starsze dane pozostają bez przypisania', async t => {
+  const s = setup(t);
+  const report = s.result.data;
+  const organizer = { ...report.live.gates[0], id: null, name: 'Skaner organizatora' };
+  report.live.gates = [organizer];
+  report.recent_scans[0] = { ...report.recent_scans[0], gate: organizer.name, result: 'admit', label: 'Wejście', document_verified: true };
+  await s.render();
+  assert.equal(s.text().match(/Skaner organizatora/g)?.length, 2);
+  assert.match(s.text(), /Dokument sprawdzony/);
+  organizer.name = 'Wejścia bez przypisanej bramki';
+  report.recent_scans[0].gate = '—';
+  report.recent_scans[0].document_verified = false;
+  await s.render();
+  assert.match(s.text(), /Wejścia bez przypisanej bramki/);
+  assert.doesNotMatch(s.text(), /Skaner organizatora|Dokument sprawdzony/);
+});
+
 test('prywatny podgląd odświeża tylko właściwe konto i wydarzenie', async t => {
   const s = setup(t);
   s.hydrated = false;

@@ -20,11 +20,11 @@ type Counts = {
   pending: number;
 };
 
-type GateCounts = Counts & { id: number | null; last_entry_at: string | null };
+type GateCounts = Counts & { id: number | null; name?: string; last_entry_at: string | null };
 type Device = { id: number; name: string; is_active: boolean; expired?: boolean };
 type Scan = {
   id: number; mode: 'online' | 'offline'; gate: string; result: string;
-  label: string; scanned_at: string; received_at: string;
+  label: string; scanned_at: string; received_at: string; document_verified?: boolean;
 };
 type LiveReport = GateWindow & {
   live: Counts & {
@@ -214,7 +214,8 @@ function GateBreakdown({ report, expired }: { report: LiveReport; expired: boole
   const rows: { name: string; id: number | null; status?: string; stats?: GateCounts }[] =
     devices.map(d => ({ name: d.name, id: d.id, stats: byGate.get(d.id),
       status: d.expired || (expired && d.is_active) ? 'Dostęp wygasł' : !d.is_active ? 'Wyłączona' : undefined }));
-  if (byGate.has(null)) rows.push({ name: 'Bez przypisanej bramki', id: null, stats: byGate.get(null) });
+  const unpaired = byGate.get(null);
+  if (unpaired) rows.push({ name: unpaired.name || 'Bez przypisanej bramki', id: null, stats: unpaired });
 
   return (
     <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
@@ -288,8 +289,9 @@ function ScanHistory({ report }: { report: LiveReport }) {
               <div className="min-w-0 flex-1 break-words">
                 <p className="font-semibold">{scan.label}</p>
                 <p className="mt-0.5 text-xs leading-5 text-slate-600">
-                  {scan.gate === '—' ? 'Bez przypisanej bramki' : scan.gate}
+                  {!scan.gate || scan.gate === '—' ? 'Bez przypisanej bramki' : scan.gate}
                   {scan.mode === 'offline' && ' · Offline'}
+                  {ok && scan.document_verified === true && ' · Dokument sprawdzony'}
                 </p>
               </div>
               <time dateTime={scan.scanned_at} className="max-w-24 text-right text-xs leading-5 tabular-nums text-slate-600">

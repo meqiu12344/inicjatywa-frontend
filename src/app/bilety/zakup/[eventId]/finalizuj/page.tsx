@@ -13,7 +13,7 @@ import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { formatPln } from '@/lib/utils/polish';
 import {
-  basketKey, basketTotal, checkoutBlock, checkoutDestination, checkoutQuote, minimumOrderMessage, paymentNotice, validBasket,
+  basketKey, basketProblem, basketTotal, checkoutBlock, checkoutDestination, checkoutQuote, paymentNotice, validBasket,
   currentTicketTerms, requiresTicketTerms, recoverCheckout, TICKET_SALES_ENABLED, type TicketBasket,
 } from '@/lib/ticketSales';
 import { SalesPaused } from '../../SalesPaused';
@@ -100,7 +100,8 @@ function CheckoutForm({ params }: Props) {
     return () => window.removeEventListener('pageshow', restore);
   }, []);
 
-  const items = data && validBasket(basket, data) ? basket.items : [];
+  const problem = data && basket && basketProblem(basket.items, data);
+  const items = data && basket?.checkout_key && !problem ? basket.items : [];
   const stalePrice = !!data && Array.isArray(basket?.items) && basket.items.some(item => {
     const ticket = data.ticket_types.find(tt => tt.id === item?.ticket_type_id);
     return ticket && ticket.price !== item.price;
@@ -121,8 +122,7 @@ function CheckoutForm({ params }: Props) {
     }
   }, [windowExpired, queryClient, resolvedParams.eventId]);
   const total = basketTotal(items);
-  const blocked = data && (checkoutBlock(data, profile?.email_verified === true)
-    || (items.length > 0 && minimumOrderMessage(data.checkout_mode, total)));
+  const blocked = data && (checkoutBlock(data, profile?.email_verified === true) || problem);
 
   if (!validEvent) return <p role="alert" className="container-page">Nieprawidłowy numer wydarzenia.</p>;
 

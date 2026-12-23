@@ -29,6 +29,7 @@ interface GateHistory {
   id: number;
   mode: string;
   gate: string;
+  document_verified?: boolean;
   result: string;
   label: string;
   scanned_at: string;
@@ -399,7 +400,8 @@ function Gates({ eventId, userId }: { eventId: string; userId: number }) {
           <ul className="divide-y text-sm">{recent.map(row => <li key={row.id} className="py-2">
             <strong className={row.result === 'admit' ? 'text-green-700' : row.result === 'review' ? 'text-amber-700' : 'text-red-700'}>
               {row.result === 'review' ? 'Skan przekazany do sprawdzenia' : row.label}
-            </strong> · {row.gate} · {row.mode}
+            </strong> · {!row.gate || row.gate === '—' ? 'Bez przypisanej bramki' : row.gate} · {row.mode}
+            {row.result === 'admit' && row.document_verified === true && ' · Dokument sprawdzony'}
             <div className="text-gray-600">Skan {formatDate(row.scanned_at)} · odbiór {formatDate(row.received_at)}</div>
           </li>)}</ul>
         </details>

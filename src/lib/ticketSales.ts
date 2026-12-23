@@ -193,18 +193,28 @@ export function connectErrorMessage(code: unknown) {
   }
 }
 
+// Te same ograniczenia co w TicketCheckoutSerializer i TicketSelectionItemSerializer.
+const MAX_TICKET_TYPES = 50;
+export const MAX_PER_TICKET_TYPE = 50;
+const MAX_ORDER_CENTS = 99_999_999;
+
 export function ticketLimit(ticket: SaleTicket) {
-  return ticket.is_on_sale && !ticket.is_sold_out && Number(ticket.price) >= 0.50
-    ? Math.max(0, Math.min(ticket.max_per_order, ticket.quantity_available, 50))
+  const price = cents(ticket.price);
+  return ticket.is_on_sale && !ticket.is_sold_out && price >= 50 && price <= MAX_ORDER_CENTS
+    && Number.isSafeInteger(ticket.max_per_order) && Number.isSafeInteger(ticket.quantity_available)
+    ? Math.max(0, Math.min(ticket.max_per_order, ticket.quantity_available, MAX_PER_TICKET_TYPE))
     : 0;
 }
 
 // Poszczególne typy mogą korzystać z tej samej puli miejsc.
 export function selectionLimit(ticket: SaleTicket, capacity: TicketCatalog['remaining_capacity'], items: TicketBasket['items']) {
   const limit = ticketLimit(ticket);
-  if (capacity == null) return limit;
-  const otherCount = items.reduce((sum, item) => item.ticket_type_id === ticket.id ? sum : sum + item.quantity, 0);
-  return Math.max(0, Math.min(limit, capacity - otherCount));
+  if (!limit) return 0;
+  const others = items.filter(item => item.ticket_type_id !== ticket.id);
+  if (others.length >= MAX_TICKET_TYPES) return 0;
+  const seats = capacity == null ? limit : capacity - others.reduce((sum, item) => sum + item.quantity, 0);
+  const budget = MAX_ORDER_CENTS - basketTotalCents(others);
+  return Math.max(0, Math.min(limit, seats, Math.floor(budget / cents(ticket.price))));
 }
 
 export function checkoutBlock(catalog: TicketCatalog, verified: boolean) {
@@ -231,7 +241,7 @@ export interface TicketBasket {
 }
 
 function cents(price: string) {
-  return Math.round(Number(price) * 100);
+  return /^\d{1,6}(?:\.\d{1,2})?$/.test(price) ? Math.round(Number(price) * 100) : NaN;
 }
 
 function basketTotalCents(items: TicketBasket['items']) {
@@ -262,19 +272,32 @@ export function basketKey(eventId: string, userId: number) {
   return `ticketSelections:${userId}:${eventId}`;
 }
 
-export function validBasket(basket: TicketBasket | null, catalog: TicketCatalog): basket is TicketBasket {
-  if (!basket?.checkout_key || !Array.isArray(basket.items) || !basket.items.length) return false;
+export function basketProblem(items: TicketBasket['items'], catalog: TicketCatalog) {
+  if (!Array.isArray(items) || !items.length) return 'Wybierz przynajmniej jeden bilet.';
+  if (items.length > MAX_TICKET_TYPES) return 'Jedno zamówienie może obejmować maksymalnie 50 rodzajów biletów. Zmniejsz liczbę wybranych rodzajów.';
   const seen = new Set<number>();
   let count = 0;
-  return basket.items.every(item => {
+  for (const item of items) {
     const ticket = catalog.ticket_types.find(type => type.id === item?.ticket_type_id);
-    if (!ticket || seen.has(ticket.id)) return false;
+    if (!ticket || !Number.isSafeInteger(ticket.id) || ticket.id < 1 || seen.has(ticket.id)) return 'Wybierz ponownie dostępne rodzaje biletów.';
     seen.add(ticket.id);
-    if (!Number.isInteger(item.quantity) || item.quantity <= 0 || item.quantity > ticketLimit(ticket)) return false;
+    if (ticket.price !== item.price) return 'Cena biletu się zmieniła. Wybierz bilety ponownie.';
+    if (!Number.isSafeInteger(item.quantity) || item.quantity <= 0) return 'Podaj liczbę biletów w pełnych sztukach.';
+    const limit = ticketLimit(ticket);
+    if (limit === 0) return 'Wybrany bilet jest niedostępny. Zmień wybór biletów.';
+    if (item.quantity > limit) return `Zmniejsz liczbę biletów „${ticket.name}”. Dostępny limit na zamówienie wynosi ${limit}.`;
     count += item.quantity;
-    return (catalog.remaining_capacity == null || count <= catalog.remaining_capacity)
-      && ticket.price === item.price;
-  });
+  }
+  if (catalog.remaining_capacity != null && count > catalog.remaining_capacity) {
+    return 'Wybrano więcej biletów niż jest wolnych miejsc. Zmniejsz liczbę biletów.';
+  }
+  const total = basketTotalCents(items);
+  if (total > MAX_ORDER_CENTS) return 'Wartość zamówienia nie może przekraczać 999 999,99 zł. Zmniejsz liczbę biletów.';
+  return minimumOrderMessage(catalog.checkout_mode, total / 100);
+}
+
+export function validBasket(basket: TicketBasket | null, catalog: TicketCatalog): basket is TicketBasket {
+  return !!basket?.checkout_key && !basketProblem(basket.items, catalog);
 }
 
 export function checkoutDestination(mode: TicketCatalog['checkout_mode'], order: string, url: string) {
