@@ -78,6 +78,7 @@ async function view(t, options) {
     '@/lib/auth/store': { useHydration: () => true, useAuthStore: () => !!options.organizer },
     '@/lib/api/client': { apiClient: f.apiClient },
     '@/lib/gate/scanner': f.gate,
+    '@/lib/gate/pairing': { takeGatePairing: () => null },
     '@/lib/gate/entryWindow': { entryWindowLabel: () => '' },
     '@/lib/utils/polish': {},
   }).default;

@@ -89,6 +89,68 @@ export function setDeviceToken(eventId: number, token: string): void {
   localStorage.setItem(tokenKey(eventId), token.trim());
 }
 
+// Kod z QR jest jednorazowy. Sprawdź zapis przed jego wymianą, a po odpowiedzi
+// ponownie upewnij się, że inna karta nie podłączyła bramki ani nie dodała skanów.
+function checkPairingStorage(eventId: number, probe: boolean) {
+  try {
+    if (getDeviceToken(eventId)) return 'connected';
+    const queue = JSON.parse(localStorage.getItem(queueKey(eventId)) ?? '[]');
+    if (!Array.isArray(queue) || queue.length) return 'pending';
+    if (probe) {
+      const key = 'gate_storage_check_' + eventId;
+      const value = '0'.repeat(43);
+      localStorage.setItem(key, value);
+      const saved = localStorage.getItem(key) === value;
+      localStorage.removeItem(key);
+      if (!saved) return 'storage';
+    }
+    return null;
+  } catch {
+    return 'storage';
+  }
+}
+
+export async function pairDevice(eventId: number, code: string) {
+  if (!Number.isSafeInteger(eventId) || eventId < 1 || !/^[A-Za-z0-9_:.~-]{20,400}$/.test(code)) {
+    return { error: 'invalid' } as const;
+  }
+  const blocked = checkPairingStorage(eventId, true);
+  if (blocked) return { error: blocked } as const;
+  if (!navigator.onLine) return { error: 'network' } as const;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 15_000);
+  try {
+    const response = await fetch(apiClient.defaults.baseURL + '/api/tickets/gate/pair/', {
+      method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
+      referrerPolicy: 'no-referrer', signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event_id: eventId, code }),
+    });
+    if (response.status === 400) return { error: 'invalid' } as const;
+    if (!response.ok) return { error: 'network' } as const;
+    const data = await response.json();
+    if (data?.event_id !== eventId || !Number.isSafeInteger(data.device_id) || data.device_id < 1 ||
+        typeof data.token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(data.token)) {
+      return { error: 'invalid' } as const;
+    }
+    const changed = checkPairingStorage(eventId, false);
+    if (changed) return { error: changed } as const;
+    try {
+      // Nie korzystaj z listy poprzedniej bramki, nawet po utracie sieci.
+      localStorage.removeItem(manifestKey(eventId));
+      setDeviceToken(eventId, data.token);
+      if (getDeviceToken(eventId) !== data.token) return { error: 'storage' } as const;
+    } catch {
+      return { error: 'storage' } as const;
+    }
+    return { token: data.token as string } as const;
+  } catch {
+    return { error: 'network' } as const;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export function clearDeviceToken(eventId: number): void {
   localStorage.removeItem(tokenKey(eventId));
   localStorage.removeItem(manifestKey(eventId));
@@ -102,7 +164,7 @@ function revoke(eventId: number, token: string) {
 // GateDevice.issue_token() koduje 32 bajty jako 43 znaki base64url.
 // Rozpoznaj też token innej bramki, np. w linku lub po prefiksie TICKET:.
 export function gateTokenWarning(code: string, token: string | null): string | null {
-  if ((token && code.trim() === token) || /(?:^|[^A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/.test(code)) {
+  if ((token && code.trim() === token) || /#pair=/i.test(code) || /(?:^|[^A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/.test(code)) {
     return 'To kod do połączenia bramki. Zeskanuj kod QR z biletu uczestnika.';
   }
   return null;
