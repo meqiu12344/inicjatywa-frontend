@@ -14,6 +14,7 @@ import {
 import { format } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import { eventsApi } from '@/lib/api/events';
+import { TICKET_LIVE_ENABLED } from '@/lib/ticketSales';
 import { useClassification } from '@/hooks/useEvents';
 import { ClassificationPicker } from '@/components/events/ClassificationPicker';
 import { EVENT_FIELDS, choiceFromEvent, emptyChoice, validateEventChoice } from '@/lib/classification';
@@ -330,6 +331,8 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
       toast.success('Wydarzenie zostało zaktualizowane!');
       queryClient.invalidateQueries({ queryKey: ['event', resolvedParams.slug] });
       queryClient.invalidateQueries({ queryKey: ['my-events'] });
+      queryClient.invalidateQueries({ queryKey: ['ticket-setup', user?.id] });
+      queryClient.invalidateQueries({ queryKey: ['ticket-catalog', eventId] });
       router.push(`/wydarzenia/${data.slug}`);
     },
     onError: (error) => {
@@ -1201,6 +1204,13 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                 {/* Event Type / Tickets */}
                 <div className="p-5 bg-gray-50 rounded-xl border-2 border-gray-200">
                   <h3 className="font-semibold text-gray-900 mb-4">Rodzaj wydarzenia</h3>
+                  {TICKET_LIVE_ENABLED && eventId && user && event?.user?.id === user.id && event.event_type !== 'platform' && (
+                    <p className="mb-4 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
+                      Chcesz sprzedawać bilety przez IK? Zapisz ewentualne zmiany i sprawdź wymagania w{' '}
+                      <Link className="font-semibold underline" target="_blank" rel="noopener noreferrer" prefetch={false}
+                        href={`/bilety/organizator/centrum?event=${eventId}`}>Centrum sprzedaży biletów</Link> (otworzy się w nowej karcie).
+                    </p>
+                  )}
                   
                   {event?.event_type === 'platform' ? (
                     <div className="space-y-3">

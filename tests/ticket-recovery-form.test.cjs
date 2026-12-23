@@ -77,6 +77,11 @@ test('formularz po utracie odpowiedzi najpierw sprawdza zamówienie, również p
     }
     catalog.ticket_types = [originalType];
     sessionStorage.setItem(key, saved);
+    catalog.checkout_enabled = false;
+    await render('hidden');
+    assert.equal(node.querySelector('form'), null);
+    assert.equal(calls.length, 0);
+    catalog.checkout_enabled = true;
     await render('first');
     await click();
     assert.equal(JSON.parse(sessionStorage.getItem(key)).attempted, true);

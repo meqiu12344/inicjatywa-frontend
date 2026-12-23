@@ -16,7 +16,7 @@ import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useGateExpiry, type GateWindow } from '@/lib/gate/useGateExpiry';
-import { MIN_NEW_TICKET_PRICE, canConfigureTickets, supportsTicketMode, TICKET_PILOT_ORIGIN, TICKET_TEST_ENABLED, type TicketCatalog, warsawTime } from '@/lib/ticketSales';
+import { MIN_NEW_TICKET_PRICE, canConfigureTickets, supportsTicketMode, TICKET_LIVE_ENABLED, TICKET_PILOT_ORIGIN, TICKET_TEST_ENABLED, type TicketCatalog, warsawTime } from '@/lib/ticketSales';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -124,7 +124,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
   const canEdit = canConfigureTickets(data) && (data?.stripe_connected === true || data?.checkout_mode === 'simulation');
   const needsStripe = data?.stripe_required && data.can_manage_payouts && isOrganizer()
     && (TICKET_TEST_ENABLED || TICKET_PILOT_ORIGIN);
-  const checkout = supportsTicketMode(data?.checkout_mode ?? 'disabled');
+  const checkout = supportsTicketMode(data?.checkout_mode ?? 'disabled') && !data?.checkout_message;
 
   const createMutation = useMutation({
     mutationFn: async (windowFields: { sales_start: string; sales_end: string }) => {
@@ -338,7 +338,9 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
             <>
               {canEdit && data?.checkout_mode === 'disabled' && (
                 <p className="mb-4 rounded-lg bg-sky-50 p-4 text-sm text-sky-950">
-                  Przygotowujesz ofertę pilotażową. Możesz ustawić ceny i pule. Zakup biletów pozostaje wyłączony.
+                  {TICKET_LIVE_ENABLED
+                    ? 'Możesz ustawić rodzaje biletów, ceny i pule. Zakup jest jeszcze niedostępny. Sprawdź w Centrum sprzedaży, czy IK zatwierdziła sprzedawcę i czy oferta jest gotowa.'
+                    : 'Przygotowujesz ofertę pilotażową. Możesz ustawić ceny i pule. Zakup biletów pozostaje wyłączony.'}
                 </p>
               )}
               {needsStripe ? (
@@ -351,7 +353,9 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                 </section>
               ) : !canEdit ? (
                 <p className="mb-6 rounded-lg bg-amber-50 p-4 text-sm text-amber-950">
-                  Sprzedaż biletów przez platformę jest wyłączona. Możesz przeglądać dotychczasowe bilety i zamówienia.
+                  {TICKET_LIVE_ENABLED
+                    ? 'Edycja biletów dla tego wydarzenia jest niedostępna. Możesz przeglądać dotychczasowe bilety i zamówienia.'
+                    : 'Sprzedaż biletów przez platformę jest wyłączona. Możesz przeglądać dotychczasowe bilety i zamówienia.'}
                 </p>
               ) : data.checkout_mode !== 'simulation' && (
                 <section className="mb-6 rounded-lg border border-indigo-100 bg-indigo-50 p-4 text-sm text-indigo-950">
@@ -512,7 +516,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
               {data.inventory && <TicketInventory
                 inventory={data.inventory} remaining={data.remaining_capacity}
                 checkout={checkout}
-                message={checkout ? data.checkout_message : undefined}
+                message={supportsTicketMode(data.checkout_mode) ? data.checkout_message : undefined}
               />}
 
               {data.ticket_counts && <Attendance counts={data.ticket_counts} />}

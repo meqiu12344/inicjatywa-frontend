@@ -37,8 +37,8 @@ function Summary({ data, event }: { data: GuideData; event?: EventListItem }) {
   const current = data.event;
   const complete = count === steps.length;
   const state = enabled ? (simulation ? 'Symulacja zakupu' : TICKET_TEST_ENABLED ? 'Zakup testowy dostępny' : 'Sprzedaż trwa')
-    : closed || data.checkout_mode === 'disabled' ? 'Sprzedaż wyłączona' : 'Zakup niedostępny';
-  const review = complete && !enabled && current?.checkout_mode !== 'disabled' && !closed;
+    : closed ? 'Sprzedaż wyłączona' : complete ? 'Zakup niedostępny' : 'Przygotowanie sprzedaży';
+  const review = complete && !enabled && !closed;
   const action = enabled && event?.slug
     ? { href: '/wydarzenia/' + encodeURIComponent(event.slug), label: 'Zobacz wydarzenie' }
     : review ? steps[3].action : next?.action ?? (closed && current
@@ -68,7 +68,9 @@ function Summary({ data, event }: { data: GuideData; event?: EventListItem }) {
             <h2 className="mt-2 text-xl font-bold leading-tight">{enabled ? state : next?.title ?? (complete ? 'Przygotowania zakończone' : 'Dostęp do sprzedaży')}</h2>
             <p className="mt-3 text-sm leading-6 text-sky-50">{enabled
               ? 'Bilety dostępne teraz: ' + current?.available + '. Sprawdź ofertę na stronie wydarzenia.'
-              : next?.detail ?? (review ? current?.checkout_message || 'Sprawdź dostępne miejsca i daty sprzedaży.'
+              : next?.detail ?? (review ? (current?.checkout_mode === 'disabled'
+                ? 'Zakup dla tego wydarzenia jest jeszcze niedostępny. Odśwież postęp lub skontaktuj się z IK.'
+                : current?.checkout_message || 'Sprawdź dostępne miejsca i daty sprzedaży.')
                 : 'IK udostępnia sprzedaż dla wybranych wydarzeń. Przygotowanie oferty nie uruchamia płatności.')}</p>
             {action && <div className="mt-5"><Action action={action} primary /></div>}
           </div>
@@ -80,7 +82,9 @@ function Summary({ data, event }: { data: GuideData; event?: EventListItem }) {
           </h2>
           <p className="mt-2 text-slate-600">{TICKET_TEST_ENABLED
             ? 'To środowisko testowe. Używaj tylko danych testowych. Nikt nie zostanie obciążony za zakup biletu.'
-            : enabled ? 'Klient widzi aktualną ofertę i może zapłacić za bilet.' : 'Klienci nie mogą teraz kupić biletu w portalu. Ukończenie kroków nie włącza sprzedaży.'}</p>
+            : enabled ? 'Klient widzi aktualną ofertę i może zapłacić za bilet.'
+            : closed ? 'Klienci nie mogą teraz kupić biletu w portalu. Ukończenie kroków nie włącza sprzedaży.'
+            : 'Zakup wymaga aktywnego konta Stripe, zatwierdzenia sprzedawcy przez IK oraz dostępnych biletów na opublikowane wydarzenie.'}</p>
           <p className="mt-4 border-t border-slate-100 pt-4 text-slate-600">Potrzebujesz pomocy? {event && <>Podaj numer wydarzenia <b>{event.id}</b>. </>}
             <a href={'mailto:' + support} className="break-all font-semibold text-sky-800 hover:underline">{support}</a>
           </p>

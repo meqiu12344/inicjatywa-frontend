@@ -21,7 +21,7 @@ const liveOrigin = process.env.NEXT_PUBLIC_APP_ENV === 'production'
 
 export const TICKET_LIVE_ENABLED = liveOrigin && process.env.NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED === 'true';
 export const TICKET_SALES_ENABLED = TICKET_TEST_ENABLED || TICKET_LIVE_ENABLED;
-// Prawidłowa domena pozwala tylko zapytać o zaproszenie. Uprawnienie nadaje serwer.
+// Uprawnienie do przygotowania oferty nadaje serwer, niezależnie od zgody na zakup.
 export const TICKET_PILOT_ORIGIN = liveOrigin && process.env.NEXT_PUBLIC_TICKET_SALES_ENABLED !== 'true';
 
 export type TicketEligibility = {
@@ -31,7 +31,7 @@ export type TicketEligibility = {
   checkout_mode: TicketCatalog['checkout_mode'];
 };
 
-// Uprawnienie dotyczy jednej pary właściciel–wydarzenie. Nie otwiera zakupu.
+// Uprawnienie dotyczy konkretnego właściciela i wydarzenia. Nie otwiera zakupu.
 export function canConfigureTickets(eligibility?: TicketEligibility) {
   if (!eligibility || eligibility.has_signups || eligibility.stripe_required || eligibility.can_configure_tickets !== true) return false;
   if (TICKET_TEST_ENABLED) return supportsTicketMode(eligibility.checkout_mode);
@@ -133,9 +133,14 @@ export interface OrganizerPayouts {
   } | null;
 }
 
-export function isPayoutPilot(data: OrganizerPayouts) {
+// Connect może działać przed zatwierdzeniem pierwszej oferty przez IK.
+export function canSetUpLivePayout(data: OrganizerPayouts) {
   return TICKET_PILOT_ORIGIN && data.checkout_mode === 'disabled'
     && data.connect_mode === 'stripe_live' && data.stripe_available === true;
+}
+
+export function isPayoutPilot(data: OrganizerPayouts) {
+  return !TICKET_LIVE_ENABLED && canSetUpLivePayout(data);
 }
 
 // Widok istniejącego konta nie przyznaje uprawnień do konfiguracji Stripe ani do sprzedaży.
@@ -161,7 +166,7 @@ export function organizerStripeReady(data?: OrganizerPayouts | null): boolean {
 
 export function payoutState(data: OrganizerPayouts) {
   if (data.checkout_mode === 'simulation') return TICKET_TEST_ENABLED ? 'simulation' : 'disabled';
-  if (!isPayoutPilot(data) && (!supportsTicketMode(data.checkout_mode)
+  if (!canSetUpLivePayout(data) && (!supportsTicketMode(data.checkout_mode)
     || (data.connect_mode !== undefined && data.connect_mode !== data.checkout_mode))) return 'disabled';
   if (data.stripe_available !== true) return 'disabled';
   if (!data.payout_account?.connected) return 'new';
@@ -217,7 +222,7 @@ export function selectionLimit(ticket: SaleTicket, capacity: TicketCatalog['rema
 export function checkoutBlock(catalog: TicketCatalog, verified: boolean) {
   if (!TICKET_SALES_ENABLED) return TICKET_SALES_DISABLED_MESSAGE;
   if (!verified) return 'Potwierdź adres e-mail na swoim koncie przed zakupem biletów.';
-  if (catalog.checkout_enabled !== true || !supportsTicketMode(catalog.checkout_mode) || catalog.remaining_capacity === 0
+  if (catalog.checkout_enabled !== true || catalog.checkout_message || !supportsTicketMode(catalog.checkout_mode) || catalog.remaining_capacity === 0
     || !catalog.ticket_types.some(ticket => ticketLimit(ticket) > 0)) {
     return catalog.checkout_message || 'Sprzedaż biletów na to wydarzenie nie jest teraz dostępna.';
   }

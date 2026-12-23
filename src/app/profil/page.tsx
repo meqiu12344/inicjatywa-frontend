@@ -1,5 +1,5 @@
 'use client';
-import { isPayoutPilot, payoutHistoryOnly, TICKET_PILOT_ORIGIN, TICKET_SALES_ENABLED, type OrganizerPayouts } from '@/lib/ticketSales';
+import { isPayoutPilot, payoutHistoryOnly, TICKET_LIVE_ENABLED, TICKET_PILOT_ORIGIN, TICKET_SALES_ENABLED, type OrganizerPayouts } from '@/lib/ticketSales';
 
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -597,7 +597,7 @@ export default function ProfilePage() {
                       className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 text-white border border-emerald-500/30 rounded-lg text-sm font-medium transition-colors"
                     >
                       <CreditCard className="w-4 h-4" />
-                      {showPilot ? 'Pilotaż wypłat Stripe' : showHistory ? 'Historia rozliczeń' : 'Wypłaty i bilety'}
+                      {showPilot ? 'Pilotaż wypłat Stripe' : showHistory ? 'Historia rozliczeń' : TICKET_LIVE_ENABLED ? 'Konto Stripe i wypłaty' : 'Wypłaty i bilety'}
                     </Link>
                   )}
                 </div>

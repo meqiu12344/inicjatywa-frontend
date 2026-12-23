@@ -11,11 +11,11 @@ import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
 import {
   connectDestination, connectErrorMessage, isPayoutPilot, payoutHistoryOnly, payoutState, TICKET_PILOT_ORIGIN,
-  TICKET_SALES_ENABLED, TICKET_TEST_ENABLED, type OrganizerPayouts,
+  TICKET_LIVE_ENABLED, TICKET_SALES_ENABLED, TICKET_TEST_ENABLED, type OrganizerPayouts,
 } from '@/lib/ticketSales';
 
 const unavailable = TICKET_SALES_ENABLED
-  ? 'Płatności Stripe są obecnie niedostępne. Skontaktuj się z administratorem platformy.'
+  ? 'Nie można teraz skonfigurować tego konta Stripe. Skontaktuj się z obsługą IK.'
   : 'Panel wypłat jest obecnie niedostępny.';
 const loading = <p role="status">Sprawdzamy status konta…</p>;
 
@@ -90,6 +90,12 @@ function StripeStatus({ userId }: { userId: number }) {
           <p className="mt-1">Konfigurujesz rzeczywiste konto Stripe organizatora. Połączenie konta nie uruchomi sprzedaży biletów w portalu.</p>
         </div>
       )}
+      {TICKET_LIVE_ENABLED && !historyOnly && (
+        <p className="rounded-lg bg-sky-50 p-4 text-sm text-sky-950">
+          To rzeczywiste konto Stripe organizatora. Po aktywacji płatności i wypłat przygotuj bilety w Centrum sprzedaży.
+          IK zatwierdza sprzedawcę osobno dla każdego wydarzenia.
+        </p>
+      )}
       {TICKET_TEST_ENABLED && (
         <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-950">
           Tryb testowy. W formularzu Stripe podawaj wyłącznie dane testowe. Płatności i wypłaty są symulowane.
@@ -98,7 +104,7 @@ function StripeStatus({ userId }: { userId: number }) {
       <div role="status">
         {historyOnly ? (
           <p>Możesz sprawdzić stan konta i rozliczenia. Konfiguracja Stripe jest zamknięta.
-            {(!TICKET_SALES_ENABLED || data.checkout_mode === 'disabled') && ' Sprzedaż biletów przez portal jest wyłączona.'}
+            {!TICKET_SALES_ENABLED && ' Sprzedaż biletów przez portal jest wyłączona.'}
           </p>
         ) : state === 'ready' ? (
           <p className="flex items-center gap-2 font-semibold text-emerald-800">

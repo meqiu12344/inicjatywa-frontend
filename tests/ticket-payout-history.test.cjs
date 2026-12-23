@@ -45,6 +45,19 @@ const closed = {
   settlement: { orders: 1, gross_cents: 5000, refunded_cents: 0, after_refunds_cents: 5000, fee_cents: 500 },
 };
 
+test('LIVE udostępnia połączenie konta przed pierwszą zaakceptowaną ofertą bez etykiety pilotażu', () => {
+  const setup = { ...closed, connect_mode: 'stripe_live', stripe_available: true, payout_account: null };
+  const { api, html } = render(true, setup);
+  assert.equal(api.isPayoutPilot(setup), false);
+  assert.equal(api.payoutState(setup), 'new');
+  assert.match(html, /Połącz konto Stripe/);
+  assert.match(html, /IK zatwierdza sprzedawcę/);
+  assert.doesNotMatch(html, /pilotaż|wyłączona/i);
+  const connected = render(true, { ...setup, payout_account: closed.payout_account });
+  assert.match(connected.html, /Konto jest gotowe/);
+  assert.doesNotMatch(connected.html, /pilotaż|wyłączona|Połącz konto Stripe/i);
+});
+
 for (const live of [false, true]) {
   test('rozliczenia bez dostępu do konfiguracji Stripe, sprzedaż ' + (live ? 'otwarta' : 'zamknięta'), () => {
     const data = { ...closed, checkout_mode: live ? 'stripe_live' : 'disabled' };

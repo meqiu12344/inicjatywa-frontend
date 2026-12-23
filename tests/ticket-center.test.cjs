@@ -15,14 +15,14 @@ const envCode = transpile('lib/env.ts');
 const salesCode = transpile('lib/ticketSales.ts');
 const guideCode = transpile('app/bilety/organizator/centrum/guide.ts');
 
-function loadGuide(testMode, origin) {
+function loadGuide(testMode, origin, live = false) {
   const site = 'https://' + (testMode ? 'test.' : '') + 'inicjatywakatolicka.pl';
   const env = {
     NEXT_PUBLIC_APP_ENV: testMode ? 'test' : 'production',
     NEXT_PUBLIC_SITE_URL: site,
     NEXT_PUBLIC_API_BASE_URL: 'https://' + (testMode ? 'api-test.' : 'api.') + 'inicjatywakatolicka.pl',
     NEXT_PUBLIC_TICKET_SALES_ENABLED: String(testMode),
-    NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED: 'false',
+    NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED: String(live),
   };
   const settings = {}, sales = {}, guide = {};
   vm.runInNewContext(envCode, { exports: settings, process: { env } });
@@ -95,6 +95,40 @@ test('pilotaż udostępnia tylko zaproszonemu organizatorowi ustawienia, nigdy z
   const other = production({ ...pilot, event: { ...pilot.event, can_configure_tickets: false } });
   assert.equal(other.steps[3].action, undefined);
   assert.equal(other.enabled, false);
+});
+
+test('Stripe LIVE pozwala przygotować wydarzenie i pulę przed zgodą na zakup', () => {
+  const live = loadGuide(false, undefined, true);
+  const setup = { checkout_mode: 'disabled', connect_mode: 'stripe_live' };
+  const draft = { checkout_mode: 'disabled', checkout_enabled: false, seller_approved: false };
+  const account = live(data({ ...draft, platform: false, stripe_required: true }, { ...setup, payout_account: null }));
+  assert.equal(account.next.action.href, '/bilety/organizator/wyplaty');
+  assert.equal(account.steps[2].action, undefined);
+  assert.equal(account.enabled, false);
+  const event = live(data({ ...draft, platform: false }, setup));
+  assert.equal(event.next.action.href, '/moje-wydarzenia/41/edytuj');
+  const pool = live(data({ ...draft, visible_types: 0 }, setup));
+  assert.equal(pool.next.action.href, '/bilety/organizator/zarzadzaj/41');
+  assert.equal(pool.enabled, false);
+  const offer = live(data(draft, setup));
+  assert.equal(offer.steps[1].state, 'done');
+  assert.equal(offer.next.state, 'waiting');
+  assert.match(offer.next.action.href, /^mailto:/);
+  assert.doesNotMatch(offer.steps.map(s => s.detail).join(' '), /pilotaż|zaproszenie/i);
+  assert.equal(offer.enabled, false);
+  assert.equal(live(data({ ...draft, can_configure_tickets: false }, setup)).steps[3].action, undefined);
+  assert.equal(loadGuide(false, 'https://other.invalid', true)(data(draft, setup)).steps[3].action, undefined);
+});
+
+test('gotowość LIVE zależy również od zatwierdzenia oferty i bieżącej dostępności', () => {
+  const live = loadGuide(false, undefined, true);
+  const account = { checkout_mode: 'stripe_live', connect_mode: 'stripe_live' };
+  const event = { checkout_mode: 'stripe_live' };
+  assert.equal(live(data(event, account)).enabled, true);
+  for (const patch of [{ checkout_enabled: false }, { checkout_mode: 'disabled' }, { seller_approved: false },
+    { checkout_message: 'Niedostępne' }, { available: 0 }, { published: false }, { stripe_required: true }]) {
+    assert.equal(live(data({ ...event, ...patch }, account)).enabled, false);
+  }
 });
 
 test('gotowy Stripe TEST wymaga pięciu kroków, dostępności i jawnej zgody katalogu', () => {

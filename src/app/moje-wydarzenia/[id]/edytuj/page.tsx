@@ -1,5 +1,5 @@
 'use client';
-import { canConfigureTickets, TICKET_PILOT_ORIGIN, TICKET_TEST_ENABLED, type TicketEligibility } from '@/lib/ticketSales';
+import { canConfigureTickets, TICKET_LIVE_ENABLED, TICKET_PILOT_ORIGIN, TICKET_TEST_ENABLED, type TicketEligibility } from '@/lib/ticketSales';
 
 import { useCallback, useEffect, useState } from 'react';
 import type { KeyboardEvent, ClipboardEvent } from 'react';
@@ -196,7 +196,7 @@ export default function EditEventPage({ params }: Props) {
   const watchNeedsVenue = needsVenue(watchLocationType);
   const watchFullyBooked = watch('is_fully_booked');
   const watchAll = watch();
-  const isTicketsDisabled = watchEventType !== 'platform';
+  const isTicketsDisabled = watchEventType !== 'platform' || event?.event_type !== 'platform';
   const hasSoldTickets = (ticketTypes || []).some((t: any) => (t.quantity_sold ?? 0) > 0);
   const lockTicketType = event?.event_type === 'platform'
     && (!canConfigure || !ticketTypes || hasSoldTickets || hasOpenReservations);
@@ -364,17 +364,6 @@ export default function EditEventPage({ params }: Props) {
       setActiveTab('basic');
     }
   }, [activeTab, watchEventType]);
-
-  useEffect(() => {
-    if (watchEventType !== 'paid') {
-      setValue('ticket_url', '');
-      setValue('ticket_price', null);
-      setValue('available_from_date', '');
-      setValue('available_from_time', '');
-      setValue('available_to_date', '');
-      setValue('available_to_time', '');
-    }
-  }, [watchEventType, setValue]);
 
   useEffect(() => {
     if (!locationQuery || locationQuery.length < 3) {
@@ -585,10 +574,10 @@ export default function EditEventPage({ params }: Props) {
         recurrence_weekdays: data.recurrence_weekdays,
         ...buildEventStart(data.start_date, data.start_time),
         ...buildEventEnd(data.start_date, data.end_date, data.end_time),
-        available_from: (data.available_from_date && data.available_from_time)
+        available_from: (data.event_type === 'paid' && data.available_from_date && data.available_from_time)
           ? `${data.available_from_date}T${data.available_from_time}`
           : null,
-        available_to: (data.available_to_date && data.available_to_time)
+        available_to: (data.event_type === 'paid' && data.available_to_date && data.available_to_time)
           ? `${data.available_to_date}T${data.available_to_time}`
           : null,
         location_type: data.location_type,
@@ -604,7 +593,8 @@ export default function EditEventPage({ params }: Props) {
           longitude: data.location_lng ?? undefined,
         } : undefined,
         ticket_price: data.event_type === 'paid' ? (data.ticket_price || undefined) : null,
-        ticket_url: data.ticket_url || undefined,
+        ticket_url: data.event_type === 'paid' ? data.ticket_url || undefined
+          : event?.event_type === 'paid' && data.event_type === 'platform' ? '' : undefined,
         // Brak miejsc można oznaczyć ręcznie bez kasowania limitu uczestników.
         participant_limit: data.participant_limit || null,
         is_limited: !data.participant_limit,
@@ -615,18 +605,22 @@ export default function EditEventPage({ params }: Props) {
       };
       return eventsApi.updateEvent(eventId, payload, graphicType === 'poster' ? imageFile ?? undefined : undefined);
     },
-    onSuccess: (data) => {
+    onSuccess: (_data, submitted) => {
       // Inwaliduj cache dla tego wydarzenia
       queryClient.invalidateQueries({ queryKey: ['event', eventId] });
       queryClient.invalidateQueries({ queryKey: ['events', 'detail', event?.slug] });
       queryClient.invalidateQueries({ queryKey: ['events'] });
       queryClient.invalidateQueries({ queryKey: ['my-events'] });
       queryClient.invalidateQueries({ queryKey: ['organizer-dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['ticket-setup', user?.id] });
+      queryClient.invalidateQueries({ queryKey: ['ticket-catalog', eventId] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-ticket-types', resolvedParams.id, user?.id] });
       
       toast.success('Wydarzenie zostało zapisane!');
       // Małe opóźnienie, żeby toast był widoczny przed przekierowaniem
       setTimeout(() => {
-        router.push(target ? dashboard : `/wydarzenia/${event?.slug}`);
+        router.push(TICKET_LIVE_ENABLED && event?.event_type !== 'platform' && submitted.event_type === 'platform'
+          ? `/bilety/organizator/zarzadzaj/${eventId}` : target ? dashboard : `/wydarzenia/${event?.slug}`);
       }, 500);
     },
     onError: (error: any) => {
@@ -640,6 +634,8 @@ export default function EditEventPage({ params }: Props) {
       toast.error('Prześlij plik plakatu albo zostaw gotową Kartę IK.');
       return;
     }
+    if (event?.event_type === 'paid' && data.event_type === 'platform' &&
+      !window.confirm('Przejść na bilety IK? Zapisanie usunie z wydarzenia link, cenę i terminy sprzedaży zewnętrznej. Zakup w IK będzie możliwy dopiero po przygotowaniu biletów i zatwierdzeniu sprzedawcy.')) return;
     updateMutation.mutate(data);
   };
 
@@ -756,6 +752,9 @@ export default function EditEventPage({ params }: Props) {
                             <option key={value} value={value} disabled={value === 'platform' && !canConfigure && event?.event_type !== 'platform'}>{label}</option>
                           ))}
                       </select>
+                      {event?.event_type === 'paid' && watchEventType === 'platform' && (
+                        <p role="alert" className="mt-2 text-sm text-amber-800">Po zapisaniu znikną link, cena i terminy sprzedaży zewnętrznej. Aby je zachować, wróć do poprzedniego rodzaju wydarzenia.</p>
+                      )}
                       {eligibility?.has_signups && (
                         <p className="mt-2 text-sm text-amber-800">Przed przejściem na bilety IK uzgodnij z obsługą, co zrobić z dotychczasowymi zapisami.</p>
                       )}
@@ -765,9 +764,11 @@ export default function EditEventPage({ params }: Props) {
                       )}
                       {canConfigure && !TICKET_TEST_ENABLED && (
                         <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
-                          <strong>Wydarzenie objęte pilotażem IK</strong>
-                          <p className="mt-1">Konto Stripe jest gotowe. Wybierz bilety przez platformę, zapisz wydarzenie i dodaj rodzaje biletów. IK musi zatwierdzić dane sprzedawcy.</p>
-                          {eligibility?.checkout_mode === 'disabled' && <p className="mt-1 font-medium">Sprzedaż jest nadal wyłączona.</p>}
+                          <strong>{TICKET_LIVE_ENABLED ? 'Bilety przez IK' : 'Wydarzenie objęte pilotażem IK'}</strong>
+                          {event?.event_type === 'platform'
+                            ? <p className="mt-1">Konto Stripe jest gotowe. Sprawdź dostępność oferty w <Link className="underline" href={`/bilety/organizator/centrum?event=${eventId}`}>Centrum sprzedaży biletów</Link>.</p>
+                            : <p className="mt-1">Konto Stripe jest gotowe. Wybierz bilety przez platformę, zapisz wydarzenie i dodaj rodzaje biletów. IK musi zatwierdzić dane sprzedawcy.</p>}
+                          {!TICKET_LIVE_ENABLED && eligibility?.checkout_mode === 'disabled' && <p className="mt-1 font-medium">Sprzedaż jest nadal wyłączona.</p>}
                         </div>
                       )}
                       {event?.event_type === 'platform' && hasSoldTickets && (

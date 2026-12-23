@@ -230,6 +230,9 @@ test('future live checkout additionally needs backend approval, a verified user 
   assert.equal(api.TICKET_LIVE_ENABLED, true);
   assert.equal(api.TICKET_TEST_ENABLED, false);
   assert.equal(api.checkoutBlock(liveCatalog, true), null);
+  assert.equal(api.canConfigureTickets({ checkout_mode: 'disabled', can_configure_tickets: true }), true);
+  assert.ok(api.checkoutBlock({ ...liveCatalog, checkout_mode: 'disabled' }, true));
+  assert.ok(api.checkoutBlock({ ...liveCatalog, checkout_message: 'Wstrzymano zakup' }, true));
   assert.ok(api.checkoutBlock(liveCatalog, false));
   assert.ok(api.checkoutBlock(catalog, true));
   assert.ok(api.checkoutBlock({ ...catalog, checkout_mode: 'stripe_test' }, true));

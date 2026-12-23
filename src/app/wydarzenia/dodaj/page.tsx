@@ -22,7 +22,7 @@ import { authApi } from '@/lib/api/auth';
 import { paymentsApi } from '@/lib/api/payments';
 import { locationsApi, normalizeAddressQuery } from '@/lib/api/locations';
 import { getBackendUrl, getPublicApiBaseUrl } from '@/lib/env';
-import { MIN_NEW_TICKET_PRICE, TICKET_TEST_ENABLED } from '@/lib/ticketSales';
+import { MIN_NEW_TICKET_PRICE, TICKET_LIVE_ENABLED, TICKET_TEST_ENABLED } from '@/lib/ticketSales';
 import { TicketStripeRequirement, useTicketStripeStatus } from '@/components/events/TicketStripeRequirement';
 import { TAG_MAX_LENGTH, TAG_TOO_LONG_MESSAGE, mergeTags, parsePastedDateTime } from '@/lib/utils/datetime';
 import { useAuthStore, useHydration } from '@/stores/authStore';
@@ -625,9 +625,12 @@ export default function CreateEventPage() {
 
   const watchAll = watch();
   const watchEventType = watch('event_type');
+  const [openTicketCenter, setOpenTicketCenter] = useState(false);
   const stripe = useTicketStripeStatus(user?.id,
     TICKET_TEST_ENABLED && hydrated && isAuthenticated && !!isOrganizer && currentStep >= 5);
-  const ticketAccessError = !TICKET_TEST_ENABLED
+  const ticketAccessError = TICKET_LIVE_ENABLED
+    ? 'Zapisz najpierw wydarzenie. Bilety dodasz w Centrum sprzedaży.'
+    : !TICKET_TEST_ENABLED
     ? 'Bilety IK wymagają zaproszenia dla zapisanego wydarzenia.'
     : 'Sprawdź konto Stripe w kroku „Uczestnicy”. Do sprzedaży w IK potrzebujesz aktywnych płatności i wypłat.';
   const watchLocationType = watch('location_type');
@@ -896,7 +899,9 @@ export default function CreateEventPage() {
         ? 'Wydarzenie zostało opublikowane!'
         : 'Wydarzenie zostało utworzone i czeka na zatwierdzenie!'));
       queryClient.invalidateQueries({ queryKey: ['my-events'] });
-      router.push('/moje-wydarzenia');
+      queryClient.invalidateQueries({ queryKey: ['ticket-setup', user?.id] });
+      router.push(TICKET_LIVE_ENABLED && openTicketCenter && response.event_id && !watchIsPermanent && !watchRecurrence
+        ? '/bilety/organizator/centrum?event=' + response.event_id : '/moje-wydarzenia');
     },
     onError: (error: any) => {
       const message = getErrorMessage(error, 'Nie udało się utworzyć wydarzenia');
@@ -2362,6 +2367,16 @@ export default function CreateEventPage() {
                 {/* Event Type / Tickets Card */}
                 <div className="bg-gray-50 rounded-xl p-5 border-2 border-gray-200">
                   <h4 className="font-semibold text-gray-900 mb-4">Opłaty</h4>
+                  {TICKET_LIVE_ENABLED && isOrganizer && (
+                    <div className="mb-4 rounded-lg border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
+                      <strong>Bilety przez IK po zapisaniu wydarzenia</strong>
+                      {watchIsPermanent || watchRecurrence ? (
+                        <p className="mt-1">Sprzedaż przez IK wymaga wydarzenia z jednym przyszłym terminem.</p>
+                      ) : (
+                        <p className="mt-1">Wybierz obecny sposób udziału. Jeśli dopiero przygotowujesz ofertę, wybierz „Cena: zapytaj Organizatora” i nie uruchamiaj zapisów. Po zapisaniu wydarzenia otwórz Centrum sprzedaży biletów w „Moich wydarzeniach”, połącz Stripe i przygotuj bilety do zatwierdzenia przez IK.</p>
+                      )}
+                    </div>
+                  )}
                   <p className="text-gray-600 mb-4">Rodzaj wydarzenia:</p>
                   
                   <div className="space-y-3">
@@ -2892,6 +2907,18 @@ export default function CreateEventPage() {
                     <IkCardPreview data={{ ...ikCardData, ik_card_variant: watchIkCardVariant }} />
                   )}
                 </div>
+
+                {TICKET_LIVE_ENABLED && isOrganizer && !watchIsPermanent && !watchRecurrence && (
+                  <div className="rounded-lg border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
+                    {amountToPay > 0
+                      ? <p>Chcesz sprzedawać bilety przez IK? Po powrocie z płatności otwórz Centrum sprzedaży biletów w „Moich wydarzeniach”.</p>
+                      : <label className="flex items-start gap-2 font-semibold">
+                          <input type="checkbox" className="mt-1" checked={openTicketCenter}
+                            onChange={event => setOpenTicketCenter(event.target.checked)} />
+                          Otwórz Centrum sprzedaży biletów po zapisaniu wydarzenia
+                        </label>}
+                  </div>
+                )}
 
                 {/* Warning */}
                 <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-lg flex gap-3">
