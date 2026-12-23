@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Check, ChevronRight, CircleAlert, Clock3, LockKeyhole, Mail, Plus, RefreshCw, Ticket } from 'lucide-react';
+import { ArrowRight, Check, ChevronRight, CircleAlert, Clock3, DoorOpen, LockKeyhole, Mail, Plus, RefreshCw, Ticket } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { eventsApi } from '@/lib/api/events';
 import { getOrganizerStatus } from '@/lib/organizerStatus';
@@ -181,6 +181,12 @@ function Guide({ userId, organizer }: { userId: number; organizer: boolean }) {
             </select>
           </div>
         ) : <p className="my-auto flex-[1_1_240px] text-sm text-slate-600">{organizer ? 'Nie masz jeszcze wydarzeń. Zacznij od dodania pierwszego terminu.' : 'Sprawdź, jak przygotować konto organizatora.'}</p>}
+        {current?.event_type === 'platform' && !status.isError && status.data?.event?.platform && status.data.event.id === current.id && (
+          <Link href={`/bilety/organizator/zarzadzaj/${current.id}/bramki`} prefetch={false}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-sky-800 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-900">
+            <DoorOpen size={17} aria-hidden /> Obsługa wejść
+          </Link>
+        )}
         {organizer && <Link href="/wydarzenia/dodaj" className="inline-flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-semibold text-sky-800 hover:bg-sky-50"><Plus size={17} aria-hidden />Dodaj wydarzenie</Link>}
         <button type="button" onClick={refresh} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60">
           <RefreshCw size={16} aria-hidden className={busy ? 'motion-safe:animate-spin' : ''} /><span>Odśwież<span className="hidden sm:inline"> postęp</span></span>

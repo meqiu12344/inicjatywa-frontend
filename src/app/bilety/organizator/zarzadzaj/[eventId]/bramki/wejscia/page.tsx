@@ -96,7 +96,7 @@ function LiveView({ eventId, userId }: { eventId: string; userId: number }) {
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 text-slate-950 sm:px-6 sm:py-9">
       <Link href={gates} className="inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-700 hover:underline">
-        <ArrowLeft size={16} aria-hidden /> Bramki skanujące
+        <ArrowLeft size={16} aria-hidden /> Obsługa wejść
       </Link>
       <header className="mb-5 mt-3 flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0 flex-1 basis-72">

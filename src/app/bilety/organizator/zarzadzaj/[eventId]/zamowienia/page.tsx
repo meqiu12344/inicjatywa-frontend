@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ClipboardList, AlertTriangle, Ticket } from 'lucide-react';
+import { ClipboardList, AlertTriangle, DoorOpen, Ticket } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import React, { useEffect, useRef, useState } from 'react';
 import { OrderPages, type OrderPagination } from './OrderPages';
@@ -157,12 +157,16 @@ export default function OrganizerOrdersPage({ params }: Props) {
             <div className="text-sm text-gray-600">
               <strong>{data?.event_title || `Wydarzenie #${eventId}`}</strong>
             </div>
-            <Link
-              href={`/bilety/organizator/zarzadzaj/${eventId}`}
-              className="text-indigo-600 hover:underline"
-            >
-              Zarządzaj biletami i bramkami
-            </Link>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Link href={`/bilety/organizator/zarzadzaj/${eventId}`} className="text-indigo-600 hover:underline">
+                Zarządzaj biletami
+              </Link>
+              {data && !isError && <Link href={`/bilety/organizator/zarzadzaj/${eventId}/bramki`} prefetch={false}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-indigo-700">
+                <DoorOpen className="h-4 w-4" aria-hidden />
+                Obsługa wejść
+              </Link>}
+            </div>
           </div>
 
           {isLoading && (

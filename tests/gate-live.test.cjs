@@ -88,6 +88,8 @@ test('prywatny podgląd odświeża tylko właściwe konto i wydarzenie', async t
   assert.doesNotMatch(s.text(), /Koncert kolęd/);
   s.hydrated = true;
   await s.render();
+  const back = [...document.querySelectorAll('a')].find(link => link.textContent.includes('Obsługa wejść'));
+  assert.equal(back?.getAttribute('href'), '/bilety/organizator/zarzadzaj/123/bramki');
   assert.deepEqual([...s.query.queryKey], ['gate-devices', '123', 5, 'live']);
   assert.equal(s.query.gcTime, 0);
   assert.notEqual(s.query.refetchIntervalInBackground, true);
