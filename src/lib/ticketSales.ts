@@ -26,15 +26,16 @@ export const TICKET_PILOT_ORIGIN = liveOrigin && process.env.NEXT_PUBLIC_TICKET_
 
 export type TicketEligibility = {
   can_configure_tickets?: boolean;
+  stripe_required?: boolean;
   has_signups?: boolean;
   checkout_mode: TicketCatalog['checkout_mode'];
 };
 
 // Uprawnienie dotyczy jednej pary właściciel–wydarzenie. Nie otwiera zakupu.
 export function canConfigureTickets(eligibility?: TicketEligibility) {
-  if (!eligibility || eligibility.has_signups) return false;
-  if (TICKET_TEST_ENABLED) return eligibility.can_configure_tickets !== false && supportsTicketMode(eligibility.checkout_mode);
-  return TICKET_PILOT_ORIGIN && eligibility.can_configure_tickets === true
+  if (!eligibility || eligibility.has_signups || eligibility.stripe_required || eligibility.can_configure_tickets !== true) return false;
+  if (TICKET_TEST_ENABLED) return supportsTicketMode(eligibility.checkout_mode);
+  return TICKET_PILOT_ORIGIN
     && (eligibility.checkout_mode === 'disabled' || eligibility.checkout_mode === 'stripe_live');
 }
 export const MIN_NEW_TICKET_PRICE = 2;
@@ -137,13 +138,27 @@ export function isPayoutPilot(data: OrganizerPayouts) {
     && data.connect_mode === 'stripe_live' && data.stripe_available === true;
 }
 
+function activePayout(account: OrganizerPayouts['payout_account']) {
+  return account?.connected === true && account.is_ready === true && account.details_submitted === true
+    && account.charges_enabled === true && account.payouts_enabled === true;
+}
+
+// Zamknięcie formularza Connect nie wyłącza już zatwierdzonego sprzedawcy.
+export function organizerStripeReady(data?: OrganizerPayouts | null): boolean {
+  if (!data) return false;
+  if (TICKET_LIVE_ENABLED && data.checkout_mode === 'stripe_live' && data.connect_mode === 'disabled'
+    && data.stripe_available === false) return activePayout(data.payout_account);
+  const state = payoutState(data);
+  return state === 'simulation' || state === 'ready';
+}
+
 export function payoutState(data: OrganizerPayouts) {
   if (data.checkout_mode === 'simulation') return TICKET_TEST_ENABLED ? 'simulation' : 'disabled';
   if (!isPayoutPilot(data) && (!supportsTicketMode(data.checkout_mode)
     || (data.connect_mode !== undefined && data.connect_mode !== data.checkout_mode))) return 'disabled';
   if (data.stripe_available !== true) return 'disabled';
   if (!data.payout_account?.connected) return 'new';
-  if (data.payout_account.is_ready) return 'ready';
+  if (activePayout(data.payout_account)) return 'ready';
   return data.payout_account.details_submitted ? 'pending' : 'incomplete';
 }
 

@@ -104,7 +104,7 @@ function StripeStatus({ userId }: { userId: number }) {
         ) : expired ? (
           <p>Poprzedni link do Stripe wygasł lub został już użyty. Kliknij poniżej, aby uzyskać nowy link.</p>
         ) : state === 'new' ? (
-          <p>Połącz konto organizatora ze Stripe. Po wypełnieniu formularza Stripe wrócisz na tę stronę.</p>
+          <p>Sprzedaż biletów przez IK wymaga konta Stripe z aktywnymi płatnościami i wypłatami. Kliknij „Połącz konto Stripe”, aby założyć konto organizatora. Po wypełnieniu formularza wrócisz na tę stronę.</p>
         ) : state === 'pending' ? (
           <p>Stripe otrzymał dane. Konto czeka na aktywację. Sprawdź w Stripe, czy trzeba coś uzupełnić.</p>
         ) : (

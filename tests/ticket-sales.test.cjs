@@ -158,7 +158,7 @@ test('an invited organizer can finish Connect on the production portal while che
   data.payout_account.details_submitted = true;
   assert.equal(api.payoutState(data), 'pending');
   assert.equal(api.connectDestination(data, liveConnect), liveConnect);
-  data.payout_account.is_ready = true;
+  Object.assign(data.payout_account, { is_ready: true, charges_enabled: true, payouts_enabled: true });
   assert.equal(api.payoutState(data), 'ready');
   assert.equal(api.connectDestination(data, liveConnect), null);
   assert.equal(api.TICKET_LIVE_ENABLED, false);
@@ -318,7 +318,7 @@ test('Stripe Connect accepts only the two exact onboarding hosts on an available
   assert.equal(connectDestination(connected, url), url);
   connected.payout_account.details_submitted = true;
   assert.equal(payoutState(connected), 'pending');
-  connected.payout_account.is_ready = true;
+  Object.assign(connected.payout_account, { is_ready: true, charges_enabled: true, payouts_enabled: true });
   assert.equal(payoutState(connected), 'ready');
   assert.equal(connectDestination(connected, url), null);
 });

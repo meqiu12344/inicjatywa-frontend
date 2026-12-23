@@ -15,7 +15,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
-import { MIN_NEW_TICKET_PRICE, canConfigureTickets, supportsTicketMode, TICKET_TEST_ENABLED, type TicketCatalog, warsawTime } from '@/lib/ticketSales';
+import { MIN_NEW_TICKET_PRICE, canConfigureTickets, supportsTicketMode, TICKET_PILOT_ORIGIN, TICKET_TEST_ENABLED, type TicketCatalog, warsawTime } from '@/lib/ticketSales';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -50,6 +50,7 @@ interface TicketTypesResponse {
   remaining_capacity: number | null;
   checkout_mode: TicketCatalog['checkout_mode'];
   can_configure_tickets?: boolean;
+  stripe_required?: boolean;
   stripe_connected: boolean;
   can_manage_payouts: boolean;
 }
@@ -118,7 +119,9 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
     refetchInterval: query => query.state.data?.checkout_mode === 'disabled' ? false : 60000,
   });
 
-  const canEdit = canConfigureTickets(data);
+  const canEdit = canConfigureTickets(data) && (data?.stripe_connected === true || data?.checkout_mode === 'simulation');
+  const needsStripe = data?.stripe_required && data.can_manage_payouts && isOrganizer()
+    && (TICKET_TEST_ENABLED || TICKET_PILOT_ORIGIN);
   const checkout = supportsTicketMode(data?.checkout_mode ?? 'disabled');
 
   const createMutation = useMutation({
@@ -341,7 +344,15 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                   Przygotowujesz ofertę pilotażową. Możesz ustawić ceny i pule. Zakup biletów pozostaje wyłączony.
                 </p>
               )}
-              {!canEdit ? (
+              {needsStripe ? (
+                <section className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+                  <h2 className="font-bold">Najpierw skonfiguruj konto Stripe</h2>
+                  <p className="mt-1">Dodawanie biletów wymaga aktywnych płatności i wypłat. Dotychczasowe zamówienia nadal możesz przeglądać.</p>
+                  <Link href="/bilety/organizator/wyplaty" className="mt-3 inline-flex font-semibold text-sky-800 underline">
+                    Otwórz panel wypłat
+                  </Link>
+                </section>
+              ) : !canEdit ? (
                 <p className="mb-6 rounded-lg bg-amber-50 p-4 text-sm text-amber-950">
                   Sprzedaż biletów przez platformę jest wyłączona. Możesz przeglądać dotychczasowe bilety i zamówienia.
                 </p>
