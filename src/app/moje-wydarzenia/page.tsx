@@ -208,6 +208,12 @@ function MyEventsContent() {
                   Centrum Rozwoju Organizatora
                   <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
                 </Link>
+                <Link href="/bilety/organizator/centrum" prefetch={false}
+                  className="inline-flex min-h-11 items-center gap-1.5 text-sky-300 hover:text-sky-100 hover:underline">
+                  <Ticket size={19} aria-hidden className="shrink-0" />
+                  Centrum sprzedaży biletów
+                  <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
+                </Link>
                 <Link href="/moje-wydarzenia/statystyki#odznaki" prefetch={false}
                   className="inline-flex min-h-11 items-center gap-1.5 text-amber-300 hover:text-amber-100 hover:underline">
                   <Award size={19} aria-hidden /> Moje odznaki

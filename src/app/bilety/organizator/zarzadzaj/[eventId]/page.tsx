@@ -284,6 +284,13 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
             <TicketCheck className="w-8 h-8 text-indigo-600" />
             <h1 className="text-3xl font-bold text-gray-900">Zarządzanie biletami</h1>
           </div>
+          {data?.can_manage_payouts && isOrganizer() && (
+            <Link href={`/bilety/organizator/centrum?event=${encodeURIComponent(resolvedParams.eventId)}`} prefetch={false}
+              className="-mt-4 mb-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-indigo-700 hover:underline">
+              <Ticket className="h-4 w-4 shrink-0" aria-hidden />
+              Centrum sprzedaży biletów
+            </Link>
+          )}
 
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
             <div className="text-sm text-gray-600">

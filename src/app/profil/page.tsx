@@ -581,6 +581,14 @@ export default function ProfilePage() {
                       Centrum Rozwoju Organizatora
                     </Link>
                   )}
+                  <Link
+                    href="/bilety/organizator/centrum"
+                    prefetch={false}
+                    className="inline-flex items-center gap-2 px-3 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/30 rounded-lg text-sm font-medium transition-colors"
+                  >
+                    <Ticket className="w-4 h-4 shrink-0" aria-hidden />
+                    Centrum sprzedaży biletów
+                  </Link>
                   {(TICKET_SALES_ENABLED || showPilot) && organizerData.status === 'approved' && (
                     <Link
                       href="/bilety/organizator/wyplaty"
