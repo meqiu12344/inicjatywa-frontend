@@ -35,6 +35,7 @@ async function scanner(t, organizer = false, overrides = {}) {
     '@/lib/api/client': { apiClient: { post: (path, body) => send(path, body.code) } },
     '@/lib/gate/scanner': {
       getDeviceToken: () => organizer ? null : 'fixture',
+      gateTokenWarning: () => null,
       getQueueLength: () => 0, getCachedManifest: () => null, conflicts: () => ({}),
       watchGateConnection: () => () => {},
       scan: (_, ticket) => send('gate', ticket), ...overrides,

@@ -99,6 +99,15 @@ function revoke(eventId: number, token: string) {
   if (getDeviceToken(eventId) === token) clearDeviceToken(eventId);
 }
 
+// GateDevice.issue_token() koduje 32 bajty jako 43 znaki base64url.
+// Rozpoznaj też token innej bramki, np. w linku lub po prefiksie TICKET:.
+export function gateTokenWarning(code: string, token: string | null): string | null {
+  if ((token && code.trim() === token) || /(?:^|[^A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/.test(code)) {
+    return 'To kod do połączenia bramki. Zeskanuj kod QR z biletu uczestnika.';
+  }
+  return null;
+}
+
 // ── base64url helpers (zgodne z backendem) ────────────────
 function b64urlToBytes(data: string): Uint8Array {
   const pad = '='.repeat((4 - (data.length % 4)) % 4);
@@ -342,6 +351,10 @@ export async function scan(
   }
 
   code = code.trim();
+  const warning = gateTokenWarning(code, token);
+  if (warning) {
+    return { result: 'invalid', admit: false, is_duplicate: false, offline: !opts.online, message: warning };
+  }
   const confirmation = opts.confirmation;
   if (confirmation && (confirmation.code !== code || !confirmation.tid || !confirmation.required_document.trim())) {
     return { result: 'invalid', admit: false, is_duplicate: false, offline: !opts.online,
@@ -486,11 +499,18 @@ export function reviewPath(eventId: number) {
 
 async function flush(eventId: number, transfer: boolean): Promise<SyncResult | null> {
   const token = getDeviceToken(eventId);
-  const queue = getQueue(eventId);
+  const pending = getQueue(eventId);
   const summary = { synced: 0, duplicates: 0, rejected: 0, review: 0 };
-  if ((transfer ? !!token : !token) || queue.length === 0) return summary;
+  if ((transfer ? !!token : !token) || pending.length === 0) return summary;
 
   try {
+    // Kolejka powinna zawierać tylko podpisane bilety. Nigdy nie przesyłaj
+    // tokenu jako skanu, również przy przekazaniu kolejki organizatorowi.
+    const tickets = pending.filter(item => !gateTokenWarning(item.code, token));
+    if (tickets.length !== pending.length) saveQueue(eventId, tickets);
+    // Nie usuwaj biletu ani nie nadawaj nowego identyfikatora, gdy błędny
+    // jest sam nonce. Pozostałe skany mogą zostać bezpiecznie rozliczone.
+    const queue = tickets.filter(item => !gateTokenWarning(item.client_nonce, token));
     for (let i = 0; i < queue.length; i += 50) {
       if (getDeviceToken(eventId) !== token) break;
       const scans = queue.slice(i, i + 50);

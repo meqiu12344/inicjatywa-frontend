@@ -98,6 +98,31 @@ async function view(t, options) {
 
 for (const options of [{ online: true }, { online: false }, { online: true, organizer: true }]) {
   const name = options.organizer ? 'organizator' : options.online ? 'bramka online' : 'bramka offline';
+  test(name + ' — kod bramki z kamery i pola ręcznego nie trafia do historii ani kolejki', async t => {
+    const v = await view(t, options);
+    const otherGate = crypto.randomBytes(32).toString('base64url');
+    await v.scan(otherGate);
+    assert.match(v.main.textContent, /kod do połączenia bramki/);
+    assert.ok(!v.main.textContent.includes(otherGate));
+    assert.equal(v.camera.paused, true);
+    await v.click('Skanuj kolejny');
+    await act(() => v.main.querySelector('[title="Wpisz kod ręcznie"]').click());
+    const input = v.main.querySelector('input');
+    assert.equal(input.autocomplete, 'off');
+    await act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, ' TICKET:' + otherGate + ' ');
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    await v.click('Sprawdź');
+    assert.match(v.main.textContent, /kod do połączenia bramki/);
+    assert.ok(!v.main.innerHTML.includes(otherGate));
+    assert.deepEqual(v.calls, []);
+    assert.equal(v.gate.getQueueLength(42), 0);
+    await v.click('Skanuj kolejny');
+    await v.scan(qr);
+    assert.ok(v.main.querySelector('[role=alertdialog]'));
+  });
+
   test(name + ' — odmowa nie zużywa biletu, dopiero potwierdzenie zapisuje wejście raz', async t => {
     const v = await view(t, options);
     await v.scan(qr);

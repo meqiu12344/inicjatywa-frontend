@@ -365,6 +365,13 @@ function GateScanner({ eventId }: { eventId: number }) {
       setErrorMessage('');
       setTicketDetails(null);
 
+      const warning = gate.gateTokenWarning(code, token);
+      if (warning) {
+        setErrorMessage(warning);
+        setPhase('error');
+        return;
+      }
+
       const askForDocument = (type?: string, documentName?: string, tid?: string, offline = false, price?: string) => {
         if (typeof type !== 'string' || !type.trim() || typeof documentName !== 'string' ||
             !documentName.trim() || typeof tid !== 'string' || !tid || decision || gate.getDeviceToken(eventId) !== token) {
@@ -790,6 +797,7 @@ function GateScanner({ eventId }: { eventId: number }) {
         <div className="bg-gray-800 px-4 py-3 flex gap-2 z-10 border-b border-gray-700">
           <input
             value={manualCode}
+            autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
             onChange={(e) => setManualCode(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && !e.repeat && handleManualSubmit()}
             placeholder="Wpisz kod biletu..."
