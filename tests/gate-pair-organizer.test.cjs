@@ -44,7 +44,7 @@ async function setup(t) {
       useMutation: () => ({}),
       useQuery(opts) {
         state.interval = opts.refetchInterval();
-        return { data: { devices: state.devices, recent_scans: [], recent_conflicts: [] } };
+        return { dataUpdatedAt: state.receivedAt, data: { ...state.schedule, devices: state.devices, recent_scans: [], recent_conflicts: [] } };
       },
     },
     '@/lib/api/client': { apiClient: { async post(url, data, config) {
@@ -65,6 +65,7 @@ async function setup(t) {
     });
     return exports;
   }
+  mocks['@/lib/gate/useGateExpiry'] = load(compile(path.relative(folder, path.resolve('src/lib/gate/useGateExpiry.ts'))));
   mocks['./GatePairing'] = load(panel);
   const Page = load(page).default;
   state.render = (eventId = '123') => React.act(async () => root.render(React.createElement(Page, { params: { eventId } })));
@@ -121,6 +122,25 @@ test('kod tylko dla nieużywanej bramki znika po trzech minutach i przy zmianie 
   s.user = 6;
   await s.render();
   assert.equal(document.querySelector('canvas'), null);
+});
+
+test('czas serwera zamyka parowanie i tworzenie bramek, a potem kończy synchronizację', async t => {
+  const s = await setup(t);
+  s.devices = [device];
+  s.receivedAt = Date.now();
+  s.schedule = { entry_closes_at: '2030-07-12T10:01:00Z', server_time: '2030-07-12T10:00:00Z', sync_until: '2030-07-12T22:01:00Z' };
+  await s.render();
+  await s.click('Połącz telefon');
+  assert.ok(document.querySelector('canvas'));
+  await s.advance(61000);
+  await s.render();
+  assert.match(s.text(), /Dostęp do bramek wygasł/);
+  assert.match(s.text(), /Zablokuj synchronizację/);
+  assert.doesNotMatch(s.text(), /Połącz telefon|Utwórz bramkę/);
+  assert.equal(document.querySelector('canvas, a[href*="skaner"]'), null);
+  await s.advance(12 * 3600000);
+  await s.render();
+  assert.doesNotMatch(s.text(), /Zablokuj synchronizację/);
 });
 
 test('obcy lub spóźniony kod nie trafia do QR po zmianie wydarzenia', async t => {

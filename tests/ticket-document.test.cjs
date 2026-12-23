@@ -45,6 +45,7 @@ test('organizator sam zaznacza dokument, może go usunąć do pierwszego zamówi
     'next/navigation': { useRouter: () => ({}) }, 'next/link': props => React.createElement('a', props),
     '@/app/bilety/TicketDocument': controls,
     '@/stores/authStore': { useAuthStore: () => ({ isAuthenticated: true, user: { id: 5 } }), useHydration: () => true },
+    '@/lib/gate/useGateExpiry': { useGateExpiry: () => ({ expired: false, canSync: false }) },
     '@/lib/ticketSales': { canConfigureTickets: () => true, supportsTicketMode: () => false,
       warsawTime: () => null, MIN_NEW_TICKET_PRICE: 2 },
     '@/lib/api/client': { apiClient: {

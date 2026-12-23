@@ -57,6 +57,7 @@ function setup(t) {
       s.query = options;
       return { ...s.result, refetch: async () => { s.refreshes++; } };
     } },
+    '@/lib/gate/useGateExpiry': { useGateExpiry: data => ({ expired: !!data?.gates_expired, canSync: true }) },
     '@/lib/api/client': { apiClient: { async get(url, options) {
       s.requests.push({ url, options });
       return { data: s.result.data };
@@ -175,6 +176,16 @@ test('przerwa w połączeniu oznacza stare dane, filtr ukrywa wejścia tylko na 
   assert.match(s.text(), /ostatnie dostępne dane|nieaktualne/);
   assert.match(s.text(), /Koncert kolęd/);
   assert.equal(s.query.enabled({ state: s.result }), true);
+});
+
+test('po zamknięciu bramek organizator zachowuje podgląd zgłoszonych wejść', async t => {
+  const s = setup(t);
+  s.result.data.gates_expired = true;
+  await s.render();
+  assert.match(s.text(), /Dostęp do bramek wygasł/);
+  assert.match(s.text(), /wcześniejszych skanów offline/);
+  assert.match(s.text(), /FoyerDostęp wygasł/);
+  assert.match(s.text(), /Wejścia według bramek/);
 });
 
 test('wydarzenie bez biletów, bramek i skanów nie wyświetla nieprawidłowych wartości', async t => {
