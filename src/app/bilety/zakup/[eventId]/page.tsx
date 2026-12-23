@@ -11,7 +11,7 @@ import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 import { formatPln, pluralPl } from '@/lib/utils/polish';
 import {
-  basketKey, basketTotal, checkoutBlock, minimumOrderMessage, paymentNotice, selectionLimit, ticketLimit,
+  basketKey, basketProblem, basketTotal, checkoutBlock, MAX_PER_TICKET_TYPE, paymentNotice, selectionLimit, ticketLimit,
   currentTicketTerms, warsawTime, TICKET_SALES_ENABLED, type SaleTicket,
 } from '@/lib/ticketSales';
 import { SalesPaused } from '../SalesPaused';
@@ -52,13 +52,12 @@ export default function EventTicketsPage({ params }: Props) {
     price: tt.price,
   })).filter(item => item.quantity > 0), [data, quantities]);
   const total = basketTotal(items);
-  const minimumMessage = data && minimumOrderMessage(data.checkout_mode, total);
+  const problem = data && items.length ? basketProblem(items, data) : null;
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
-  const exceedsCapacity = data?.remaining_capacity != null && count > data.remaining_capacity;
-  // Nie zmniejszaj w tle zamówienia do dostępnej liczby biletów.
+  // Usunięty typ znika z katalogu, ale nie może po cichu zniknąć z zamówienia.
   const staleSelection = !!data && Object.entries(quantities).some(([id, quantity]) => {
     const ticket = data.ticket_types.find(tt => tt.id === Number(id));
-    return quantity > 0 && (!ticket || quantity > ticketLimit(ticket));
+    return quantity > 0 && !ticket;
   });
 
   const getSalesStatusLabel = (tt: SaleTicket) => {
@@ -102,15 +101,15 @@ export default function EventTicketsPage({ params }: Props) {
 
   const handleQuantityChange = (ticket: SaleTicket, value: number) => {
     if (!data) return;
-    const limit = selectionLimit(ticket, data.remaining_capacity, items);
+    // Pokaż przekroczony limit zamiast samodzielnie zmieniać liczbę zamawianych biletów.
     setQuantities((prev) => ({
       ...prev,
-      [ticket.id]: Math.max(0, Math.min(limit, Math.trunc(value) || 0)),
+      [ticket.id]: Number.isFinite(value) ? Math.max(0, value) : 0,
     }));
   };
 
   const handleProceed = () => {
-    if (!user || !data || blocked || minimumMessage || exceedsCapacity || staleSelection || !items.length || isFetching || isError) return;
+    if (!user || !data || blocked || problem || staleSelection || !items.length || isFetching || isError) return;
     try {
       sessionStorage.setItem(basketKey(resolvedParams.eventId, user.id), JSON.stringify({
         items, checkout_key: crypto.randomUUID(),
@@ -177,7 +176,7 @@ export default function EventTicketsPage({ params }: Props) {
                         )}
                         <TicketDocumentNotice name={tt.required_document} />
                         <div aria-live="polite" className="text-sm text-gray-500 mt-1">
-                          Dostępne: {tt.quantity_available} · Limit na zamówienie: {tt.max_per_order}
+                          Dostępne: {tt.quantity_available} · Limit na zamówienie: {Math.min(tt.max_per_order, MAX_PER_TICKET_TYPE)}
                         </div>
                         {!tt.is_on_sale && (
                           <div className="text-xs text-amber-700 mt-2">
@@ -195,7 +194,7 @@ export default function EventTicketsPage({ params }: Props) {
                           value={quantities[tt.id] || 0}
                           onChange={(e) => handleQuantityChange(tt, Number(e.target.value))}
                           className="w-20 border rounded-md px-2 py-1"
-                          disabled={!!blocked || (!quantities[tt.id] && selectionLimit(tt, data.remaining_capacity, items) <= 0)}
+                          disabled={!!blocked || (!quantities[tt.id] && ticketLimit(tt) <= 0)}
                         />
                       </div>
                     </div>
@@ -211,15 +210,14 @@ export default function EventTicketsPage({ params }: Props) {
                       Dostępność wybranych biletów się zmieniła. Sprawdź liczbę biletów lub{' '}
                       <button type="button" className="underline" onClick={() => setQuantities({})}>wyczyść wybór</button>.
                     </p>
-                  ) : !blocked && exceedsCapacity && (
-                    <p role="alert" className="text-sm text-amber-800">Dostępność miejsc się zmieniła. Zmniejsz liczbę biletów.</p>
+                  ) : !blocked && problem && (
+                    <p role="alert" className="text-sm text-amber-800">{problem}</p>
                   )}
-                  {!blocked && minimumMessage && <p className="text-sm text-amber-800">{minimumMessage}</p>}
                 </div>
                 {!blocked && (
                   <button
                     onClick={handleProceed}
-                    disabled={!items.length || !!minimumMessage || exceedsCapacity || staleSelection || isFetching}
+                    disabled={!items.length || !!problem || staleSelection || isFetching}
                     className="btn-primary"
                   >
                     Przejdź do podsumowania

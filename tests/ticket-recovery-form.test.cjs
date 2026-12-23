@@ -60,6 +60,23 @@ test('formularz po utracie odpowiedzi najpierw sprawdza zamówienie, również p
   const render = key => React.act(async () => root.render(React.createElement(Checkout, { key, params: {eventId:'4'} })));
   const click = () => React.act(async () => node.querySelector('button').click());
   try {
+    const saved = sessionStorage.getItem(key);
+    const originalType = catalog.ticket_types[0];
+    for (const [lines, quantity, price, message] of [
+      [51, 1, '10.00', /50 rodzajów/],
+      [2, 1, '500000.00', /999 999,99 zł/],
+      [1, 2, '10.00', /Normalny.*limit.*1/],
+    ]) {
+      catalog.ticket_types = Array.from({ length: lines }, (_, n) => ({ ...originalType, id: n + 2, price }));
+      const items = catalog.ticket_types.map(t => ({ ticket_type_id: t.id, quantity, price }));
+      sessionStorage.setItem(key, JSON.stringify({ checkout_key: original, items }));
+      await render('invalid-' + lines);
+      assert.match(node.textContent, message);
+      assert.equal(node.querySelector('form'), null);
+      assert.equal(calls.length, 0);
+    }
+    catalog.ticket_types = [originalType];
+    sessionStorage.setItem(key, saved);
     await render('first');
     await click();
     assert.equal(JSON.parse(sessionStorage.getItem(key)).attempted, true);
