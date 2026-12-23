@@ -276,6 +276,55 @@ test('a late response cannot restore a refunded ticket or reopen a disconnected 
   assert.equal(gate.getCachedManifest(42), null);
 });
 
+for (const result of ['invalid', 'unpaid']) {
+  test(`odmowa online (${result}) blokuje poprzednią listę po restarcie i spóźnionej odpowiedzi z innej karty`, async () => {
+    const { gate, open, apiClient, list, qr, time, values } = device();
+    const old = await gate.fetchManifest(42, 'test');
+    let release;
+    apiClient.get = () => new Promise(resolve => { release = resolve; });
+    const other = open();
+    const refresh = other.fetchManifest(42, 'test');
+    time.now += 1_000;
+    const delayed = list('old');
+    time.now += 1_000;
+    apiClient.post = async () => {
+      throw { response: { status: 409, data: { result, admit: false, is_duplicate: false,
+        received_at: new Date(time.now).toISOString(), ticket: { code: 'MANUAL' } } } };
+    };
+    const denied = await gate.scan(42, result === 'invalid' ? qr('old') : 'MANUAL', { online: true });
+    assert.equal(denied.result, result);
+    release({ data: delayed });
+    await assert.rejects(refresh, other.SupersededRefresh);
+    const fresh = open();
+    assert.equal(fresh.getCachedManifest(42), null);
+    values.set('gate_manifest_42', JSON.stringify(old));
+    assert.equal((await fresh.scan(42, qr('old'), { online: false })).admit, false);
+    assert.equal(fresh.getQueueLength(42), 0);
+    apiClient.get = async () => ({ data: delayed });
+    await assert.rejects(fresh.fetchManifest(42, 'test'), fresh.SupersededRefresh);
+    time.now += 1_000;
+    apiClient.get = async () => ({ data: list('new') });
+    await fresh.fetchManifest(42, 'test');
+    assert.equal((await fresh.scan(42, qr('old'), { online: false })).admit, false);
+    assert.equal((await fresh.scan(42, qr('new'), { online: false })).admit, true);
+  });
+}
+
+test('prośba o dokument zachowuje listę i pozwala potwierdzić dokument po utracie sieci', async () => {
+  const { gate, apiClient, list, qr } = device();
+  const rule = { type: 'Ulgowy', required_document: 'Legitymacja' };
+  const code = qr('discount');
+  apiClient.get = async () => ({ data: { ...list(), document_checks: { discount: rule } } });
+  await gate.fetchManifest(42, 'test');
+  apiClient.post = async () => {
+    throw { response: { status: 409, data: { result: 'document_required', ticket: { ...rule, tid: 'discount' } } } };
+  };
+  const prompt = await gate.scan(42, code, { online: true });
+  assert.equal(prompt.result, 'document_required');
+  assert.equal((await gate.scan(42, code, { online: false, confirmation: { ...prompt.ticket, code } })).admit, true);
+  assert.equal(gate.getQueue(42)[0].document_verified, true);
+});
+
 test('after reconciling duplicate and rejected scans only anonymous conflict totals survive a reload', async () => {
   const { gate, open, apiClient, list, qr, values } = device();
   apiClient.get = async () => ({ data: list('one', 'two') });

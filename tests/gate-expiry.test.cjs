@@ -216,6 +216,32 @@ test('odpowiedź 410 na synchronizację nie usuwa skanów, także przy błędnym
   assert.equal(p.gate.getDeviceToken(42), null);
 });
 
+test('po 410 sama odmowa pozostaje w wyborze wydarzenia i trafia do organizatora bez tokenu', async t => {
+  const p = await phone(t);
+  const refusal = { ...queued, mode: 'offline', event_id: 42, reason: 'missing_document' };
+  const saved = JSON.stringify([refusal]);
+  localStorage.setItem('gate_refusals_42', saved);
+  p.apiClient.post = async () => { throw p.gone; };
+  await p.gate.reconcile(42);
+  assert.equal(p.gate.getDeviceToken(42), null);
+  assert.equal(localStorage.getItem('gate_refusals_42'), saved);
+  assert.equal(localStorage.getItem('gate_queue_42'), null);
+  await p.mount(loadPicker);
+  assert.match(p.main.textContent, /Przekaż skany do sprawdzenia/);
+  assert.equal(p.main.querySelector('a').getAttribute('href'), '/bilety/skaner/42');
+  const reopened = p.open();
+  p.apiClient.post = async (path, body, config) => {
+    assert.equal(path, '/tickets/organizer/event/42/gates/refuse/');
+    assert.equal(config.headers, undefined);
+    assert.equal(body.client_nonce, refusal.client_nonce);
+    return { data: { recorded: true, conflict: true, result: body.reason, client_nonce: body.client_nonce } };
+  };
+  assert.equal((await reopened.handoff(42)).refusalConflicts, 1);
+  await act(() => window.dispatchEvent(new window.Event('storage')));
+  assert.equal(p.main.querySelectorAll('a').length, 0);
+  assert.equal(reopened.getQueueLength(42), 0);
+});
+
 test('końcowe potwierdzenie serwera zamyka bramkę nawet przed odświeżeniem listy', async t => {
   const p = await phone(t, { pending: true });
   assert.equal((await p.gate.reconcile(42)).synced, 1);

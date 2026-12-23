@@ -183,7 +183,7 @@ test('Confirmation requires an owner-scoped request and hides cached order detai
     const { PaymentResult } = load('app/bilety/zakup/PaymentResult.tsx', {
       'next/navigation': { useSearchParams: () => read(success).searchParams }, 'next/link': link,
       '@/stores/authStore': { useHydration: () => true, useAuthStore: () => ({ user: { id: 33 }, isAuthenticated: authenticated }) },
-      '@/lib/ticketSales': { latePaymentState() {}, isRefundPending() {}, isAwaitingPayment() {} },
+      '@/lib/ticketSales': { latePaymentState() {}, isRefundPending() {}, isAwaitingPayment() {}, hasDisputeHold() { return false; } },
       '@tanstack/react-query': { useQueryClient: () => ({}), useQuery: config => {
         options = config;
         return { data, isError: denied };

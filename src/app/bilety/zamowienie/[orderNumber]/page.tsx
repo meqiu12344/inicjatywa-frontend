@@ -8,7 +8,7 @@ import { FileText } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-import { canRefundOrder, isAwaitingPayment, isRefundPending, latePaymentState, refundState, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
+import { canRefundOrder, DISPUTE_HOLD_MESSAGE, hasDisputeHold, isAwaitingPayment, isRefundPending, latePaymentState, refundState, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
 import { LatePaymentNotice } from '../../LatePaymentNotice';
 import { RefundNotice } from '../../RefundNotice';
 import { PurchaseTerms } from '../../PurchaseTerms';
@@ -106,7 +106,9 @@ export default function OrderDetailsPage({ params }: Props) {
                 Numer zamówienia: <span className="font-semibold">{data.order_number}</span>
               </div>
               
-              {refundState(data) ? (
+              {hasDisputeHold(data) ? (
+                <p role="status" className="rounded-lg bg-amber-50 p-4 text-amber-950">{DISPUTE_HOLD_MESSAGE}</p>
+              ) : refundState(data) ? (
                 <RefundNotice value={data} />
               ) : isAwaitingPayment(data.status) ? (
                 <div className="space-y-2">
@@ -167,12 +169,12 @@ export default function OrderDetailsPage({ params }: Props) {
                   {data.tickets.map((t) => (
                     <li key={t.ticket_code}>
                       {t.ticket_type.name}
-                      {['used', 'refunded', 'valid', 'refund_pending'].includes(t.status) && (
+                      {['used', 'refunded', 'valid', 'refund_pending', 'dispute_hold'].includes(t.status) && (
                         <Link className="ml-2 text-indigo-600 underline" href={`/bilety/${t.ticket_code}`}>{t.ticket_code}</Link>
                       )}
                       {t.status === 'used' && ' · Wykorzystany'}
                       {t.status === 'refunded' && ' · Zwrócony'}
-                      <TicketDocumentNotice name={t.ticket_type.required_document} />
+                      {t.status === 'dispute_hold' ? ' · Wejście wstrzymane' : <TicketDocumentNotice name={t.ticket_type.required_document} />}
                     </li>
                   ))}
                 </ul>

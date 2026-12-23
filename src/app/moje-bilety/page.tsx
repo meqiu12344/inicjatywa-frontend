@@ -27,7 +27,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
-import { canRefundOrder, isAwaitingPayment, isRefundPending, latePaymentState, ticketQrPayload, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
+import { canRefundOrder, DISPUTE_HOLD_MESSAGE, isAwaitingPayment, isRefundPending, latePaymentState, ticketQrPayload, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
 import { formatPln } from '@/lib/utils/polish';
 import { LatePaymentNotice } from '@/app/bilety/LatePaymentNotice';
 import { PendingOrderActions } from '@/app/bilety/PendingOrderActions';
@@ -43,7 +43,7 @@ interface UserTicket extends RefundEligibility {
   qr_code?: string | null;
   order_number: string;
   order_status?: 'pending' | 'processing' | 'paid' | 'cancelled' | 'refunded' | 'partially_refunded' | 'failed';
-  status: 'valid' | 'used' | 'expired' | 'cancelled' | 'refund_pending' | 'refunded';
+  status: 'valid' | 'used' | 'expired' | 'cancelled' | 'refund_pending' | 'refunded' | 'dispute_hold';
   purchase_date: string;
   used_at: string | null;
   quantity?: number;
@@ -70,7 +70,7 @@ interface UserTicket extends RefundEligibility {
 interface PendingOrderTicket {
   id: number;
   ticket_code: string;
-  status: 'pending' | 'valid' | 'used' | 'cancelled' | 'refund_pending' | 'refunded';
+  status: 'pending' | 'valid' | 'used' | 'cancelled' | 'refund_pending' | 'refunded' | 'dispute_hold';
   ticket_type: {
     id: number;
     name: string;
@@ -114,7 +114,7 @@ const TICKETS_PER_PAGE = 6;
 function belongsInUpcoming(ticket: UserTicket) {
   const active = ticket.event.entry_closes_at === undefined
     ? isFuture(parseISO(ticket.event.start_date)) : !entryEnded(ticket.event);
-  return active && (ticket.status === 'valid' || isRefundPending(ticket));
+  return active && (ticket.status === 'valid' || ticket.status === 'dispute_hold' || isRefundPending(ticket));
 }
 
 export default function MyTicketsPage() {
@@ -388,6 +388,8 @@ export default function MyTicketsPage() {
           className: 'bg-red-500/20 text-red-400 border border-red-500/30',
           icon: XCircle,
         };
+      case 'dispute_hold':
+        return { text: 'Wejście wstrzymane', className: 'bg-amber-500/20 text-amber-300 border border-amber-500/30', icon: AlertCircle };
       case 'refund_pending':
         return {
           text: 'Bilet zablokowany',
@@ -716,13 +718,19 @@ export default function MyTicketsPage() {
                         </div>
                       </div>
 
-                      <TicketDocumentNotice name={ticket.ticket_type.required_document} dark />
-                      <RefundNotice value={ticket} dark />
+                      {ticket.status === 'dispute_hold' ? (
+                        <p role="status" className="mt-3 text-sm text-amber-200">{DISPUTE_HOLD_MESSAGE}</p>
+                      ) : (
+                        <>
+                          <TicketDocumentNotice name={ticket.ticket_type.required_document} dark />
+                          <RefundNotice value={ticket} dark />
+                        </>
+                      )}
                       <div className="mt-3 flex flex-wrap gap-3 text-sm text-amber-300">
                         <Link className="hover:underline" href={`/bilety/${ticket.ticket_code}`}>Szczegóły biletu</Link>
                         <Link className="hover:underline" href={`/bilety/zamowienie/${ticket.order_number}`}>Szczegóły zamówienia</Link>
                       </div>
-                      {isUpcoming && <p className="text-sm text-slate-300">{entryWindowLabel(ticket.event)}</p>}
+                      {isUpcoming && ticket.status !== 'dispute_hold' && <p className="text-sm text-slate-300">{entryWindowLabel(ticket.event)}</p>}
                       {ticket.status === 'used' && warsawTime(ticket.used_at) && (
                         <p className="mt-2 text-sm text-gray-300">Wejście {warsawTime(ticket.used_at)} (czas polski)</p>
                       )}
@@ -899,8 +907,9 @@ export default function MyTicketsPage() {
                   </>
                 ) : sync.current ? (
                   <div className="text-center text-slate-200" role="status">
-                    <RefundNotice value={selectedTicket} dark />
-                    {selectedTicket.status === 'used' ? 'Bilet wykorzystany' :
+                    {selectedTicket.status !== 'dispute_hold' && <RefundNotice value={selectedTicket} dark />}
+                    {selectedTicket.status === 'dispute_hold' ? DISPUTE_HOLD_MESSAGE :
+                      selectedTicket.status === 'used' ? 'Bilet wykorzystany' :
                       entryEnded(selectedTicket.event) ? 'Bilet wygasł' : 'Kod QR jest niedostępny.'}
                   </div>
                 ) : null}
@@ -921,7 +930,7 @@ export default function MyTicketsPage() {
                     </div>
                     <span>{ticketStartLabel(selectedTicket.event)}</span>
                   </div>
-                  <p className="text-sm text-slate-300">{entryWindowLabel(selectedTicket.event)}</p>
+                  {selectedTicket.status !== 'dispute_hold' && <p className="text-sm text-slate-300">{entryWindowLabel(selectedTicket.event)}</p>}
                   {selectedTicket.event.location && (
                     <div className="flex items-center gap-3 text-gray-300">
                       <div className="p-2 bg-amber-500/20 rounded-lg">
@@ -939,7 +948,7 @@ export default function MyTicketsPage() {
                     <span className="text-gray-400">Typ biletu</span>
                     <span className="text-white font-medium">{selectedTicket.ticket_type.name}</span>
                   </div>
-                  <TicketDocumentNotice name={selectedTicket.ticket_type.required_document} dark />
+                  {selectedTicket.status !== 'dispute_hold' && <TicketDocumentNotice name={selectedTicket.ticket_type.required_document} dark />}
                   {selectedTicket.quantity && selectedTicket.quantity > 1 && (
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-400">Ilość</span>

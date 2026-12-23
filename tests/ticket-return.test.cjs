@@ -45,9 +45,9 @@ test('potwierdzenie zawiera przyjęty termin, miejsce i opis, a wcześniejsza we
 });
 const nr='TKT-20261221-X1234';
 const sample={order_number:nr,event:{title:'Wydarzenie testowe',id:111},status:'paid',tickets:[{status:'valid'}]};
-function render(status,{login=true,number=nr,error=false,other=false,refund}={}){
+function render(status,{login=true,number=nr,error=false,other=false,refund,tickets=sample.tickets}={}){
   let options;
-  const data=status?{...sample,status,refund_summary:refund}:undefined;
+  const data=status?{...sample,status,tickets,refund_summary:refund}:undefined;
   const {PaymentResult}=load('src/app/bilety/zakup/PaymentResult.tsx',{
     'next/navigation':{useSearchParams:()=>new URLSearchParams({order_number:number})},
     'next/link':{__esModule:true,default:props=>React.createElement('a',props)},
@@ -68,6 +68,14 @@ test('Potwierdzona płatność testowa, zamówienie i oba odnośniki',async()=>{
   assert.equal(options.enabled,true);
   assert.equal((await options.queryFn()).order_number,nr);
   for(const s of ['Zakup udany!','Testowa płatność została potwierdzona','Nie pobraliśmy pieniędzy','Wydarzenie testowe','href="/moje-bilety"','href="/bilety/zamowienie/'+nr+'"'])assert.ok(html.includes(s),s);
+});
+test('spór o płatność wstrzymuje wejście i blokuje zwrot całego zamówienia',()=>{
+  const tickets=[{status:'valid'},{status:'dispute_hold',qr_code:null}];
+  const {html}=render('paid',{tickets});
+  assert.match(html,/Wejście wstrzymane. Skontaktuj się z obsługą./);
+  assert.doesNotMatch(html,/Zakup udany|Płatność została potwierdzona/);
+  assert.equal(sales.ticketQrPayload(tickets[1]),null);
+  assert.equal(sales.canRefundOrder({status:'paid',can_refund:true,refund_deadline:'2099-01-01T10:00:00+01:00',tickets}),false);
 });
 test('Powrót po zalogowaniu zachowuje numer',()=>{
   const {html,options}=render(null,{login:false});

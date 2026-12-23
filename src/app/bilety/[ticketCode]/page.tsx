@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { Calendar, MapPin, QrCode } from 'lucide-react';
 import { ticketStartLabel } from '@/lib/ticketTime';
 import { ticketQrUrl } from '@/lib/ticketQr';
-import { isRefundPending, ticketQrPayload, warsawTime, type RefundInfo } from '@/lib/ticketSales';
+import { DISPUTE_HOLD_MESSAGE, isRefundPending, ticketQrPayload, warsawTime, type RefundInfo } from '@/lib/ticketSales';
 import { apiClient } from '@/lib/api/client';
 import { entryEnded, entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
 import { useTicketDeadlines } from '@/app/bilety/useTicketDeadlines';
@@ -123,8 +123,10 @@ export default function TicketViewPage({ params }: Props) {
             <div role="alert">Nie udało się pobrać biletu. <button className="underline" onClick={() => refetch()}>Spróbuj ponownie</button></div>
           ) : data && !isError ? (
             <div className="space-y-4">
-              <RefundNotice value={data} />
-              {isRefundPending(data) ? null : data.status === 'used' || data.status === 'refunded' ? (
+              {data.status !== 'dispute_hold' && <RefundNotice value={data} />}
+              {data.status === 'dispute_hold' ? (
+                <p role="status" className="rounded-lg bg-amber-50 p-4 text-amber-950">{DISPUTE_HOLD_MESSAGE}</p>
+              ) : isRefundPending(data) ? null : data.status === 'used' || data.status === 'refunded' ? (
                 <div role="status" className="rounded-lg bg-slate-100 p-4 text-slate-800">
                   <p className="font-semibold">{data.status === 'used' ? 'Bilet wykorzystany' : 'Bilet unieważniony'}</p>
                   {data.status === 'used' && warsawTime(data.used_at) && <p>Wejście {warsawTime(data.used_at)} (czas polski)</p>}
@@ -154,12 +156,12 @@ export default function TicketViewPage({ params }: Props) {
               )}
               <div className="text-lg font-semibold text-gray-900">{data.event.title}</div>
               <p>{data.ticket_type.name}{warsawTime(data.purchase_date) && ` · Zakup ${warsawTime(data.purchase_date)} (czas polski)`}</p>
-              <TicketDocumentNotice name={data.ticket_type.required_document} />
+              {data.status !== 'dispute_hold' && <TicketDocumentNotice name={data.ticket_type.required_document} />}
               <Link className="block text-indigo-600 underline" href={`/bilety/zamowienie/${data.order_number}`}>Szczegóły zamówienia</Link>
               <div className="text-gray-600 flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-indigo-500" />
                 {ticketStartLabel(data.event)}
-                <span className="block text-sm">{entryWindowLabel(data.event)}</span>
+                {data.status !== 'dispute_hold' && <span className="block text-sm">{entryWindowLabel(data.event)}</span>}
               </div>
               {data.event.location && (
                 <div className="text-gray-600 flex items-center gap-2">

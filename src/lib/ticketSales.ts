@@ -141,6 +141,13 @@ export function isPayoutPilot(data: OrganizerPayouts) {
     && data.connect_mode === 'stripe_live' && data.stripe_available === true;
 }
 
+// Widok istniejącego konta nie przyznaje uprawnień do konfiguracji Stripe ani do sprzedaży.
+export function payoutHistoryOnly(data: OrganizerPayouts) {
+  if (data.connect_mode !== 'disabled' || data.stripe_available !== false || data.payout_account?.connected !== true) return false;
+  return (TICKET_PILOT_ORIGIN && (data.checkout_mode === 'disabled' || data.checkout_mode === 'stripe_live'))
+    || (TICKET_TEST_ENABLED && (data.checkout_mode === 'disabled' || data.checkout_mode === 'stripe_test'));
+}
+
 function activePayout(account: OrganizerPayouts['payout_account']) {
   return account?.connected === true && account.is_ready === true && account.details_submitted === true
     && account.charges_enabled === true && account.payouts_enabled === true;
@@ -386,6 +393,12 @@ export function isRefundPending(value?: RefundInfo & { status: string; tickets?:
   // Zamówienie pozostaje opłacone do czasu potwierdzenia zwrotu przez Stripe.
   return value?.refund_summary?.status === 'processing' || value?.status === 'refund_pending'
     || value?.tickets?.some(ticket => ticket.status === 'refund_pending') === true;
+}
+
+export const DISPUTE_HOLD_MESSAGE = 'Wejście wstrzymane. Skontaktuj się z obsługą.';
+
+export function hasDisputeHold(order?: { tickets?: { status: string }[] }) {
+  return order?.tickets?.some(ticket => ticket.status === 'dispute_hold') === true;
 }
 
 export function ticketQrPayload(ticket?: { status: string; order_status?: string; qr_code?: string | null }) {

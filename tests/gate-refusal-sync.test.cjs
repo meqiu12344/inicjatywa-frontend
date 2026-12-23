@@ -89,6 +89,53 @@ test('no removal without exact acknowledgement, recovery uses organizer refusal 
   assert.equal(gate.getQueueLength(42), 0);
 });
 
+test('a ticket becoming invalid during a document check cannot be admitted from the old list', async t => {
+  const { gate, apiClient, decision, navigator, code } = await setup(t);
+  navigator.onLine = true;
+  apiClient.post = async () => { throw { response: { status: 409 } }; };
+  await assert.rejects(gate.refuseEntry(42, { ...decision, offline: false }, 'missing_document', 'attempt-5'));
+  assert.equal((await gate.scan(42, code, { online: false, confirmation: decision })).admit, false);
+  assert.equal(gate.getQueueLength(42), 0);
+});
+
+for (const transfer of [false, true]) {
+  test((transfer ? 'handoff' : 'sync') + ' retires a refusal conflict only after a matching durable receipt', async t => {
+    const { gate, apiClient, localStorage, decision } = await setup(t);
+    await gate.refuseEntry(42, decision, 'missing_document', 'attempt-4');
+    if (transfer) gate.clearDeviceToken(42);
+    const sync = () => transfer ? gate.handoff(42) : gate.reconcile(42);
+    const receipt = { recorded: true, conflict: true, result: 'missing_document', client_nonce: 'attempt-4' };
+    for (const status of [409, 410]) {
+      apiClient.post = async () => { throw { response: { status, data: receipt } }; };
+      await sync();
+      assert.equal(gate.getQueueLength(42), 1);
+    }
+    for (const change of [{ recorded: false }, { result: 'invalid_document' }, { client_nonce: 'other' }, { conflict: 'yes' }]) {
+      apiClient.post = async () => ({ data: { ...receipt, ...change } });
+      await sync();
+      assert.equal(gate.getQueueLength(42), 1);
+      assert.equal(gate.conflicts(42).refusalConflicts, undefined);
+    }
+    apiClient.post = async (path, body) => {
+      assert.equal(path, transfer ? '/tickets/organizer/event/42/gates/refuse/' : '/tickets/gate/refuse/');
+      assert.equal(body.client_nonce, receipt.client_nonce);
+      return { data: receipt };
+    };
+    const result = await sync();
+    assert.equal(result.refusalConflicts, 1);
+    assert.equal(result.synced, 1);
+    assert.equal(result.review, 0);
+    assert.equal(gate.getQueueLength(42), 0);
+    assert.equal(gate.getCachedManifest(42), null);
+    assert.equal(localStorage.getItem('gate_refusals_42'), null);
+    await sync();
+    assert.equal(gate.conflicts(42).refusalConflicts, 1);
+    assert.deepEqual(JSON.parse(localStorage.gate_conflicts_42), { duplicates: 0, rejected: 0, refusalConflicts: 1 });
+    gate.dismissConflicts(42);
+    assert.equal(gate.conflicts(42).refusalConflicts, undefined);
+  });
+}
+
 test('a changed gate, invalid QR, token or unsupported reason never enters the offline refusal queue', async t => {
   const { gate, decision, calls } = await setup(t);
   for (const change of [{code:'broken'}, {tid:'unknown'}, {code:decision.token}, {token:'different'}]) {

@@ -12,7 +12,9 @@ interface Review {
   ticket: string | null;
   scanned_at: string;
   received_at: string;
-  reason: 'handoff' | 'clock';
+  reason: 'handoff' | 'clock' | 'late' | 'ref_late' | 'ref_used' | 'ref_pay';
+  refusal?: string;
+  conflict?: string;
   can_confirm: boolean;
   blocked_reason?: string;
   decision: 'pending' | Decision;
@@ -53,7 +55,7 @@ export function GateReviews({ eventId, userId }: { eventId: number; userId: numb
     },
     onSuccess: () => { if (!history && data?.pending.length === 1 && page > 1) setPage(page - 1); },
     onSettled: async () => {
-      await Promise.all(['gate-reviews', 'gate-devices'].map(key =>
+      await Promise.all(['gate-reviews', 'gate-devices', 'gate-refusals'].map(key =>
         queryClient.invalidateQueries({ queryKey: [key, String(eventId)] })
       ));
     },
@@ -61,6 +63,7 @@ export function GateReviews({ eventId, userId }: { eventId: number; userId: numb
   const decide = (row: Review, decision: Decision) => {
     const prompt = decision === 'confirmed'
       ? 'Potwierdzić wejście i oznaczyć bilet jako wykorzystany?'
+      : row.refusal ? 'Oznaczyć odmowę jako sprawdzoną? Status biletu pozostanie bez zmian.'
       : 'Odrzucić zapis skanu bez zmiany statusu biletu?';
     if (window.confirm(`${row.gate} · skan #${row.id} · ${when(row.scanned_at)}\n${prompt}`)) {
       resolve.mutate({ id: row.id, decision });
@@ -72,7 +75,7 @@ export function GateReviews({ eventId, userId }: { eventId: number; userId: numb
   return (
     <section id="sprawdzenie" className="mt-8 scroll-mt-24 rounded-xl border border-gray-200 bg-white p-4 text-sm">
       <h2 className="text-base font-semibold text-gray-900">Sprawdzenie skanów offline</h2>
-      <p className="mt-1 text-gray-600">Tutaj trafiają skany z odłączonych bramek i z niepewną godziną wejścia.
+      <p className="mt-1 text-gray-600">Tutaj trafiają spóźnione skany, wpisy z odłączonych bramek i odmowy wymagające sprawdzenia.
         Porównaj je z historią i zapytaj obsługę, kto wszedł. Godziny podano w czasie polskim.</p>
       <div className="my-3 flex flex-wrap gap-2">
         {['Do decyzji', 'Historia decyzji'].map((title, i) => <button key={title} type="button"
@@ -91,7 +94,11 @@ export function GateReviews({ eventId, userId }: { eventId: number; userId: numb
       <ul className="divide-y">{rows?.map(row => (
         <li key={row.id} className="space-y-1 py-3">
           <p className="font-semibold text-gray-900">#{row.id} · {row.gate || 'Nieznana bramka'} · {row.ticket || 'Nie rozpoznano biletu'}</p>
-          <p className="text-gray-700">{row.reason === 'clock' ? 'Niepewna godzina skanu' : 'Przekazano po odłączeniu bramki'}</p>
+          {row.refusal ? <div className="text-amber-900">
+            <p className="font-semibold">Odmowa · {row.refusal}</p>
+            <p>{row.conflict}</p>
+          </div> : <p className="text-gray-700">{row.reason === 'clock' ? 'Niepewna godzina skanu'
+            : row.reason === 'late' ? 'Spóźniona synchronizacja skanu' : 'Przekazano po odłączeniu bramki'}</p>}
           <p className="text-gray-600">Skan {when(row.scanned_at)} · odbiór {when(row.received_at)}</p>
           {row.decision === 'pending' ? (
             <>
@@ -102,12 +109,12 @@ export function GateReviews({ eventId, userId }: { eventId: number; userId: numb
                   onClick={() => decide(row, 'confirmed')}>Potwierdź wejście</button>}
                 <button type="button" disabled={resolve.isPending || isError}
                   className="rounded-lg border border-red-200 px-3 py-2 font-semibold text-red-700 disabled:opacity-50"
-                  onClick={() => decide(row, 'rejected')}>Odrzuć skan</button>
+                  onClick={() => decide(row, 'rejected')}>{row.refusal ? 'Oznacz odmowę jako sprawdzoną' : 'Odrzuć skan'}</button>
               </div>
             </>
           ) : (
             <p className={row.decision === 'confirmed' ? 'font-medium text-green-700' : 'font-medium text-red-700'}>
-              {row.decision === 'confirmed' ? 'Potwierdzono wejście' : 'Odrzucono skan'}{row.decided_at && ` · ${when(row.decided_at)}`}
+              {row.refusal ? 'Sprawdzono odmowę' : row.decision === 'confirmed' ? 'Potwierdzono wejście' : 'Odrzucono skan'}{row.decided_at && ` · ${when(row.decided_at)}`}
               {row.decided_by && ` · ${row.decided_by}`}
             </p>
           )}

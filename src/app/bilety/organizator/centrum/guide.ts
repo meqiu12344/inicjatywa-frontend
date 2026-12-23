@@ -1,5 +1,5 @@
 import {
-  canConfigureTickets, isPayoutPilot, organizerStripeReady, payoutState, supportsTicketMode,
+  canConfigureTickets, isPayoutPilot, organizerStripeReady, payoutHistoryOnly, payoutState, supportsTicketMode,
   TICKET_TEST_ENABLED, type OrganizerPayouts, type TicketCatalog,
 } from '@/lib/ticketSales';
 
@@ -58,9 +58,11 @@ function stripeStep(data: GuideData, account: Step): Step {
   if (account.state !== 'done') return { title, state: 'locked', detail: 'Najpierw potwierdź konto organizatora i adres e-mail.' };
   if (state === 'simulation') return { title, state: 'done', detail: 'W symulacji konto Stripe nie jest wymagane.' };
   if (state === 'disabled') {
+    const action = payoutHistoryOnly(data) ? { label: 'Historia rozliczeń', href } : undefined;
     if (organizerStripeReady(data)) {
-      return { title, state: 'done', detail: 'Płatności i wypłaty są aktywne na koncie Stripe.' };
+      return { title, state: 'done', detail: 'Płatności i wypłaty są aktywne na koncie Stripe.', action };
     }
+    if (action) return { title, state: 'locked', detail: 'Konfiguracja Stripe jest zamknięta. Nadal możesz sprawdzić stan konta i rozliczenia.', action };
     return { title, state: 'locked', detail: TICKET_TEST_ENABLED
       ? 'Połączenie ze Stripe jest chwilowo niedostępne. Odśwież postęp lub skontaktuj się z IK.'
       : 'Sprzedaż przez IK wymaga konta Stripe z aktywnymi płatnościami i wypłatami. Konfiguracja jest dostępna na zaproszenie IK.' };

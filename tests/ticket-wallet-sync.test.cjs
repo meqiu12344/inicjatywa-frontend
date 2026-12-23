@@ -116,6 +116,16 @@ async function setup(t, view) {
 }
 
 for (const [view, name] of [[Wallet, 'portfel'], [Detail, 'bilet']]) {
+  test(name + ' po wstrzymaniu wejścia ukrywa też wcześniej otwarty kod i instrukcje', async t => {
+    const server = await setup(t, view);
+    server.change('dispute_hold');
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => target.textContent.includes('Wejście wstrzymane. Skontaktuj się z obsługą.'));
+    assert.equal(qr(), null);
+    assert.equal(target.querySelector('button[aria-label="Kod QR"], a[href*="/bilety/zwrot/"]'), null);
+    assert.doesNotMatch(target.textContent, /Pobierz bilet|Pokaż ten kod|Legitymacja ucznia|Zwróć zamówienie/);
+  });
+
   test(name + ' po powrocie do karty wykrywa skan na drugim urządzeniu', async t => {
     const server = await setup(t, view);
     visibility(true);

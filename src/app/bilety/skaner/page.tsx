@@ -20,7 +20,7 @@ export default function ScannerHome() {
       try {
         // Zachowaj drogę do przekazania kolejki po usunięciu tokenu.
         const ids = new Set(Object.keys(window.localStorage)
-          .map(key => Number(/^gate_(?:token|queue)_([1-9]\d*)$/.exec(key)?.[1]))
+          .map(key => Number(/^gate_(?:token|queue|refusals)_([1-9]\d*)$/.exec(key)?.[1]))
           .filter(Number.isSafeInteger));
         for (const eventId of ids) {
           const { expired, nextCheck } = checkGateAccess(eventId);
