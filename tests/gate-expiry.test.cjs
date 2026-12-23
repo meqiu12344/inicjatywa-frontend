@@ -117,6 +117,21 @@ test('po uśpieniu telefonu nie można zatwierdzić dokumentu ani przejść do s
   assert.deepEqual(p.calls, ['/tickets/gate/scan/']);
 });
 
+test('wygaśnięcie bramki blokuje odmowę przy otwartym wyborze powodu', async t => {
+  const p = await phone(t);
+  p.online();
+  await p.mount();
+  await act(() => p.scan());
+  const button = name => [...p.main.querySelectorAll('button')].find(el => el.textContent.includes(name));
+  await act(() => button('Odmów wejścia').click());
+  await act(() => p.main.querySelector('[value=invalid_document]').click());
+  p.time.now = p.close;
+  await act(() => button('Zapisz odmowę').click());
+  assert.match(p.main.textContent, /Dostęp do bramki wygasł/);
+  assert.doesNotMatch(p.main.textContent, /Powód odmowy|Zapisano odmowę/);
+  assert.deepEqual(p.calls, ['/tickets/gate/scan/']);
+});
+
 test('po 30 minutach lista może wygasnąć wcześniej niż sam dostęp do bramki', async t => {
   const p = await phone(t, { close: start + 3600000 });
   p.time.now += 1800000;

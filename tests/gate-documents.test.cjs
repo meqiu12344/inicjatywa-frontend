@@ -54,6 +54,9 @@ function fixture({ online = false, organizer = false } = {}) {
       if (path === '/tickets/verify/') return { data: { ticket_code: 'abc', ticket_type: rule.type,
         required_document: rule.required_document } };
       if (path === '/tickets/mark-used/') return { data: { success: body.document_verified === true } };
+      if (path.endsWith('/refuse/')) {
+        return { data: { recorded: true, client_nonce: body.client_nonce, result: body.reason } };
+      }
       if (path.endsWith('reconcile/') || path.endsWith('scan-reviews/')) {
         return { data: { results: body.scans.map(item => ({ ...item, result: path.endsWith('reconcile/') ? 'admit' : 'review' })) } };
       }
@@ -89,7 +92,7 @@ async function view(t, options) {
   await act(() => root.render(React.createElement(Page, { params: { eventId: '42' } })));
   const button = text => [...main.querySelectorAll('button')].find(el => el.textContent.includes(text));
   const settled = async () => {
-    for (let i=0; i<100 && main.textContent.includes('Weryfikacja biletu'); ++i) {
+    for (let i=0; i<100 && /Weryfikacja biletu|Zapisywanie…/.test(main.textContent); ++i) {
       await act(() => new Promise(resolve => setTimeout(resolve, 5)));
     }
   };
@@ -136,11 +139,29 @@ for (const options of [{ online: true }, { online: false }, { online: true, orga
     assert.ok(!v.main.textContent.includes('SUKCES'));
     await v.scan('inny');
     await v.click('Odmów wejścia');
+    const dialogRefusal = v.main.querySelector('[role=dialog]');
+    assert.ok(dialogRefusal.textContent.includes('Powód odmowy'));
+    assert.ok(!dialogRefusal.querySelector('input:not([type=radio]),textarea'));
+    assert.deepEqual([...dialogRefusal.querySelectorAll('input')].map(i => i.value),
+      ['missing_document', 'invalid_document', 'no_entitlement']);
+    await act(() => dialogRefusal.querySelector('[value=missing_document]').click());
+    await v.click('Zapisz odmowę');
     assert.ok(v.main.textContent.includes('Odmowa wejścia'));
-    assert.equal(v.gate.getQueueLength(42), 0);
+    assert.match(v.main.textContent, /Brak dokumentu/);
+    assert.equal(v.gate.getQueueLength(42), options.online ? 0 : 1);
     assert.ok(!localStorage.getItem('gate_used_offline_42'));
-    assert.equal(v.calls.length, options.online ? 1 : 0);
-    if (options.online) assert.equal(v.calls[0].body.document_verified, undefined);
+    assert.equal(v.calls.length, options.online ? 2 : 0);
+    if (options.online) {
+      assert.equal(v.calls[0].body.document_verified, undefined);
+      assert.equal(v.calls[1].path, options.organizer ? '/tickets/organizer/event/42/gates/refuse/' : '/tickets/gate/refuse/');
+      assert.equal(v.calls[1].body.document_verified, undefined);
+      assert.equal(v.calls[1].body.reason, 'missing_document');
+      assert.ok(v.calls[1].body.client_nonce);
+      assert.ok(!JSON.stringify(v.calls[1].body).includes(rule.required_document));
+      assert.match(v.main.textContent, /Zapisano odmowę w historii/);
+    } else {
+      assert.match(v.main.textContent, /Odmowa zapisana na telefonie/);
+    }
     await v.click('Skanuj kolejny');
     await v.scan(qr);
     const confirm = v.button('Potwierdź i wpuść');
@@ -155,15 +176,18 @@ for (const options of [{ online: true }, { online: false }, { online: true, orga
       assert.equal(v.gate.getQueueLength(42), 0);
     } else {
       assert.equal(v.calls.length, 0);
-      assert.equal(v.gate.getQueueLength(42), 1);
+      assert.equal(v.gate.getQueueLength(42), 2);
       assert.equal(v.gate.getQueue(42)[0].document_verified, true);
       assert.ok(!JSON.stringify(v.gate.getQueue(42)).includes(rule.required_document));
       await v.click('Skanuj kolejny');
       await v.scan(qr);
       assert.match(v.main.textContent, /już zeskanowany/);
-      assert.equal(v.gate.getQueueLength(42), 1);
-      assert.equal((await v.gate.reconcile(42)).synced, 1);
-      assert.equal(v.calls[0].body.scans[0].document_verified, true);
+      assert.equal(v.gate.getQueueLength(42), 2);
+      assert.equal((await v.gate.reconcile(42)).synced, 2);
+      assert.equal(v.calls.find(c => c.path.endsWith('/refuse/')).body.reason, 'missing_document');
+      const { scans } = v.calls.find(c => c.path.endsWith('/reconcile/')).body;
+      assert.equal(scans.length, 1);
+      assert.equal(scans[0].document_verified, true);
       assert.equal(v.gate.getQueueLength(42), 0);
     }
   });
@@ -176,6 +200,18 @@ test('nieaktualne potwierdzenie nie działa po zmianie bramki', async t => {
   await v.click('Potwierdź i wpuść');
   assert.match(v.main.textContent, /Zmieniło się połączenie/);
   assert.equal(v.calls.length, 1);
+});
+
+test('odmowa nie zostaje przypisana do nowej bramki po zmianie tokenu', async t => {
+  const v = await view(t, { online: true });
+  await v.scan(qr);
+  await v.click('Odmów wejścia');
+  await act(() => v.main.querySelector('[value=missing_document]').click());
+  v.gate.setDeviceToken(42, 'replacement');
+  await v.click('Zapisz odmowę');
+  assert.match(v.main.textContent, /Zmieniło się połączenie/);
+  assert.equal(v.calls.length, 1);
+  assert.equal(v.gate.getQueueLength(42), 0);
 });
 
 test('potwierdzenie offline po wygaśnięciu listy, zwrocie lub zmianie wymagań nie zapisuje wejścia', async () => {
