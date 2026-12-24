@@ -4,7 +4,7 @@ import { useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, LockKeyhole } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
-import { organizerStripeReady, payoutState, TICKET_TEST_ENABLED } from '@/lib/ticketSales';
+import { canConfigureTickets, organizerStripeReady, payoutState, TICKET_TEST_ENABLED, type TicketEligibility } from '@/lib/ticketSales';
 import type { GuideData } from '@/app/bilety/organizator/centrum/guide';
 
 export function useTicketStripeStatus(userId: number | undefined, enabled: boolean) {
@@ -77,6 +77,54 @@ export function TicketStripeRequirement({ status, recheckEvent, asOption = false
           </button>
         </div>}
       </div>
+    </div>
+  );
+}
+
+export function EditTicketPanel({
+  status, eligibility, loading, failed, savedPlatform, selectedPlatform, recheckEvent, showEventType, children,
+}: {
+  status: ReturnType<typeof useTicketStripeStatus>;
+  eligibility?: TicketEligibility;
+  loading: boolean;
+  failed: boolean;
+  savedPlatform: boolean;
+  selectedPlatform: boolean;
+  recheckEvent: () => void;
+  showEventType: () => void;
+  children: React.ReactNode;
+}) {
+  if (loading) return <p role="status">Sprawdzamy dostęp do biletów…</p>;
+  if (failed) return (
+    <div role="alert" className="space-y-2">
+      <p>Nie udało się sprawdzić dostępu do biletów dla tego wydarzenia.</p>
+      <button type="button" className="btn-secondary" onClick={() => recheckEvent()}>Sprawdź ponownie</button>
+    </div>
+  );
+  if (!savedPlatform && eligibility?.has_signups) return (
+    <p role="status">To wydarzenie ma już zapisy. Przed przejściem na bilety przez IK uzgodnij z obsługą portalu, co zrobić z dotychczasowymi zapisami. Do sprzedaży będzie też potrzebne aktywne konto Stripe.</p>
+  );
+  const eligible = canConfigureTickets(eligibility);
+  const requirement = (eligibility?.stripe_required || (eligible && !status.ready))
+    && <TicketStripeRequirement status={status} recheckEvent={recheckEvent} />;
+
+  // Dostęp do wcześniejszych zamówień nie zależy od gotowości do nowej sprzedaży.
+  if (savedPlatform) return <>{requirement}{children}</>;
+  if (requirement) return requirement;
+  if (!eligible) return (
+    <p role="status">Dodawanie biletów jest niedostępne dla tego wydarzenia. Do sprzedaży przez IK potrzebujesz zatwierdzonego profilu organizatora i aktywnego konta Stripe.</p>
+  );
+  return (
+    <div className="space-y-3">
+      <h2 className="text-lg font-semibold text-gray-900">Bilety przez IK</h2>
+      <p className="text-sm leading-6 text-gray-700">
+        {selectedPlatform
+          ? 'Wybrano „Bilety przez platformę”. Zapisz zmiany w „Danych podstawowych”, aby dodać bilety.'
+          : 'W „Danych podstawowych” wybierz „Bilety przez platformę” w polu „Rodzaj wydarzenia” i zapisz zmiany. Potem dodasz ceny i liczbę biletów.'}
+      </p>
+      <button type="button" className="btn-secondary" onClick={showEventType}>
+        {selectedPlatform ? 'Wróć do danych podstawowych' : 'Przejdź do rodzaju wydarzenia'}
+      </button>
     </div>
   );
 }
