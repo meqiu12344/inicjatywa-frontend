@@ -32,7 +32,7 @@ import {
   getEffectiveStatus
 } from '@/lib/eventUtils';
 import { OrganizerEventStatus } from '@/components/events/OrganizerEventStatus';
-import { TicketStripeRequirement, useTicketStripeStatus } from '@/components/events/TicketStripeRequirement';
+import { EditTicketPanel, TicketStripeRequirement, useTicketStripeStatus } from '@/components/events/TicketStripeRequirement';
 import { LOCATION_TYPE_ICONS } from '@/components/events/locationTypeIcons';
 import { getOrganizerStatus } from '@/lib/organizerStatus';
 import type { EventStatus, EventType, GraphicType, LocationType, RecurrenceRule } from '@/types';
@@ -122,7 +122,7 @@ export default function EditEventPage({ params }: Props) {
     refetchOnWindowFocus: false,
   });
 
-  const { data: ticketInventory, refetch: refreshInventory } = useQuery({
+  const inventoryQuery = useQuery({
     queryKey: ['organizer-ticket-types', resolvedParams.id, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/tickets/organizer/event/${eventId}/`);
@@ -131,14 +131,17 @@ export default function EditEventPage({ params }: Props) {
     enabled: !!eventId && event?.event_type === 'platform' && !!user,
     staleTime: 0,
   });
-  const { data: invitation, refetch: refreshInvitation } = useQuery<TicketEligibility>({
+  const invitationQuery = useQuery<TicketEligibility>({
     queryKey: ['ticket-eligibility', eventId, user?.id],
     queryFn: async () => (await apiClient.get(`/tickets/organizer/event/${eventId}/eligibility/`)).data,
     enabled: !!eventId && !!user && !!event && event.event_type !== 'platform'
       && (TICKET_PILOT_ORIGIN || TICKET_TEST_ENABLED),
     staleTime: 0, gcTime: 0, retry: false, refetchOnWindowFocus: true,
   });
-  const eligibility = event?.event_type === 'platform' ? ticketInventory : invitation;
+  const ticketInventory = inventoryQuery.data;
+  const savedPlatform = event?.event_type === 'platform';
+  const ticketQuery = savedPlatform ? inventoryQuery : invitationQuery;
+  const eligibility = ticketQuery.data;
   const eligible = canConfigureTickets(eligibility);
   const needsStripe = eligibility?.stripe_required === true;
   const stripe = useTicketStripeStatus(user?.id,
@@ -196,7 +199,6 @@ export default function EditEventPage({ params }: Props) {
   const watchNeedsVenue = needsVenue(watchLocationType);
   const watchFullyBooked = watch('is_fully_booked');
   const watchAll = watch();
-  const isTicketsDisabled = watchEventType !== 'platform' || event?.event_type !== 'platform';
   const hasSoldTickets = (ticketTypes || []).some((t: any) => (t.quantity_sold ?? 0) > 0);
   const lockTicketType = event?.event_type === 'platform'
     && (!canConfigure || !ticketTypes || hasSoldTickets || hasOpenReservations);
@@ -359,11 +361,6 @@ export default function EditEventPage({ params }: Props) {
     });
   }, [event, reset]);
 
-  useEffect(() => {
-    if (activeTab === 'tickets' && watchEventType !== 'platform') {
-      setActiveTab('basic');
-    }
-  }, [activeTab, watchEventType]);
 
   useEffect(() => {
     if (!locationQuery || locationQuery.length < 3) {
@@ -667,31 +664,24 @@ export default function EditEventPage({ params }: Props) {
                   { id: 'basic', label: 'Dane podstawowe' },
                   { id: 'tickets', label: 'Bilety' },
                   { id: 'stats', label: 'Statystyki' },
-                ].map((tab) => {
-                  const isDisabled = tab.id === 'tickets' && isTicketsDisabled;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      disabled={isDisabled}
-                      onClick={() => {
-                        if (!isDisabled) {
-                          setActiveTab(tab.id as typeof activeTab);
-                        }
-                      }}
-                      className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors ${
-                        activeTab === tab.id
-                          ? 'border-primary-500 text-primary-600'
-                          : 'border-transparent text-gray-500 hover:text-gray-700'
-                      } ${isDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={activeTab === tab.id}
+                    onClick={() => setActiveTab(tab.id as typeof activeTab)}
+                    className={`px-3 sm:px-6 py-4 text-sm font-medium border-b-2 transition-colors ${
+                      activeTab === tab.id
+                        ? 'border-primary-500 text-primary-600'
+                        : 'border-transparent text-gray-500 hover:text-gray-700'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </nav>
 
-              {activeTab === 'basic' && (
+              <div hidden={activeTab !== 'basic'}>
                 <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-6">
                   <div {...qualitySection('title')}>
                     <label className="block text-sm font-medium text-gray-700 mb-2">Tytuł</label>
@@ -739,8 +729,9 @@ export default function EditEventPage({ params }: Props) {
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div {...(watchEventType !== 'paid' ? qualitySection('price') : {})}>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Rodzaj wydarzenia</label>
+                      <label htmlFor="edit-event-type" className="block text-sm font-medium text-gray-700 mb-2">Rodzaj wydarzenia</label>
                       <select
+                        id="edit-event-type"
                         {...register('event_type')}
                         className="input w-full"
                         disabled={lockTicketType}
@@ -758,9 +749,8 @@ export default function EditEventPage({ params }: Props) {
                       {eligibility?.has_signups && (
                         <p className="mt-2 text-sm text-amber-800">Przed przejściem na bilety IK uzgodnij z obsługą, co zrobić z dotychczasowymi zapisami.</p>
                       )}
-                      {(needsStripe || (eligible && !stripe.ready)) && (
-                        <TicketStripeRequirement status={stripe}
-                          recheckEvent={event?.event_type === 'platform' ? refreshInventory : refreshInvitation} />
+                      {activeTab === 'basic' && (needsStripe || (eligible && !stripe.ready)) && (
+                        <TicketStripeRequirement status={stripe} recheckEvent={ticketQuery.refetch} />
                       )}
                       {canConfigure && !TICKET_TEST_ENABLED && (
                         <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
@@ -1268,44 +1258,62 @@ export default function EditEventPage({ params }: Props) {
                     </button>
                   </div>
                 </form>
-              )}
+              </div>
 
               {activeTab === 'tickets' && (
-                <div className="p-6 space-y-6">
-                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-                    <div>
-                      <h2 className="text-lg font-semibold text-gray-900">Bilety i sprzedaż</h2>
-                      <p className="text-sm text-gray-600">Zarządzaj typami biletów i zamówieniami</p>
+                <div className="p-4 sm:p-6 space-y-6">
+                  <EditTicketPanel
+                    status={stripe}
+                    eligibility={eligibility}
+                    loading={ticketQuery.isLoading}
+                    failed={ticketQuery.isError}
+                    savedPlatform={savedPlatform}
+                    selectedPlatform={watchEventType === 'platform'}
+                    recheckEvent={ticketQuery.refetch}
+                    showEventType={() => {
+                      setActiveTab('basic');
+                      requestAnimationFrame(() => {
+                        const field = document.getElementById('edit-event-type');
+                        field?.focus({ preventScroll: true });
+                        field?.scrollIntoView({ block: 'center' });
+                      });
+                    }}
+                  >
+                    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                      <div>
+                        <h2 className="text-lg font-semibold text-gray-900">Bilety i sprzedaż</h2>
+                        <p className="text-sm text-gray-600">Zarządzaj typami biletów i zamówieniami</p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Link href={`/bilety/organizator/zarzadzaj/${eventId}`} className="btn-secondary">
+                          <Ticket className="w-4 h-4" />
+                          Zarządzaj biletami
+                        </Link>
+                        <Link href={`/bilety/organizator/zarzadzaj/${eventId}/zamowienia`} className="btn-secondary">
+                          Zamówienia
+                        </Link>
+                      </div>
                     </div>
-                    <div className="flex gap-2">
-                      <Link href={`/bilety/organizator/zarzadzaj/${eventId}`} className="btn-secondary">
-                        <Ticket className="w-4 h-4" />
-                        Zarządzaj biletami
-                      </Link>
-                      <Link href={`/bilety/organizator/zarzadzaj/${eventId}/zamowienia`} className="btn-secondary">
-                        Zamówienia
-                      </Link>
-                    </div>
-                  </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="card p-4">
-                      <div className="text-sm text-gray-500">Typy biletów</div>
-                      <div className="text-2xl font-bold text-gray-900">{ticketTypes?.length || 0}</div>
-                    </div>
-                    <div className="card p-4">
-                      <div className="text-sm text-gray-500">Łączna pula</div>
-                      <div className="text-2xl font-bold text-gray-900">
-                        {ticketTypes?.reduce((sum: number, t: any) => sum + (t.quantity_total || 0), 0) || 0}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="card p-4">
+                        <div className="text-sm text-gray-500">Typy biletów</div>
+                        <div className="text-2xl font-bold text-gray-900">{ticketTypes?.length || 0}</div>
+                      </div>
+                      <div className="card p-4">
+                        <div className="text-sm text-gray-500">Łączna pula</div>
+                        <div className="text-2xl font-bold text-gray-900">
+                          {ticketTypes?.reduce((sum: number, t: any) => sum + (t.quantity_total || 0), 0) || 0}
+                        </div>
+                      </div>
+                      <div className="card p-4">
+                        <div className="text-sm text-gray-500">Sprzedane</div>
+                        <div className="text-2xl font-bold text-gray-900">
+                          {ticketTypes?.reduce((sum: number, t: any) => sum + (t.quantity_sold || 0), 0) || 0}
+                        </div>
                       </div>
                     </div>
-                    <div className="card p-4">
-                      <div className="text-sm text-gray-500">Sprzedane</div>
-                      <div className="text-2xl font-bold text-gray-900">
-                        {ticketTypes?.reduce((sum: number, t: any) => sum + (t.quantity_sold || 0), 0) || 0}
-                      </div>
-                    </div>
-                  </div>
+                  </EditTicketPanel>
                 </div>
               )}
 

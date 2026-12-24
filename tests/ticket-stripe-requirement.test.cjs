@@ -46,12 +46,17 @@ function form(testMode = true, live = false) {
   }
   mocks['@/lib/env'] = load(envCode);
   mocks['@/lib/ticketSales'] = load(salesCode);
-  const { TicketStripeRequirement, useTicketStripeStatus } = load(formCode);
+  const { EditTicketPanel, TicketStripeRequirement, useTicketStripeStatus } = load(formCode);
   return (fields = {}, query = {}, userId = 151, enabled = true) => {
     state = { data: { ...account, ...fields }, ...query };
     const status = useTicketStripeStatus(userId, enabled);
     const html = status.ready ? '' : renderToStaticMarkup(React.createElement(TicketStripeRequirement, { status, asOption: true }));
-    return { ready: status.ready, html, options, reads };
+    const edit = (props = {}) => renderToStaticMarkup(React.createElement(EditTicketPanel, {
+      status, eligibility: { can_configure_tickets: true, checkout_mode: state.data?.checkout_mode },
+      savedPlatform: false, selectedPlatform: false, loading: false, failed: false,
+      showEventType() {}, recheckEvent() {}, ...props,
+    }, 'Zamówienia'));
+    return { ready: status.ready, html, options, reads, edit };
   };
 }
 
@@ -120,5 +125,47 @@ test('zamknięta produkcja nie udostępnia połączenia ani konfiguracji na pods
     assert.equal(result.ready, false);
     assert.match(result.html, /niedostępna/);
     assert.doesNotMatch(result.html, /organizator\/wyplaty/);
+  }
+});
+
+test('edycja bez Stripe wyjaśnia wymagania w zakładce bez odsyłania do zarządzania', () => {
+  for (const live of [false, true]) {
+    const mode = live ? 'stripe_live' : 'stripe_test';
+    const check = form(!live, live);
+    const { edit } = check({ checkout_mode: mode, connect_mode: mode, payout_account: null });
+    const html = edit({ eligibility: { stripe_required: true, checkout_mode: mode } });
+    assert.match(html, /Aby dodać bilety przez IK, załóż konto Stripe lub połącz istniejące/);
+    assert.match(html, /href="\/bilety\/organizator\/wyplaty" target="_blank" rel="noopener noreferrer"/);
+    assert.match(html, /Sprawdź ponownie/);
+    assert.doesNotMatch(html, /type="radio"|Zamówienia|Przejdź do rodzaju wydarzenia/);
+    assert.equal(html.includes('danych testowych'), !live);
+  }
+});
+
+test('z aktywnym Stripe dopiero zapis rodzaju wydarzenia udostępnia zarządzanie', () => {
+  const { edit } = form()();
+  const start = edit();
+  assert.match(start, /Przejdź do rodzaju wydarzenia/);
+  assert.doesNotMatch(start, /Zamówienia|organizator\/wyplaty/);
+  const draft = edit({ selectedPlatform: true });
+  assert.match(draft, /Zapisz zmiany/);
+  assert.doesNotMatch(draft, /Zamówienia/);
+  assert.equal(edit({ savedPlatform: true, selectedPlatform: true }), 'Zamówienia');
+  const inactive = form()({ payout_account: { ...payout, payouts_enabled: false } });
+  const archived = inactive.edit({ savedPlatform: true, eligibility: { stripe_required: true } });
+  assert.match(archived, /Stripe sprawdza/);
+  assert.match(archived, /Zamówienia/);
+});
+
+test('oczekiwanie, błąd lub dotychczasowe zapisy nie udostępniają zmiany rodzaju', () => {
+  const { edit } = form()();
+  const pending = edit({ loading: true });
+  const failed = edit({ failed: true });
+  const signups = edit({ eligibility: { has_signups: true } });
+  assert.match(pending, /Sprawdzamy dostęp/);
+  assert.match(failed, /Sprawdź ponownie/);
+  assert.match(signups, /dotychczasowymi zapisami/);
+  for (const html of [pending, failed, signups, edit({ eligibility: undefined })]) {
+    assert.doesNotMatch(html, /Przejdź do rodzaju wydarzenia|Zamówienia|organizator\/wyplaty/);
   }
 });
