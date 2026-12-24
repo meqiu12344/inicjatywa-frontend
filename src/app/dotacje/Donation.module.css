@@ -1,0 +1,76 @@
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.amounts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.amounts button {
+  min-height: 50px;
+  border-radius: 11px;
+  border: 1px solid #b8ccdc;
+  background: #fff;
+  color: #155578;
+  font-size: 17px;
+  font-weight: 650;
+}
+.amounts button:hover { background: #eef7fc; border-color: var(--link); }
+.amounts button[aria-pressed=true] {
+  background: #e2f4ff;
+  color: #075784;
+  border-color: #036d9e;
+  box-shadow: inset 0 0 0 1px #036d9e;
+}
+.custom { position: relative; }
+.custom input { padding-right: 60px; }
+.custom span { position: absolute; right: 15px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 14px; }
+.summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+.summary strong { font-size: 22px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.columns .submit { min-height: 48px; font-size: 16px; }
+.steps { counter-reset: step; margin-top: 17px; display: grid; gap: 15px; }
+.steps li {
+  display: flex;
+  gap: 12px;
+  counter-increment: step;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #36536f;
+}
+.steps li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-weight: 700;
+  color: #036390;
+  background: #e4f3fc;
+}
+.thanks {
+  display: flex;
+  gap: 12px;
+  background: #e7f4fc;
+  padding: 21px;
+  color: #234867;
+  font-size: 14px;
+  line-height: 1.6;
+  border-radius: 17px;
+}
+.thanks svg { color: #c54763; margin-top: 2px; }
+@media (max-width: 760px) {
+  .columns { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+}
+@media (max-width: 480px) {
+  .amounts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .amounts button { min-height: 46px; }
+}

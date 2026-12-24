@@ -1,9 +1,9 @@
 'use client';
 
 import { use, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, AlertTriangle, Send, CheckCircle } from 'lucide-react';
+import { ArrowLeft, LoaderCircle, Send } from 'lucide-react';
+import { LightPage, light, account } from '@/components/account/LightPage';
 import { useEvent } from '@/hooks/useEvents';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore } from '@/stores/authStore';
@@ -26,8 +26,7 @@ const ERROR_TYPES = [
 export default function ReportErrorPage({ params }: ReportErrorPageProps) {
   const resolvedParams = use(params);
   const slug = resolvedParams.slug;
-  const router = useRouter();
-  const { isAuthenticated, user } = useAuthStore();
+  const { user } = useAuthStore();
 
   const { data: event, isLoading } = useEvent(slug);
   
@@ -70,184 +69,134 @@ export default function ReportErrorPage({ params }: ReportErrorPageProps) {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-gradient-to-b from-gray-900 via-gray-900 to-gray-950 flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-amber-500"></div>
+      <div role="status" className={light.loading}>
+        <LoaderCircle aria-hidden="true" size={32} className="motion-safe:animate-spin text-sky-700" />
+        <span className="sr-only">Wczytywanie wydarzenia…</span>
       </div>
     );
   }
 
   if (!event) {
     return (
-      <div className="min-h-screen bg-gradient-to-b from-gray-900 via-gray-900 to-gray-950 flex items-center justify-center">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold text-white mb-4">Wydarzenie nie znalezione</h1>
-          <Link href="/" className="text-amber-400 hover:text-amber-300">
+      <LightPage
+        title="Nie znaleźliśmy wydarzenia"
+        description="Nie możemy otworzyć formularza dla tego wydarzenia. Sprawdź adres strony lub wróć na stronę główną."
+        art="error"
+        width="compact"
+      >
+        <div className={light.actions}>
+          <Link href="/" className={account.primary}>
+            <ArrowLeft aria-hidden="true" size={18} />
             Wróć do strony głównej
           </Link>
         </div>
-      </div>
+      </LightPage>
     );
   }
 
   if (isSuccess) {
     return (
-      <div className="min-h-screen bg-gradient-to-b from-gray-900 via-gray-900 to-gray-950 py-12">
-        <div className="container mx-auto px-4 max-w-xl">
-          <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 p-8 text-center">
-            <div className="w-16 h-16 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
-              <CheckCircle className="w-8 h-8 text-emerald-400" />
-            </div>
-            <h1 className="text-2xl font-bold text-white mb-4">Dziękujemy za zgłoszenie!</h1>
-            <p className="text-gray-400 mb-8">
-              Twoje zgłoszenie zostało przyjęte. Nasz zespół przeanalizuje problem i podejmie odpowiednie działania.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-4 justify-center">
-              <Link
-                href={`/wydarzenia/${slug}`}
-                className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-gray-700 hover:bg-gray-600 text-white rounded-xl transition-colors"
-              >
-                <ArrowLeft className="w-5 h-5" />
-                Wróć do wydarzenia
-              </Link>
-              <Link
-                href="/"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-amber-500 hover:bg-amber-600 text-black rounded-xl transition-colors"
-              >
-                Strona główna
-              </Link>
-            </div>
-          </div>
+      <LightPage
+        title="Dziękujemy za zgłoszenie!"
+        description="Otrzymaliśmy Twoje zgłoszenie. Nasz zespół sprawdzi informacje o wydarzeniu."
+        art="success"
+        width="compact"
+      >
+        <div className={light.actions}>
+          <Link href={`/wydarzenia/${slug}`} className={account.primary}>
+            <ArrowLeft aria-hidden="true" size={18} />
+            Wróć do wydarzenia
+          </Link>
+          <Link href="/" className={account.secondary}>Strona główna</Link>
         </div>
-      </div>
+      </LightPage>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-gray-900 via-gray-900 to-gray-950 py-8">
-      <div className="container mx-auto px-4 max-w-2xl">
-        {/* Header */}
-        <div className="mb-8">
-          <Link
-            href={`/wydarzenia/${slug}`}
-            className="inline-flex items-center gap-2 text-gray-400 hover:text-amber-400 transition-colors mb-4"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Powrót do wydarzenia
-          </Link>
-          
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-amber-500/20 rounded-xl flex items-center justify-center">
-              <AlertTriangle className="w-6 h-6 text-amber-400" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-white">Zgłoś błąd</h1>
-              <p className="text-gray-400">{event.title}</p>
-            </div>
+    <LightPage
+      title="Zgłoś błąd"
+      description={event.title}
+      art="report"
+      width="form"
+      back={
+        <Link href={`/wydarzenia/${slug}`} className={light.link}>
+          <ArrowLeft aria-hidden="true" size={16} />
+          Powrót do wydarzenia
+        </Link>
+      }
+    >
+      <form onSubmit={handleSubmit} className={`${light.panel} ${light.form}`} aria-busy={isSubmitting}>
+        <fieldset className="min-w-0">
+          <legend className={light.label}>Rodzaj problemu *</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {ERROR_TYPES.map((type) => (
+              <label
+                key={type.value}
+                className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-sm transition-colors sm:last:odd:col-span-2 ${
+                  errorType === type.value
+                    ? 'border-sky-700 bg-sky-50 font-semibold text-sky-900'
+                    : 'border-[color:var(--line)] hover:border-sky-400 hover:bg-sky-50'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="errorType"
+                  value={type.value}
+                  checked={errorType === type.value}
+                  onChange={(e) => setErrorType(e.target.value)}
+                  className="h-4 w-4 shrink-0 accent-[#036d9e]"
+                />
+                <span>{type.label}</span>
+              </label>
+            ))}
           </div>
+        </fieldset>
+
+        <div>
+          <label htmlFor="description" className={light.label}>Opis problemu *</label>
+          <textarea
+            id="description"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            rows={5}
+            placeholder="Co wymaga poprawy? Jeśli znasz prawidłowe informacje, wpisz je tutaj."
+            className={light.input}
+            required
+          />
         </div>
 
-        {/* Form */}
-        <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 p-6 sm:p-8">
-          <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Error Type */}
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-3">
-                Rodzaj problemu *
-              </label>
-              <div className="space-y-2">
-                {ERROR_TYPES.map((type) => (
-                  <label
-                    key={type.value}
-                    className={`flex items-center gap-3 p-4 rounded-xl border cursor-pointer transition-all ${
-                      errorType === type.value
-                        ? 'bg-amber-500/10 border-amber-500/50 text-amber-400'
-                        : 'bg-gray-900/50 border-gray-700 text-gray-300 hover:border-gray-600'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="errorType"
-                      value={type.value}
-                      checked={errorType === type.value}
-                      onChange={(e) => setErrorType(e.target.value)}
-                      className="sr-only"
-                    />
-                    <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-                      errorType === type.value
-                        ? 'border-amber-500 bg-amber-500'
-                        : 'border-gray-600'
-                    }`}>
-                      {errorType === type.value && (
-                        <div className="w-2 h-2 bg-white rounded-full" />
-                      )}
-                    </div>
-                    <span>{type.label}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* Description */}
-            <div>
-              <label htmlFor="description" className="block text-sm font-medium text-gray-300 mb-2">
-                Opis problemu *
-              </label>
-              <textarea
-                id="description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                rows={5}
-                placeholder="Opisz szczegółowo co jest nie tak z tym wydarzeniem..."
-                className="w-full px-4 py-3 bg-gray-900/50 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 transition-all resize-none"
-                required
-              />
-            </div>
-
-            {/* Email (optional) */}
-            <div>
-              <label htmlFor="email" className="block text-sm font-medium text-gray-300 mb-2">
-                Twój email (opcjonalnie)
-              </label>
-              <input
-                type="email"
-                id="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="email@example.com"
-                className="w-full px-4 py-3 bg-gray-900/50 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 transition-all"
-              />
-              <p className="mt-2 text-xs text-gray-500">
-                Podaj email, jeśli chcesz otrzymać informację o statusie zgłoszenia
-              </p>
-            </div>
-
-            {/* Submit */}
-            <button
-              type="submit"
-              disabled={isSubmitting || !errorType || !description.trim()}
-              className="w-full flex items-center justify-center gap-2 px-6 py-4 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 disabled:from-gray-600 disabled:to-gray-700 disabled:cursor-not-allowed text-black font-semibold rounded-xl shadow-lg shadow-amber-500/25 hover:shadow-amber-500/40 disabled:shadow-none transition-all"
-            >
-              {isSubmitting ? (
-                <>
-                  <div className="animate-spin rounded-full h-5 w-5 border-t-2 border-b-2 border-white"></div>
-                  Wysyłanie...
-                </>
-              ) : (
-                <>
-                  <Send className="w-5 h-5" />
-                  Wyślij zgłoszenie
-                </>
-              )}
-            </button>
-          </form>
+        <div>
+          <label htmlFor="email" className={light.label}>Twój email (opcjonalnie)</label>
+          <input
+            type="email"
+            id="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="email@example.com"
+            className={light.input}
+            aria-describedby="email-hint"
+          />
+          <p id="email-hint" className={`${light.muted} mt-1.5 text-sm`}>
+            Podaj adres e-mail, jeśli chcesz otrzymać informację o statusie zgłoszenia.
+          </p>
         </div>
 
-        {/* Info */}
-        <p className="mt-6 text-center text-sm text-gray-500">
-          Wszystkie zgłoszenia są weryfikowane przez nasz zespół. 
-          Dziękujemy za pomoc w utrzymaniu jakości wydarzeń!
-        </p>
-      </div>
-    </div>
+        <div className={light.actions}>
+          <button
+            type="submit"
+            disabled={isSubmitting || !errorType || !description.trim()}
+            className={account.primary}
+          >
+            {isSubmitting
+              ? <LoaderCircle aria-hidden="true" size={18} className="motion-safe:animate-spin" />
+              : <Send aria-hidden="true" size={18} />}
+            {isSubmitting ? 'Wysyłanie…' : 'Wyślij zgłoszenie'}
+          </button>
+          <p className={`${light.muted} text-sm`}>Nasz zespół sprawdza każde zgłoszenie.</p>
+        </div>
+      </form>
+    </LightPage>
   );
 }

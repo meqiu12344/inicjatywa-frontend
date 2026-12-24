@@ -79,7 +79,7 @@ export async function waitForHydration(target: Locator) {
 /** Strona nie wpadła w error boundary (src/app/error.tsx) ani w 404. */
 export async function expectHealthyPage(page: Page) {
   await expect(page.getByRole('heading', { name: 'Coś poszło nie tak' })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Strona nie znaleziona' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Nie znaleziono strony' })).toHaveCount(0);
 }
 
 /** Logowanie przez formularz /logowanie. */
