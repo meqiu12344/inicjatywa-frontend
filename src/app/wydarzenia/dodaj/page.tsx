@@ -22,12 +22,12 @@ import { authApi } from '@/lib/api/auth';
 import { paymentsApi } from '@/lib/api/payments';
 import { locationsApi, normalizeAddressQuery } from '@/lib/api/locations';
 import { getBackendUrl, getPublicApiBaseUrl } from '@/lib/env';
-import { MIN_NEW_TICKET_PRICE, TICKET_TEST_ENABLED } from '@/lib/ticketSales';
+import { MIN_NEW_TICKET_PRICE, supportsTicketMode, TICKET_SALES_ENABLED, TICKET_TEST_ENABLED } from '@/lib/ticketSales';
 import { TicketStripeRequirement, useTicketStripeStatus } from '@/components/events/TicketStripeRequirement';
 import { TAG_MAX_LENGTH, TAG_TOO_LONG_MESSAGE, mergeTags, parsePastedDateTime } from '@/lib/utils/datetime';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-import { LOCATION_TYPE_CHOICES, buildEventEnd, buildEventStart, getLocationTypeLabel, isEventStartInPast, needsOnlineLink, needsVenue } from '@/lib/eventUtils';
+import { LOCATION_TYPE_CHOICES, buildEventEnd, buildEventStart, newTicketDateError, getLocationTypeLabel, isEventStartInPast, needsOnlineLink, needsVenue } from '@/lib/eventUtils';
 import { LOCATION_TYPE_ICONS } from '@/components/events/locationTypeIcons';
 import { TicketType, ClassificationChoice, ClassificationField, EventType, GraphicType, LocationType, RecurrenceRule } from '@/types';
 import { documentError, TicketDocumentField } from '@/app/bilety/TicketDocument';
@@ -624,16 +624,20 @@ export default function CreateEventPage() {
   const watchAll = watch();
   const watchEventType = watch('event_type');
   const stripe = useTicketStripeStatus(user?.id,
-    TICKET_TEST_ENABLED && hydrated && isAuthenticated && !!isOrganizer && currentStep >= 5);
-  const ticketAccessError = !TICKET_TEST_ENABLED
-    ? 'Bilety IK wymagają zaproszenia dla zapisanego wydarzenia.'
-    : 'Sprawdź konto Stripe w kroku „Uczestnicy”. Do sprzedaży w IK potrzebujesz aktywnych płatności i wypłat.';
+    TICKET_SALES_ENABLED && hydrated && isAuthenticated && !!isOrganizer && currentStep >= 5);
   const watchLocationType = watch('location_type');
   const watchOnlineEvent = needsOnlineLink(watchLocationType);
   const watchNeedsVenue = needsVenue(watchLocationType);
   const watchIsLimited = watch('is_limited');
   const watchIsPermanent = watch('is_permanent');
   const watchRecurrence = watch('recurrence');
+  const restriction = watchIsPermanent || watchRecurrence
+    ? 'Bilety przez IK można dodać tylko do wydarzenia z jednym terminem.'
+    : stripe.ready && !supportsTicketMode(stripe.data?.checkout_mode ?? 'disabled')
+    ? 'Dodawanie biletów do nowych wydarzeń jest obecnie niedostępne.'
+    : newTicketDateError(watchAll.start_date, watchAll.start_time);
+  const canAddTickets = stripe.ready && !restriction;
+  const ticketAccessError = restriction || 'Sprawdź konto Stripe w kroku „Uczestnicy”. Do dodania biletów w IK potrzebujesz aktywnych płatności i wypłat.';
   const watchRecurrenceWeekdays = watch('recurrence_weekdays');
   const watchNeedsPoster = watch('needs_poster');
   const watchGraphicType = watch('graphic_type');
@@ -770,11 +774,11 @@ export default function CreateEventPage() {
           participant_limit: data.is_limited ? null : data.participant_limit,
           is_limited: data.is_limited,
           ticket_price: data.event_type === 'paid' ? data.ticket_price : null,
-          ticket_url: data.ticket_url || undefined,
+          ticket_url: data.event_type === 'paid' ? data.ticket_url || undefined : undefined,
           organizer: data.organizer || undefined,
           organizer_website: data.organizer_website || undefined,
-          available_from: availableFrom,
-          available_to: availableTo,
+          available_from: data.event_type === 'paid' ? availableFrom : undefined,
+          available_to: data.event_type === 'paid' ? availableTo : undefined,
           location_type: data.location_type,
           online_event: needsOnlineLink(data.location_type),
           online_link: needsOnlineLink(data.location_type) ? data.online_link || undefined : undefined,
@@ -856,11 +860,11 @@ export default function CreateEventPage() {
           participant_limit: data.is_limited ? null : data.participant_limit,
           is_limited: data.is_limited,
           ticket_price: data.event_type === 'paid' ? data.ticket_price : null,
-          ticket_url: data.ticket_url || undefined,
+          ticket_url: data.event_type === 'paid' ? data.ticket_url || undefined : undefined,
           organizer: data.organizer || undefined,
           organizer_website: data.organizer_website || undefined,
-          available_from: availableFrom,
-          available_to: availableTo,
+          available_from: data.event_type === 'paid' ? availableFrom : undefined,
+          available_to: data.event_type === 'paid' ? availableTo : undefined,
           location_type: data.location_type,
           online_event: needsOnlineLink(data.location_type),
           online_link: needsOnlineLink(data.location_type) ? data.online_link || undefined : undefined,
@@ -1071,7 +1075,7 @@ export default function CreateEventPage() {
   };
 
   const onSubmit = (data: EventFormData) => {
-    if (data.event_type === 'platform' && !stripe.ready) {
+    if (data.event_type === 'platform' && !canAddTickets) {
       toast.error(ticketAccessError);
       return;
     }
@@ -1314,7 +1318,7 @@ export default function CreateEventPage() {
 
         // Validate platform ticket types
         if (watchEventType === 'platform') {
-          if (!stripe.ready) {
+          if (!canAddTickets) {
             toast.error(ticketAccessError);
             return false;
           }
@@ -2403,8 +2407,10 @@ export default function CreateEventPage() {
                       </div>
                     </div>
 
-                    {TICKET_TEST_ENABLED && !stripe.ready && <TicketStripeRequirement status={stripe} />}
-                    {stripe.ready && (
+                    {TICKET_SALES_ENABLED && !canAddTickets && (
+                      <TicketStripeRequirement asOption status={stripe} restriction={stripe.ready ? restriction : undefined} />
+                    )}
+                    {canAddTickets && (
                       <label
                         className={`event-type-option block ${watchEventType === 'platform' ? 'selected' : ''}`}
                       >
@@ -2421,7 +2427,9 @@ export default function CreateEventPage() {
                               Bilety przez naszą platformę
                             </span>
                             <p className="text-sm text-gray-500 mt-1">
-                              Sprzedaż testowa. Kupujący nie zapłacą prawdziwymi pieniędzmi.
+                              {TICKET_TEST_ENABLED
+                                ? 'Sprzedaż testowa. Kupujący nie zapłacą prawdziwymi pieniędzmi.'
+                                : 'Podaj ceny i liczbę biletów poniżej. Sprzedaż ruszy po publikacji wydarzenia i zatwierdzeniu sprzedawcy przez IK.'}
                             </p>
                           </div>
                         </div>
@@ -2496,7 +2504,7 @@ export default function CreateEventPage() {
                       </div>
                     )}
                   </div>
-                  {stripe.ready && watchEventType === 'platform' && (
+                  {canAddTickets && watchEventType === 'platform' && (
                     <div className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
                       <Info className="w-4 h-4 mt-0.5" />
                       <span>
@@ -2507,7 +2515,7 @@ export default function CreateEventPage() {
                 </div>
 
                 {/* Platform Tickets */}
-                {stripe.ready && watchEventType === 'platform' && (
+                {canAddTickets && watchEventType === 'platform' && (
                   <div className="bg-gray-50 rounded-xl p-5 border-2 border-gray-200">
                     <div className="flex items-center justify-between mb-4">
                       <h4 className="font-semibold text-gray-900 flex items-center gap-2">
