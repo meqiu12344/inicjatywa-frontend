@@ -77,9 +77,12 @@ function stripeStep(data: GuideData, account: Step): Step {
 
 function eventStep(e: GuideEvent | null, editable: boolean, pending: boolean, stripeReady: boolean): Step {
   const title = 'Wydarzenie i termin';
-  if (!e) return { title, state: 'todo', detail: 'Dodaj wydarzenie z jednym przyszłym terminem.' + (TICKET_LIVE_ENABLED
-    ? ' Po zapisaniu wróć do Centrum i wybierz je z listy, aby przygotować sprzedaż.'
-    : stripeReady && TICKET_TEST_ENABLED ? ' W kroku „Uczestnicy” wybierz „Opłaty” i „Bilety przez naszą platformę”.' : ''), action: add };
+  if (!e) return {
+    title, state: 'todo', action: add,
+    detail: 'Dodaj wydarzenie z jednym przyszłym terminem.' + (stripeReady
+      ? ' W kroku „Uczestnicy” wybierz „Bilety przez naszą platformę” i podaj ceny oraz liczbę biletów.'
+      : TICKET_LIVE_ENABLED ? ' Aby od razu dodać bilety, najpierw połącz konto Stripe i aktywuj płatności oraz wypłaty.' : ''),
+  };
   const action = { label: 'Edytuj wydarzenie', href: '/moje-wydarzenia/' + e.id + '/edytuj' };
   if (!e.single_date) return { title, state: 'todo', detail: 'Sprzedaż wymaga jednego terminu. Wybierz inne wydarzenie lub dodaj wydarzenie bez cyklu.', action: add };
   if (!e.in_time) return { title, state: 'todo', detail: 'Minął termin przyjmowania nowych zamówień. Wybierz inne wydarzenie lub dodaj nowy termin.', action: add };
@@ -122,7 +125,7 @@ export function buildGuide(data: GuideData, pending = false) {
   const stripeReady = organizerStripeReady(data);
   const editable = account.state === 'done' && stripeReady && !!e && e.can_configure_tickets && canConfigureTickets(e)
     && (supportsTicketMode(data.checkout_mode) || canSetUpLivePayout(data));
-  const steps: Step[] = [account, stripe, eventStep(e, editable, pending, stripeReady), ticketStep(e, editable), sellerStep(e, stripe, simulation)];
+  const steps: Step[] = [account, stripe, eventStep(e, editable, pending, stripeReady && supportsTicketMode(data.checkout_mode)), ticketStep(e, editable), sellerStep(e, stripe, simulation)];
   const count = steps.filter(s => s.state === 'done').length;
   const next = stripe.state === 'waiting' ? stripe : steps.find(s => s.state === 'todo') ?? steps.find(s => s.state === 'waiting')
     ?? steps.find(s => s.state === 'locked');

@@ -482,6 +482,16 @@ const warsawClock = new Intl.DateTimeFormat('pl-PL', {
   timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
 
+// Przy dodawaniu wydarzenia koniec sprzedaży przypada godzinę przed startem.
+// Formaty bez strefy to czas lokalny IK, niezależnie od strefy urządzenia.
+export function newTicketDateError(day: string, time: string, now = new Date()): string | undefined {
+  const start = buildEventStart(day, time).start_date.slice(0, 16);
+  const inOneHour = new Date(now.getTime() + 60 * 60 * 1000);
+  if (!day || start <= warsawDay(inOneHour) + 'T' + warsawClock.format(inOneHour).slice(0, 5)) {
+    return 'Sprzedaż kończy się godzinę przed wydarzeniem. Wybierz późniejszy termin lub uzupełnij godzinę rozpoczęcia.';
+  }
+}
+
 export function areTicketsAvailable(event: Event, now = new Date()): { available: boolean; reason?: string } {
   if (event.is_fully_booked) return { available: false, reason: 'Brak dostępnych miejsc' };
   const zoned = (value: string) => /(Z|[+-]\d{2}:?\d{2})$/i.test(value);

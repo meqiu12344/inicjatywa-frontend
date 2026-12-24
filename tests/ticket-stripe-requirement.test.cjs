@@ -23,12 +23,12 @@ const account = {
   stripe_available: true, payout_account: payout, event: null,
 };
 
-function form(testMode = true) {
+function form(testMode = true, live = false) {
   const site = 'https://' + (testMode ? 'test.' : '') + 'inicjatywakatolicka.pl';
   const env = {
     NEXT_PUBLIC_APP_ENV: testMode ? 'test' : 'production', NEXT_PUBLIC_SITE_URL: site,
     NEXT_PUBLIC_API_BASE_URL: 'https://' + (testMode ? 'api-test.' : 'api.') + 'inicjatywakatolicka.pl',
-    NEXT_PUBLIC_TICKET_SALES_ENABLED: String(testMode), NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED: 'false',
+    NEXT_PUBLIC_TICKET_SALES_ENABLED: String(testMode), NEXT_PUBLIC_TICKET_SALES_LIVE_ENABLED: String(live),
   };
   let state, options;
   const reads = [];
@@ -50,7 +50,7 @@ function form(testMode = true) {
   return (fields = {}, query = {}, userId = 151, enabled = true) => {
     state = { data: { ...account, ...fields }, ...query };
     const status = useTicketStripeStatus(userId, enabled);
-    const html = status.ready ? '' : renderToStaticMarkup(React.createElement(TicketStripeRequirement, { status }));
+    const html = status.ready ? '' : renderToStaticMarkup(React.createElement(TicketStripeRequirement, { status, asOption: true }));
     return { ready: status.ready, html, options, reads };
   };
 }
@@ -74,10 +74,28 @@ test('sprawdzanie gotowości jest osobne dla każdego konta i tylko odczytuje pr
 
 test('brak konta kieruje do panelu wypłat w nowej karcie bez wysłania formularza', () => {
   const { html } = form()({ payout_account: null });
-  assert.match(html, /Połącz konto Stripe/);
+  assert.match(html, /Załóż lub połącz konto Stripe/);
   assert.match(html, /href="\/bilety\/organizator\/wyplaty" target="_blank" rel="noopener noreferrer"/);
   assert.match(html, /wyłącznie danych testowych/);
   assert.match(html, /<button type="button"/);
+});
+
+test('na produkcji widać blokadę, powód i sposób podłączenia konta przed zapisaniem wydarzenia', () => {
+  const check = form(false, true);
+  const live = { checkout_mode: 'stripe_live', connect_mode: 'stripe_live' };
+  const missing = check({ ...live, payout_account: null });
+  assert.equal(missing.ready, false);
+  assert.match(missing.html, /type="radio" disabled="" aria-label="Bilety przez naszą platformę"/);
+  const description = missing.html.match(/aria-describedby="([^"]+)"/)[1];
+  assert.ok(missing.html.includes('id="' + description + '"'));
+  assert.match(missing.html, /Aby dodać bilety przez IK, załóż konto Stripe lub połącz istniejące/);
+  assert.match(missing.html, /Sprawdź ponownie/);
+  assert.doesNotMatch(missing.html, /testowych/);
+  assert.match(check({ ...live, payout_account: { ...payout, details_submitted: false } }).html, /Dokończ konfigurację/);
+  assert.match(check({ ...live, payout_account: { ...payout, payouts_enabled: false } }).html, /Stripe sprawdza/);
+  assert.equal(check(live).ready, true);
+  assert.equal(check(live, { isError: true }).ready, false);
+  assert.equal(check().ready, false);
 });
 
 test('profil wymaga zatwierdzenia i potwierdzenia e-maila, a konto pełnej aktywacji', () => {

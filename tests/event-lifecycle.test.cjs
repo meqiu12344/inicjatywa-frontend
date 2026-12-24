@@ -17,6 +17,14 @@ function utils(now) {
   return exports;
 }
 
+test('bilety przy tworzeniu wydarzenia wymagają ponad godziny do startu w Polsce', () => {
+  const { newTicketDateError } = utils('2026-10-25T22:30:00+01:00');
+  assert.ok(newTicketDateError('2026-10-25', '23:30'));
+  assert.equal(newTicketDateError('2026-10-25', '23:31'), undefined);
+  assert.equal(newTicketDateError('2026-10-26', ''), undefined);
+  assert.ok(utils('2026-10-25T23:10:00+01:00').newTicketDateError('2026-10-26', ''));
+});
+
 test('one-day event without an end remains ongoing until the end of the Warsaw day', () => {
   const u = utils('2026-10-26T14:00:00+01:00');
   const today = { start_date: '2026-10-26T08:00:00+01:00' };
