@@ -1,12 +1,13 @@
 'use client';
 
+import { AccountHeader, account } from '@/components/account/AccountHeader';
 import { TrackedEventLink } from '@/components/events/TrackedEventLink';
 
 import { useEffect, useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMonths, subMonths, parseISO } from 'date-fns';
 import { pl } from 'date-fns/locale';
-import { ChevronLeft, ChevronRight, MapPin, Clock, Calendar as CalendarIcon, Plus, ExternalLink, Infinity as InfinityIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MapPin, Clock, Calendar as CalendarIcon, Plus, Infinity as InfinityIcon } from 'lucide-react';
 import Link from 'next/link';
 import { eventsApi } from '@/lib/api/events';
 import { eventStamp } from '@/lib/eventCalendar';
@@ -26,6 +27,100 @@ interface CalendarPageProps {
 function getEventHref(event: CalendarEvent): string {
   return `/wydarzenia/${event.slug}-${event.id}`;
 }
+
+function eventCountLabel(count: number) {
+  return `${count} ${pluralPl(count, EVENT_FORMS)}`;
+}
+
+type CalendarCardProps = { event: CalendarEvent } & (
+  | { view: 'day'; timing: string }
+  | { view: 'month'; date: Date; timing: string }
+  | { view: 'permanent' }
+);
+
+function CalendarCard(props: CalendarCardProps) {
+  const { event, view } = props;
+  const place = getPlaceLabel(event);
+  const eventType = event.event_types?.[0]?.name;
+
+  return (
+    <TrackedEventLink
+      event={event}
+      href={getEventHref(event)}
+      className={`group flex items-start gap-3 p-4 transition-colors hover:bg-sky-50 ${
+        view === 'day' ? 'rounded-xl border border-[color:var(--line)]' : account.panel
+      }`}
+    >
+      {view !== 'day' && (
+        <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-[#e5f4ff] text-[color:var(--link)]">
+          {view === 'permanent' ? (
+            <InfinityIcon aria-hidden="true" className="h-6 w-6" />
+          ) : (
+            <>
+              <span className="text-xs font-semibold uppercase">{format(props.date, 'MMM', { locale: pl })}</span>
+              <span className="text-xl font-bold leading-tight">{format(props.date, 'd')}</span>
+            </>
+          )}
+        </div>
+      )}
+      <div className="min-w-0 flex-1">
+        <h3 className="line-clamp-2 font-semibold leading-snug group-hover:text-[color:var(--link)]">{event.title}</h3>
+        <div className="space-y-1 text-sm text-[color:var(--muted)]">
+          {view === 'permanent' ? (
+            <p className="mt-2">Wydarzenie trwa cały czas</p>
+          ) : props.timing && (
+            <p className="mt-2 flex items-center gap-1.5">
+              <Clock aria-hidden="true" className="h-4 w-4 text-[color:var(--link)]" />
+              {props.timing}
+            </p>
+          )}
+          {place && (
+            <p className="mt-2 flex items-center gap-1.5">
+              <MapPin aria-hidden="true" className="h-4 w-4 text-[color:var(--link)]" />
+              <span className="line-clamp-1">{place}</span>
+            </p>
+          )}
+        </div>
+        {eventType && (
+          <span className="mt-2 inline-block rounded-lg bg-[#edf5fb] px-2 py-1 text-xs font-medium text-[#17557b]">
+            {eventType}
+          </span>
+        )}
+      </div>
+      {view === 'day' && <ChevronRight className="h-5 w-5 self-center text-[color:var(--link)]" aria-hidden="true" />}
+    </TrackedEventLink>
+  );
+}
+
+function CalendarLoading({ count }: { count: number }) {
+  return (
+    <>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} aria-hidden="true" className="rounded-xl border border-[color:var(--line)] bg-white p-4 motion-safe:animate-pulse">
+          <div className="mb-3 h-4 w-3/4 rounded bg-slate-200" />
+          <div className="mb-2 h-3 w-1/2 rounded bg-slate-100" />
+          <div className="h-3 w-2/3 rounded bg-slate-100" />
+        </div>
+      ))}
+    </>
+  );
+}
+
+function EmptyCalendar({ day = false }: { day?: boolean }) {
+  return (
+    <div className={day ? account.empty : `${account.panel} ${account.empty}`}>
+      <div><CalendarIcon aria-hidden="true" className="h-8 w-8" /></div>
+      <h3>{day ? 'Brak wydarzeń w tym dniu' : 'Brak wydarzeń w tym miesiącu'}</h3>
+      <p className="mb-4 text-sm">{day ? 'Wybierz inny dzień lub dodaj wydarzenie.' : 'Zmień miesiąc lub dodaj wydarzenie.'}</p>
+      <Link href="/wydarzenia/dodaj" className={account.secondary}>
+        <Plus aria-hidden="true" className="h-4 w-4" /> Dodaj wydarzenie
+      </Link>
+    </div>
+  );
+}
+
+const eventGrid = 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3';
+const monthButton = 'grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#edf5fb] text-[#17557b] transition-colors hover:bg-[#dceefa]';
 
 export default function CalendarPage({ initialEvents, initialMonth, initialDay, today }: CalendarPageProps) {
   const [currentMonth, setCurrentMonth] = useState(() => parseISO(initialMonth));
@@ -125,409 +220,185 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay, 
   // Nazwy dni tygodnia
   const dayNames = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd'];
 
-  // Funkcja do określenia koloru wskaźnika na podstawie liczby wydarzeń
-  const getEventIndicator = (count: number) => {
-    if (count === 0) return null;
-    if (count === 1) return 'bg-amber-500';
-    if (count <= 3) return 'bg-emerald-500';
-    return 'bg-rose-500';
-  };
-
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 py-8">
-      <div className="container mx-auto px-4 max-w-7xl">
-        {/* Nagłówek strony */}
-        <div className="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-3xl md:text-4xl font-bold text-white flex items-center gap-3">
-              <CalendarIcon className="w-8 h-8 md:w-10 md:h-10 text-amber-500" />
-              Kalendarz wydarzeń
-            </h1>
-            <p className="text-slate-400 mt-2">Przeglądaj wydarzenia katolickie w kalendarzu</p>
-          </div>
-          <Link
-            href="/wydarzenia/dodaj"
-            className="inline-flex items-center gap-2 px-5 py-3 bg-amber-500 hover:bg-amber-600 text-slate-900 font-semibold rounded-xl transition-all shadow-lg shadow-amber-500/25 hover:shadow-amber-500/40"
-          >
-            <Plus className="w-5 h-5" />
-            Dodaj wydarzenie
+    <div className={account.page}>
+      <div className={account.wrap}>
+        <AccountHeader section="calendar">
+          <Link href="/wydarzenia/dodaj" className={account.primary}>
+            <Plus aria-hidden="true" className="h-5 w-5" /> Dodaj wydarzenie
           </Link>
-        </div>
+        </AccountHeader>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8">
-          {/* Kalendarz */}
-          <div className="lg:col-span-2">
-            <div className="bg-slate-800/80 backdrop-blur-sm rounded-2xl shadow-xl border border-slate-700/50 p-4 md:p-6">
-              {/* Nagłówek miesiąca z nawigacją */}
-              <div className="flex items-center justify-between mb-6">
-                <button
-                  onClick={previousMonth}
-                  className="p-2 md:p-3 hover:bg-slate-700/50 rounded-xl transition-all text-slate-400 hover:text-white"
-                  aria-label="Poprzedni miesiąc"
-                >
-                  <ChevronLeft className="w-5 h-5 md:w-6 md:h-6" />
-                </button>
-                <h2 className="text-xl md:text-2xl font-bold text-white capitalize">
-                  {format(currentMonth, 'LLLL yyyy', { locale: pl })}
-                </h2>
-                <button
-                  onClick={nextMonth}
-                  className="p-2 md:p-3 hover:bg-slate-700/50 rounded-xl transition-all text-slate-400 hover:text-white"
-                  aria-label="Następny miesiąc"
-                >
-                  <ChevronRight className="w-5 h-5 md:w-6 md:h-6" />
-                </button>
-              </div>
-
-              {/* Dni tygodnia */}
-              <div className="grid grid-cols-7 mb-2">
-                {dayNames.map((day, index) => (
-                  <div 
-                    key={day} 
-                    className={`text-center text-xs md:text-sm font-semibold py-2 md:py-3 ${
-                      index >= 5 ? 'text-amber-500/80' : 'text-slate-400'
-                    }`}
-                  >
-                    {day}
-                  </div>
-                ))}
-              </div>
-
-              {/* Siatka dni miesiąca */}
-              <div className="grid grid-cols-7 gap-1 md:gap-2">
-                {/* Puste miejsca na dni poprzedniego miesiąca */}
-                {Array.from({ length: paddingDays }).map((_, i) => (
-                  <div key={`padding-${i}`} className="aspect-square" />
-                ))}
-
-                {days.map((day) => {
-                  const dateStr = format(day, 'yyyy-MM-dd');
-                  const dayEvents = eventsByDate[dateStr] || [];
-                  const eventCount = dayEvents.length;
-                  const isSelected = isSameDay(day, selectedDate);
-                  const isToday = dateStr === today;
-                  const dayOfWeek = day.getDay();
-                  const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-                  const indicatorColor = getEventIndicator(eventCount);
-
-                  return (
-                    <button
-                      key={dateStr}
-                      onClick={() => setSelectedDate(day)}
-                      className={`
-                        aspect-square p-1 rounded-xl relative transition-all duration-200 flex flex-col items-center justify-center
-                        ${isSelected 
-                          ? 'bg-amber-500 text-slate-900 shadow-lg shadow-amber-500/30 scale-105 z-10' 
-                          : isToday 
-                            ? 'bg-slate-700 text-white ring-2 ring-amber-500/50' 
-                            : 'hover:bg-slate-700/50 text-slate-300'
-                        }
-                        ${isWeekend && !isSelected ? 'text-amber-400/80' : ''}
-                      `}
-                    >
-                      <span className={`text-sm md:text-base font-medium ${isSelected ? 'font-bold' : ''}`}>
-                        {format(day, 'd')}
-                      </span>
-                      
-                      {/* Wskaźnik wydarzeń */}
-                      {eventCount > 0 && (
-                        <div className="absolute bottom-1 md:bottom-1.5 left-1/2 -translate-x-1/2">
-                          {eventCount <= 3 ? (
-                            <div className="flex gap-0.5">
-                              {dayEvents.slice(0, 3).map((_, i) => (
-                                <span
-                                  key={i}
-                                  className={`w-1 h-1 md:w-1.5 md:h-1.5 rounded-full ${
-                                    isSelected ? 'bg-slate-900' : 'bg-amber-500'
-                                  }`}
-                                />
-                              ))}
-                            </div>
-                          ) : (
-                            <span className={`
-                              text-[10px] md:text-xs font-bold px-1 md:px-1.5 py-0.5 rounded-full
-                              ${isSelected ? 'bg-slate-900/30 text-slate-900' : 'bg-amber-500/20 text-amber-400'}
-                            `}>
-                              {eventCount}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Legenda */}
-              <div className="mt-6 pt-4 border-t border-slate-700/50">
-                <h4 className="text-sm font-semibold text-slate-400 mb-3">Legenda:</h4>
-                <div className="flex flex-wrap items-center gap-4 md:gap-6 text-xs md:text-sm text-slate-400">
-                  <div className="flex items-center gap-2">
-                    <span className="w-3 h-3 rounded-full bg-amber-500" />
-                    <span>Wydarzenie</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="w-3 h-3 rounded ring-2 ring-amber-500/50 bg-slate-700" />
-                    <span>Dzisiaj</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="w-3 h-3 rounded-full bg-amber-500 shadow-lg shadow-amber-500/30" />
-                    <span>Wybrany dzień</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="flex gap-0.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                    </div>
-                    <span>Liczba wydarzeń</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Panel wydarzeń dla wybranego dnia */}
-          <div className="lg:col-span-1">
-            <div className="bg-slate-800/80 backdrop-blur-sm rounded-2xl shadow-xl border border-slate-700/50 p-4 md:p-6 sticky top-24">
-              <div className="flex items-center gap-3 mb-4 pb-4 border-b border-slate-700/50">
-                <div className="w-10 h-10 md:w-12 md:h-12 bg-amber-500/20 rounded-xl flex items-center justify-center">
-                  <CalendarIcon className="w-5 h-5 md:w-6 md:h-6 text-amber-500" />
-                </div>
-                <div>
-                  <h3 className="text-lg md:text-xl font-bold text-white">
-                    {format(selectedDate, 'd MMMM', { locale: pl })}
-                  </h3>
-                  <p className="text-sm text-slate-400 capitalize">
-                    {format(selectedDate, 'EEEE, yyyy', { locale: pl })}
-                  </p>
-                </div>
-              </div>
-
-              {isLoading ? (
-                <div className="space-y-3">
-                  {[...Array(3)].map((_, i) => (
-                    <div key={i} className="animate-pulse p-4 bg-slate-700/30 rounded-xl">
-                      <div className="h-4 bg-slate-600 rounded w-3/4 mb-3" />
-                      <div className="h-3 bg-slate-600 rounded w-1/2 mb-2" />
-                      <div className="h-3 bg-slate-600 rounded w-2/3" />
-                    </div>
-                  ))}
-                </div>
-              ) : hasLoadError ? (
-                <p className="text-slate-400 py-8 text-center">Nie udało się pobrać wydarzeń.</p>
-              ) : selectedDayEvents.length > 0 ? (
-                <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1 custom-scrollbar">
-                  {selectedDayEvents.map((event) => (
-                    <TrackedEventLink event={event}
-                      key={event.id}
-                      href={getEventHref(event)}
-                      className="block p-4 bg-slate-700/30 hover:bg-slate-700/50 rounded-xl border border-slate-600/30 hover:border-amber-500/30 transition-all group"
-                    >
-                      <h4 className="font-semibold text-white line-clamp-2 group-hover:text-amber-400 transition-colors">
-                        {event.title}
-                      </h4>
-                      
-                      <div className="mt-3 space-y-2">
-                        {startTime(event) && (
-                          <div className="flex items-center gap-2 text-sm text-slate-400">
-                            <Clock className="w-4 h-4 text-amber-500/70" />
-                            <span>{startTime(event)}</span>
-                          </div>
-                        )}
-
-                        {getPlaceLabel(event) && (
-                          <div className="flex items-center gap-2 text-sm text-slate-400">
-                            <MapPin className="w-4 h-4 text-amber-500/70" />
-                            <span className="line-clamp-1">{getPlaceLabel(event)}</span>
-                          </div>
-                        )}
-                      </div>
-
-                      {event.event_types?.[0] && (
-                        <span className="inline-block mt-3 px-2 py-1 bg-amber-500/20 text-amber-400 text-xs font-medium rounded-lg">
-                          {event.event_types[0].name}
-                        </span>
-                      )}
-
-                      <div className="mt-3 pt-3 border-t border-slate-600/30 flex items-center justify-between">
-                        <span className="text-xs text-amber-500 font-medium group-hover:underline flex items-center gap-1">
-                          Zobacz więcej
-                          <ExternalLink className="w-3 h-3" />
-                        </span>
-                      </div>
-                    </TrackedEventLink>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-8 md:py-12">
-                  <div className="w-16 h-16 md:w-20 md:h-20 bg-slate-700/30 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                    <CalendarIcon className="w-8 h-8 md:w-10 md:h-10 text-slate-500" />
-                  </div>
-                  <p className="text-slate-400 font-medium">Brak wydarzeń w tym dniu</p>
-                  <p className="text-slate-500 text-sm mt-1">Wybierz inny dzień lub dodaj wydarzenie</p>
-                  <Link
-                    href="/wydarzenia/dodaj"
-                    className="inline-flex items-center gap-2 mt-4 px-4 py-2 bg-slate-700/50 hover:bg-amber-500/20 text-slate-300 hover:text-amber-400 text-sm font-medium rounded-lg transition-all"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Dodaj wydarzenie
-                  </Link>
-                </div>
-              )}
-
-              {selectedDayEvents.length > 0 && (
-                <div className="mt-4 pt-4 border-t border-slate-700/50 text-center">
-                  <span className="text-sm text-slate-400">
-                    Łącznie <span className="text-amber-400 font-semibold">{selectedDayEvents.length}</span> {pluralPl(selectedDayEvents.length, EVENT_FORMS)}
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Lista wszystkich wydarzeń w miesiącu */}
-        <div className="mt-8">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-xl md:text-2xl font-bold text-white">
-              Wszystkie wydarzenia w{' '}
-              <span className="text-amber-400 capitalize">
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] lg:gap-5">
+          <section aria-labelledby="calendar-month" className={`${account.panel} min-w-0 px-2 py-4 sm:p-6`}>
+            <div className="mb-4 flex items-center justify-between gap-2 px-1 sm:px-0">
+              <button type="button" onClick={previousMonth} className={monthButton} aria-label="Poprzedni miesiąc">
+                <ChevronLeft aria-hidden="true" className="h-5 w-5" />
+              </button>
+              <h2 id="calendar-month" aria-live="polite" className="text-center text-lg font-bold capitalize sm:text-2xl">
                 {format(currentMonth, 'LLLL yyyy', { locale: pl })}
-              </span>
-            </h2>
-            <span className="text-slate-400 text-sm">
-              {datedEvents.length} {pluralPl(datedEvents.length, EVENT_FORMS)}
-            </span>
-          </div>
+              </h2>
+              <button type="button" onClick={nextMonth} className={monthButton} aria-label="Następny miesiąc">
+                <ChevronRight aria-hidden="true" className="h-5 w-5" />
+              </button>
+            </div>
 
-          {isLoading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {[...Array(6)].map((_, i) => (
-                <div key={i} className="bg-slate-800/80 rounded-xl p-4 animate-pulse border border-slate-700/50">
-                  <div className="h-4 bg-slate-700 rounded w-3/4 mb-3" />
-                  <div className="h-3 bg-slate-700 rounded w-1/2 mb-2" />
-                  <div className="h-3 bg-slate-700 rounded w-2/3" />
+            <div className="grid grid-cols-7 gap-1 text-center sm:gap-2">
+              {dayNames.map((day, index) => (
+                <div
+                  key={day}
+                  className={`pb-2 text-xs font-semibold sm:text-sm ${
+                    index >= 5 ? 'text-[color:var(--link)]' : 'text-[color:var(--muted)]'
+                  }`}
+                >
+                  {day}
                 </div>
               ))}
+              {Array.from({ length: paddingDays }, (_, i) => <div key={`padding-${i}`} aria-hidden="true" />)}
+              {days.map((day) => {
+                const dateStr = format(day, 'yyyy-MM-dd');
+                const dayEvents = eventsByDate[dateStr] || [];
+                const eventCount = dayEvents.length;
+                const isSelected = isSameDay(day, selectedDate);
+                const isToday = dateStr === today;
+                const isWeekend = day.getDay() === 0 || day.getDay() === 6;
+                const dayLabel = format(day, 'EEEE, d MMMM yyyy', { locale: pl });
+
+                return (
+                  <button
+                    key={dateStr}
+                    type="button"
+                    onClick={() => setSelectedDate(day)}
+                    aria-label={isLoading || hasLoadError ? dayLabel : `${dayLabel}, ${eventCountLabel(eventCount)}`}
+                    aria-current={isToday ? 'date' : undefined}
+                    aria-pressed={isSelected}
+                    aria-controls="calendar-day"
+                    className={`relative flex h-12 min-w-0 flex-col items-center justify-center rounded-lg text-sm font-semibold tabular-nums transition-colors focus-visible:z-10 sm:h-16 sm:rounded-xl sm:text-base ${
+                      isSelected
+                        ? 'bg-[#036d9e] text-white'
+                        : isWeekend
+                          ? 'bg-[#edf7ff] text-[#17557b] hover:bg-sky-100'
+                          : 'bg-[#f5f8fc] hover:bg-sky-100'
+                    } ${isToday ? 'bg-clip-content p-1 ring-2 ring-inset ring-[#036d9e]' : ''}`}
+                  >
+                    <span>{format(day, 'd')}</span>
+                    <span aria-hidden="true" className="flex h-4 items-center justify-center gap-0.5 sm:h-5">
+                      {eventCount > 3 ? (
+                        <span className={`rounded-full px-1 text-[10px] font-bold leading-[14px] sm:px-1.5 sm:text-xs ${
+                          isSelected ? 'bg-white text-[#036d9e]' : 'bg-[#d5ecfa] text-[#074c75]'
+                        }`}>
+                          {eventCount}
+                        </span>
+                      ) : dayEvents.map((_, i) => (
+                        <span
+                          key={i}
+                          className={`h-1 w-1 rounded-full sm:h-1.5 sm:w-1.5 ${isSelected ? 'bg-white' : 'bg-[#036d9e]'}`}
+                        />
+                      ))}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <ul aria-label="Legenda kalendarza" className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-t border-[color:var(--line)] pt-4 text-xs text-[color:var(--muted)] sm:text-sm">
+              <li className="flex items-center gap-2">
+                <span className="h-3.5 w-3.5 rounded ring-2 ring-inset ring-[#036d9e]" />
+                Dzisiaj
+              </li>
+              <li className="flex items-center gap-2">
+                <span className="h-3.5 w-3.5 rounded bg-[#036d9e]" />
+                Wybrany dzień
+              </li>
+              <li className="flex items-center gap-2">
+                <span aria-hidden="true" className="flex items-center gap-0.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#036d9e]" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#036d9e]" />
+                  <span className="ml-1 rounded-full bg-[#d5ecfa] px-1.5 text-xs font-bold text-[#074c75]">4</span>
+                </span>
+                Liczba wydarzeń
+              </li>
+            </ul>
+          </section>
+
+          <section id="calendar-day" aria-labelledby="calendar-date" className={`${account.panel} min-w-0 p-4 sm:p-5 lg:sticky lg:top-24`}>
+            <div className="mb-3 flex items-center gap-3 border-b border-[color:var(--line)] pb-4" aria-live="polite" aria-atomic="true">
+              <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#e5f4ff] text-[color:var(--link)]">
+                <CalendarIcon aria-hidden="true" className="h-6 w-6" />
+              </div>
+              <div>
+                <h2 id="calendar-date" className="text-xl font-bold">
+                  {format(selectedDate, 'd MMMM', { locale: pl })}
+                </h2>
+                <p className="text-sm text-[color:var(--muted)]">
+                  <span className="capitalize">{format(selectedDate, 'EEEE, yyyy', { locale: pl })}</span>
+                  {!isLoading && !hasLoadError && ` · ${eventCountLabel(selectedDayEvents.length)}`}
+                </p>
+              </div>
+            </div>
+
+            {isLoading ? (
+              <div role="status" className="space-y-3">
+                <span className="sr-only">Wczytywanie wydarzeń…</span>
+                <CalendarLoading count={3} />
+              </div>
+            ) : hasLoadError ? (
+              <p role="alert" className="py-8 text-center text-rose-800">Nie udało się pobrać wydarzeń.</p>
+            ) : selectedDayEvents.length > 0 ? (
+              <div className="-mx-1.5 max-h-[60vh] space-y-3 overflow-y-auto p-1.5 lg:max-h-[min(60vh,420px)]">
+                {selectedDayEvents.map((event) => (
+                  <CalendarCard key={event.id} view="day" event={event} timing={startTime(event)} />
+                ))}
+              </div>
+            ) : (
+              <EmptyCalendar day />
+            )}
+          </section>
+        </div>
+
+        <section className="mt-8" aria-labelledby="calendar-month-events">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 id="calendar-month-events" className="text-xl font-bold sm:text-2xl">
+              Wszystkie wydarzenia <span className="text-[color:var(--link)]">· {format(currentMonth, 'LLLL yyyy', { locale: pl })}</span>
+            </h2>
+            {!isLoading && !hasLoadError && (
+              <span className="text-sm text-[color:var(--muted)]">{eventCountLabel(datedEvents.length)}</span>
+            )}
+          </div>
+          {isLoading ? (
+            <div className={eventGrid}>
+              <CalendarLoading count={6} />
             </div>
           ) : hasLoadError ? (
-            <div className="text-center py-16 text-slate-300">
-              <p>Nie udało się pobrać wydarzeń.</p>
-              <button type="button" onClick={() => refetch()} className="mt-4 px-5 py-2 bg-amber-500 text-slate-900 font-semibold rounded-lg">
+            <div className={`${account.panel} py-12 text-center`}>
+              <p className="mb-4 text-rose-800">Nie udało się pobrać wydarzeń.</p>
+              <button type="button" onClick={() => refetch()} className={account.primary}>
                 Spróbuj ponownie
               </button>
             </div>
           ) : datedEvents.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className={eventGrid}>
               {datedEvents.map((event) => (
-                <TrackedEventLink event={event}
-                  key={event.id}
-                  href={getEventHref(event)}
-                  className="bg-slate-800/80 backdrop-blur-sm rounded-xl p-4 border border-slate-700/50 hover:border-amber-500/30 transition-all shadow-lg hover:shadow-amber-500/5 group"
-                >
-                  <div className="flex items-start gap-4">
-                    <div className="flex-shrink-0 w-14 h-14 bg-gradient-to-br from-amber-500/20 to-amber-600/10 rounded-xl flex flex-col items-center justify-center border border-amber-500/20">
-                      <span className="text-[10px] text-amber-400/80 uppercase font-semibold">
-                        {format(firstDayInMonth(event), 'MMM', { locale: pl })}
-                      </span>
-                      <span className="text-xl font-bold text-amber-400">
-                        {format(firstDayInMonth(event), 'd')}
-                      </span>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h3 className="font-semibold text-white line-clamp-2 group-hover:text-amber-400 transition-colors">
-                        {event.title}
-                      </h3>
-                      <div className="mt-2 space-y-1">
-                        {describeTiming(event) && (
-                          <p className="text-sm text-slate-400 flex items-center gap-1.5">
-                            <Clock className="w-3.5 h-3.5 text-amber-500/70" />
-                            {describeTiming(event)}
-                          </p>
-                        )}
-                        {getPlaceLabel(event) && (
-                          <p className="text-sm text-slate-400 flex items-center gap-1.5">
-                            <MapPin className="w-3.5 h-3.5 text-amber-500/70" />
-                            <span className="line-clamp-1">{getPlaceLabel(event)}</span>
-                          </p>
-                        )}
-                      </div>
-                      {event.event_types?.[0] && (
-                        <span className="inline-block mt-2 px-2 py-0.5 bg-amber-500/10 text-amber-400 text-xs font-medium rounded">
-                          {event.event_types[0].name}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </TrackedEventLink>
+                <CalendarCard key={event.id} view="month" event={event} date={firstDayInMonth(event)} timing={describeTiming(event)} />
               ))}
             </div>
           ) : (
-            <div className="text-center py-16 bg-slate-800/50 rounded-2xl border border-slate-700/50">
-              <div className="w-20 h-20 bg-slate-700/30 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                <CalendarIcon className="w-10 h-10 text-slate-500" />
-              </div>
-              <p className="text-slate-400 font-medium text-lg">Brak wydarzeń w tym miesiącu</p>
-              <p className="text-slate-500 text-sm mt-2">Zmień miesiąc lub dodaj nowe wydarzenie</p>
-              <Link
-                href="/wydarzenia/dodaj"
-                className="inline-flex items-center gap-2 mt-6 px-6 py-3 bg-amber-500 hover:bg-amber-600 text-slate-900 font-semibold rounded-xl transition-all shadow-lg shadow-amber-500/25"
-              >
-                <Plus className="w-5 h-5" />
-                Dodaj wydarzenie
-              </Link>
-            </div>
+            <EmptyCalendar />
           )}
-        </div>
+        </section>
 
-        {/* Wydarzenia trwające cały czas — bez przypisania do konkretnego dnia */}
         {!isLoading && permanentEvents.length > 0 && (
-          <div className="mt-8">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl md:text-2xl font-bold text-white">
-                Wydarzenia trwające <span className="text-amber-400">cały czas</span>
-              </h2>
-              <span className="text-slate-400 text-sm">
-                {permanentEvents.length} {pluralPl(permanentEvents.length, EVENT_FORMS)}
-              </span>
+          <section className="mt-8" aria-labelledby="calendar-permanent">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 id="calendar-permanent" className="text-xl font-bold sm:text-2xl">Wydarzenia stałe</h2>
+              <span className="text-sm text-[color:var(--muted)]">{eventCountLabel(permanentEvents.length)}</span>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className={eventGrid}>
               {permanentEvents.map((event) => (
-                <TrackedEventLink event={event}
-                  key={event.id}
-                  href={getEventHref(event)}
-                  className="bg-slate-800/80 backdrop-blur-sm rounded-xl p-4 border border-slate-700/50 hover:border-amber-500/30 transition-all shadow-lg hover:shadow-amber-500/5 group"
-                >
-                  <div className="flex items-start gap-4">
-                    <div className="flex-shrink-0 w-14 h-14 bg-gradient-to-br from-amber-500/20 to-amber-600/10 rounded-xl flex items-center justify-center border border-amber-500/20">
-                      <InfinityIcon className="w-6 h-6 text-amber-400" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h3 className="font-semibold text-white line-clamp-2 group-hover:text-amber-400 transition-colors">
-                        {event.title}
-                      </h3>
-                      <div className="mt-2 space-y-1">
-                        <p className="text-sm text-slate-400">Wydarzenie trwa cały czas</p>
-                        {getPlaceLabel(event) && (
-                          <p className="text-sm text-slate-400 flex items-center gap-1.5">
-                            <MapPin className="w-3.5 h-3.5 text-amber-500/70" />
-                            <span className="line-clamp-1">{getPlaceLabel(event)}</span>
-                          </p>
-                        )}
-                      </div>
-                      {event.event_types?.[0] && (
-                        <span className="inline-block mt-2 px-2 py-0.5 bg-amber-500/10 text-amber-400 text-xs font-medium rounded">
-                          {event.event_types[0].name}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </TrackedEventLink>
+                <CalendarCard key={event.id} view="permanent" event={event} />
               ))}
             </div>
-          </div>
+          </section>
         )}
       </div>
     </div>
