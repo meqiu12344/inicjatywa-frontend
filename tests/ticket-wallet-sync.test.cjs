@@ -33,6 +33,7 @@ const polish = load('src/lib/utils/polish.ts');
 const refund = load('src/app/bilety/RefundNotice.tsx', { '@/lib/ticketSales': sales, '@/lib/utils/polish': polish });
 const mockApi = {};
 const mocks = {
+  '@/components/account/AccountHeader': load('src/components/account/AccountHeader.tsx', { './Account.module.css': {} }),
   '@/app/bilety/TicketDocument': load('src/app/bilety/TicketDocument.tsx'),
   react: { ...React, use: params => params },
   'next/navigation': { useRouter: () => ({}) },

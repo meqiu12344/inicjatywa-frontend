@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
-import { Menu, X, User, ChartLine, Heart, Plus, LogIn, Facebook, Instagram, Youtube } from 'lucide-react';
+import { Menu, X, User, UserRound, CalendarDays, Ticket, ChartLine, Heart, Plus, LogIn, Facebook, Instagram, Youtube, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useInitiativeState } from '@/lib/api/initiative';
 import { useAdminNotifications } from '@/hooks/useAdminNotifications';
@@ -47,13 +47,18 @@ function InitiativeLink({ unread, onClick }: { unread: number; onClick?: () => v
   );
 }
 
-function OrganizerCenterLink({ onClick }: { onClick?: () => void }) {
+function AccountLink({ href, icon: Icon, children, onClick, prefetch }: {
+  href: string;
+  icon: LucideIcon;
+  children: string;
+  onClick?: () => void;
+  prefetch?: boolean;
+}) {
   const pathname = usePathname();
-  const href = '/moje-wydarzenia/statystyki';
   return (
     <Link
       href={href}
-      prefetch={false}
+      prefetch={prefetch}
       aria-current={pathname === href ? 'page' : undefined}
       onClick={onClick}
       className={clsx(
@@ -61,9 +66,24 @@ function OrganizerCenterLink({ onClick }: { onClick?: () => void }) {
         onClick ? 'py-3 text-base rounded-lg' : 'py-2 text-sm',
       )}
     >
-      <ChartLine className="h-4 w-4 shrink-0" aria-hidden />
-      Centrum Rozwoju Organizatora
+      <Icon className="h-4 w-4 shrink-0" aria-hidden />
+      {children}
     </Link>
+  );
+}
+
+function AccountLinks({ isOrganizer, onClick }: { isOrganizer: boolean; onClick?: () => void }) {
+  return (
+    <>
+      <AccountLink href="/profil" icon={UserRound} onClick={onClick}>Mój profil</AccountLink>
+      <AccountLink href="/moje-wydarzenia" icon={CalendarDays} onClick={onClick}>Moje wydarzenia</AccountLink>
+      {isOrganizer && (
+        <AccountLink href="/moje-wydarzenia/statystyki" icon={ChartLine} prefetch={false} onClick={onClick}>
+          Centrum Rozwoju Organizatora
+        </AccountLink>
+      )}
+      <AccountLink href="/moje-bilety" icon={Ticket} onClick={onClick}>Moje bilety</AccountLink>
+    </>
   );
 }
 
@@ -197,25 +217,7 @@ export function Navbar() {
                   {/* Dropdown */}
                   <div className="absolute right-0 top-full w-72 max-w-[calc(100vw-5rem)] max-h-[calc(100dvh-8rem)] overflow-y-auto bg-white rounded-lg shadow-lg border border-slate-200 py-1 opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-200">
                     <InitiativeLink unread={unread} />
-                    <Link
-                      href="/profil"
-                      className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
-                    >
-                      Mój profil
-                    </Link>
-                    <Link
-                      href="/moje-wydarzenia"
-                      className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
-                    >
-                      Moje wydarzenia
-                    </Link>
-                    {isOrganizer && <OrganizerCenterLink />}
-                    <Link
-                      href="/moje-bilety"
-                      className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
-                    >
-                      Moje bilety
-                    </Link>
+                    <AccountLinks isOrganizer={isOrganizer} />
                     <Link
                       href="/dla-mediow"
                       prefetch={false}
@@ -342,28 +344,7 @@ export function Navbar() {
                 </Link>
               )}
               <InitiativeLink unread={unread} onClick={() => setMobileMenuOpen(false)} />
-              <Link
-                href="/profil"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block px-4 py-3 text-base text-slate-700 hover:bg-slate-50 rounded-lg"
-              >
-                Mój profil
-              </Link>
-              <Link
-                href="/moje-wydarzenia"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block px-4 py-3 text-base text-slate-700 hover:bg-slate-50 rounded-lg"
-              >
-                Moje wydarzenia
-              </Link>
-              {isOrganizer && <OrganizerCenterLink onClick={() => setMobileMenuOpen(false)} />}
-              <Link
-                href="/moje-bilety"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block px-4 py-3 text-base text-slate-700 hover:bg-slate-50 rounded-lg"
-              >
-                Moje bilety
-              </Link>
+              <AccountLinks isOrganizer={isOrganizer} onClick={() => setMobileMenuOpen(false)} />
               <Link
                 href="/dla-mediow"
                 prefetch={false}
