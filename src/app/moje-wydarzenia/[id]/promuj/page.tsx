@@ -11,6 +11,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import toast from 'react-hot-toast';
+import { promotionFeature } from '@/components/events/promotionCopy';
 import { PromotionStatus } from '@/components/events/PromotionStatus';
 import type { EventStatus, PromotionStatus as PromotionStatusData } from '@/types';
 
@@ -117,7 +118,7 @@ export default function PromoteEventPage() {
     },
     onSuccess: (data) => {
       if (data.checkout_url) {
-        toast.success('Przekierowanie do płatności za upgrade...');
+        toast.success('Przekierowanie do płatności za zmianę pakietu…');
         window.location.href = data.checkout_url;
       }
     },
@@ -179,9 +180,9 @@ export default function PromoteEventPage() {
             <ArrowLeft className="w-5 h-5" />
             Powrót do wydarzenia
           </Link>
-          <h1 className="text-3xl font-bold text-gray-900 flex items-center gap-3">
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 flex items-center gap-3">
             <Sparkles className="w-8 h-8 text-yellow-500" />
-            Promuj wydarzenie
+            Płatna promocja wydarzenia
           </h1>
           <p className="text-gray-600 mt-1">{promoData.event_title}</p>
         </div>
@@ -292,7 +293,6 @@ export default function PromoteEventPage() {
               {promoData.plans.map((plan) => {
                 const Icon = levelIcons[plan.level as keyof typeof levelIcons];
                 const isSelected = selectedPlan === plan.level;
-                const isPopular = plan.level === 'silver';
 
                 return (
                   <div
@@ -302,12 +302,6 @@ export default function PromoteEventPage() {
                       isSelected ? 'ring-2 ring-indigo-600 scale-105' : 'hover:shadow-xl'
                     }`}
                   >
-                    {isPopular && (
-                      <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-indigo-600 text-white text-xs font-medium rounded-full">
-                        Najpopularniejszy
-                      </div>
-                    )}
-
                     <div className={`w-16 h-16 mx-auto mb-4 rounded-full bg-gradient-to-br ${levelColors[plan.level as keyof typeof levelColors]} flex items-center justify-center`}>
                       <Icon className="w-8 h-8 text-black" />
                     </div>
@@ -324,7 +318,7 @@ export default function PromoteEventPage() {
                       {plan.features.map((feature, index) => (
                         <li key={index} className="flex items-center gap-2 text-sm text-gray-600">
                           <Check className="w-4 h-4 text-green-500 flex-shrink-0" />
-                          {feature}
+                          {promotionFeature(feature)}
                         </li>
                       ))}
                     </ul>
@@ -367,7 +361,7 @@ export default function PromoteEventPage() {
           <div className="mt-4 p-5 bg-yellow-50 border border-yellow-200 rounded-xl text-center">
             <Crown className="w-8 h-8 text-yellow-600 mx-auto mb-2" />
             <p className="font-semibold text-yellow-900">Masz już najwyższy pakiet promocji (Gold)</p>
-            <p className="text-sm text-yellow-700 mt-1">Nie ma wyższego poziomu do którego możesz awansować.</p>
+            <p className="text-sm text-yellow-700 mt-1">Nie ma wyższego pakietu do wyboru.</p>
           </div>
         )}
       </div>

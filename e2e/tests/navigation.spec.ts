@@ -89,7 +89,10 @@ test.describe('Stopka', () => {
     ['Regulamin', /\/regulamin/],
     ['Polityka prywatności', /\/polityka-prywatnosci/],
     ['Społeczność organizatorów', /\/spolecznosc-organizatorow/],
-    ['Promuj wydarzenie', /\/promocja/],
+    ['Pomoc', /\/pomoc$/],
+    ['Kontakt', /\/pomoc#kontakt$/],
+    ['Zgłoś błąd', /\/zglos-blad$/],
+    ['Płatna promocja', /\/promocja/],
   ];
 
   for (const [name, url] of FOOTER_LINKS) {

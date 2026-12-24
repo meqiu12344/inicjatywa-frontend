@@ -24,6 +24,7 @@ import { EventCard, EventCardSkeleton } from '@/components/events/EventCard';
 import { EventPoster } from '@/components/events/EventPoster';
 import { getLocationTypeLabel, getPlaceLabel, getRemoteLabel } from '@/lib/eventUtils';
 import { formatEventWhen } from '@/lib/eventWhen';
+import { rememberView, savedView, searchPrice, validView, type SearchView } from '@/lib/searchView';
 import { useRestoreListingScroll } from '@/lib/returnContext';
 import {
   PARTICIPATION_FILTERS, readParticipation, readSearchLocation, resourceSectionIndex, searchLocationFilters,
@@ -123,7 +124,30 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
   );
   const [ordering, setOrdering] = useState(searchParams.get('ordering') || 'start_date');
   const [showFilters, setShowFilters] = useState(false);
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>(searchParams.get('view') === 'list' ? 'list' : 'grid');
+  const [explicitView, setExplicitView] = useState(() => validView(searchParams.get('view')));
+  const [defaultView, setDefaultView] = useState<SearchView>('grid');
+  const viewMode = explicitView ?? defaultView;
+
+  useEffect(() => {
+    if (explicitView) return;
+    const saved = savedView();
+    if (saved) {
+      setDefaultView(saved);
+      return;
+    }
+    const mobile = window.matchMedia?.('(max-width: 767px)');
+    if (!mobile) return;
+    const resize = () => setDefaultView(mobile.matches ? 'list' : 'grid');
+    resize();
+    mobile.addEventListener('change', resize);
+    return () => mobile.removeEventListener('change', resize);
+  }, [explicitView]);
+
+  function chooseView(view: SearchView) {
+    rememberView(view);
+    setExplicitView(view);
+  }
+
   const [page, setPage] = useState(parseInt(searchParams.get('page') || '1'));
   const [citySearch, setCitySearch] = useState('');
   const [debouncedCitySearch, setDebouncedCitySearch] = useState('');
@@ -251,7 +275,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     if (eventType) params.set('event_type', eventType);
     if (ordering !== 'start_date') params.set('ordering', ordering);
     if (page > 1) params.set('page', page.toString());
-    if (viewMode === 'list') params.set('view', 'list');
+    if (explicitView) params.set('view', explicitView);
 
     const newUrl = params.toString() ? `${pathname}?${params.toString()}` : pathname;
     // Wyniki pobiera już React Query. Zapis filtra nie powinien uruchamiać
@@ -259,7 +283,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     if (window.location.pathname === pathname && window.location.pathname + window.location.search !== newUrl) {
       window.history.replaceState(null, '', newUrl + window.location.hash);
     }
-  }, [query, locationFilters, classification, legacyCategories, participation, dateFrom, dateTo, datePreset, eventType, ordering, page, viewMode, pathname]);
+  }, [query, locationFilters, classification, legacyCategories, participation, dateFrom, dateTo, datePreset, eventType, ordering, page, explicitView, pathname]);
 
   const toggleNationwideOnly = () => {
     setNationwideOnly(!nationwideOnly);
@@ -811,7 +835,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
               : 'Wyniki ze wszystkich lokalizacji. Wybierz województwo albo osobną opcję wydarzeń ogólnopolskich.'}
         </p>
         {/* Results Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <div className="flex flex-col justify-between gap-3 mb-5 lg:flex-row lg:items-center">
           <div className="flex items-center gap-3">
             <h2 className="text-xl font-semibold text-slate-900">
               {isLoading ? (
@@ -830,12 +854,12 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
             )}
           </div>
 
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 flex-col gap-2 min-[450px]:flex-row min-[450px]:items-center min-[450px]:justify-between">
             <select
               aria-label="Sortowanie"
               value={ordering}
               onChange={(e) => { setOrdering(e.target.value); setPage(1); }}
-              className="min-w-0 px-3 py-2 rounded-lg border border-slate-200 text-sm"
+              className="min-h-11 min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
             >
               {sortOptions.map(option => (
                 <option key={option.value} value={option.value}>
@@ -844,30 +868,14 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
               ))}
             </select>
 
-            {/* View mode toggle */}
-            <div className="flex shrink-0 border border-slate-200 rounded-lg overflow-hidden">
-              <button
-                onClick={() => setViewMode('grid')}
-                className={`p-2.5 transition-colors ${
-                  viewMode === 'grid' 
-                    ? 'bg-primary-50 text-primary-600' 
-                    : 'text-slate-400 hover:bg-slate-50 hover:text-slate-600'
-                }`}
-                aria-label="Widok siatki" aria-pressed={viewMode === 'grid'} title="Widok siatki"
-              >
-                <Grid className="w-5 h-5" />
-              </button>
-              <button
-                onClick={() => setViewMode('list')}
-                className={`p-2.5 transition-colors ${
-                  viewMode === 'list' 
-                    ? 'bg-primary-50 text-primary-600' 
-                    : 'text-slate-400 hover:bg-slate-50 hover:text-slate-600'
-                }`}
-                aria-label="Widok listy" aria-pressed={viewMode === 'list'} title="Widok listy"
-              >
-                <List className="w-5 h-5" />
-              </button>
+            <div role="group" aria-label="Widok wyników" className="flex shrink-0 gap-1 rounded-xl border border-slate-200 bg-white p-1">
+              {([['list', 'Lista', List], ['grid', 'Plakaty', Grid]] as const).map(([mode, title, Icon]) => (
+                <button key={mode} type="button" onClick={() => chooseView(mode)}
+                  aria-pressed={viewMode === mode}
+                  className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 aria-pressed:bg-primary-700 aria-pressed:text-white sm:px-3">
+                  <Icon className="size-4 shrink-0" aria-hidden />{title}
+                </button>
+              ))}
             </div>
           </div>
         </div>
@@ -1002,13 +1010,15 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
             : 'space-y-4'
           }>
             {[...Array(8)].map((_, i) => (
-              <EventCardSkeleton key={i} />
+              viewMode === 'list'
+                ? <div key={i} className="h-40 animate-pulse rounded-2xl bg-slate-100" aria-hidden />
+                : <EventCardSkeleton key={i} />
             ))}
           </div>
         ) : events.length > 0 ? (
           <>
             {viewMode === 'grid' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6" data-results-view="grid">
                 {events.map((event: EventListItem, index) => (
                   <Fragment key={event.id}>
                     {index === resourceIndex && <ResourceSectionHeader className="col-span-full" />}
@@ -1017,7 +1027,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                 ))}
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-3" data-results-view="list">
                 {events.map((event: EventListItem, index) => (
                   <Fragment key={event.id}>
                     {index === resourceIndex && <ResourceSectionHeader />}
@@ -1129,88 +1139,50 @@ function EventListItemCard({ event }: { event: EventListItem }) {
     bronze: { label: 'Promowane', className: 'bg-gradient-to-r from-orange-300 to-orange-400 text-orange-900' },
   };
 
+  const where = getPlaceLabel(event);
+  const remote = getRemoteLabel(event);
+  const image = event.image_thumbnail || event.image;
+  const price = searchPrice(event);
+  const badges = event.event_types?.length ? event.event_types : event.resource_types || [];
+
   return (
     <TrackedEventLink event={event}
       href={`/wydarzenia/${event.slug}`}
-      className="block bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden hover:shadow-md hover:border-slate-200 transition-all group"
+      className="group block overflow-hidden rounded-2xl border border-slate-200 bg-white hover:border-primary-300 hover:shadow-sm"
     >
-      <div className="flex flex-col sm:flex-row">
-        {/* Image */}
-        <div className="relative sm:w-48 md:w-56 h-40 sm:h-auto flex-shrink-0 bg-slate-100 overflow-hidden">
-          {event.image_thumbnail ? (
-            <EventPoster
-              src={event.image_thumbnail}
-              alt={event.title}
-              sizes="(max-width: 640px) 100vw, 224px"
-            />
+      <article className="flex items-start gap-3 p-3 sm:gap-5 sm:p-4">
+        <div className="relative aspect-[3/4] w-[24%] max-w-24 shrink-0 overflow-hidden rounded-xl bg-sky-50 sm:w-32 sm:max-w-none">
+          {image ? (
+            <EventPoster src={image} alt="" sizes="(max-width: 640px) 96px, 128px" />
           ) : (
-            <div className="absolute inset-0 bg-gradient-to-br from-primary-100 to-primary-200 flex items-center justify-center">
-              <Calendar className="w-10 h-10 text-primary-400" />
-            </div>
+            <Calendar aria-hidden className="absolute inset-0 m-auto size-7 text-sky-600" />
           )}
         </div>
-
-        {/* Content */}
-        <div className="flex-1 p-4 sm:p-5 flex flex-col justify-between">
-          <div>
-            {/* Plakietki i kategorie — obok plakatu, żeby nie zasłaniały jego treści */}
-            <div className="flex flex-wrap gap-1.5 mb-2">
-              {event.promotion_level && (
-                <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${promotionBadges[event.promotion_level].className}`}>
-                  {promotionBadges[event.promotion_level].label}
-                </span>
-              )}
-              {getRemoteLabel(event) && (
-                <span className="px-2 py-0.5 bg-emerald-500 text-white rounded-full text-xs font-semibold flex items-center gap-1">
-                  <Wifi className="w-3 h-3" />
-                  {getRemoteLabel(event)}
-                </span>
-              )}
-              {(event.event_types?.length ? event.event_types : event.resource_types || []).slice(0, 3).map(value => (
-                <span
-                  key={value.slug}
-                  className="px-2 py-0.5 bg-slate-100 text-slate-600 rounded text-xs font-medium"
-                >
-                  {value.name}
-                </span>
-              ))}
-            </div>
-            {/* Title */}
-            <h3 className="font-semibold text-lg text-slate-900 group-hover:text-primary-600 transition-colors line-clamp-2 mb-2">
-              {event.title}
-            </h3>
+        <div className="flex min-w-0 flex-1 flex-col self-stretch [overflow-wrap:anywhere]">
+          <div className="text-xs font-semibold leading-5 text-primary-800 sm:text-sm">{formattedDate}</div>
+          <h3 className="mt-1 line-clamp-3 text-base font-semibold leading-snug text-slate-900 group-hover:text-primary-700 sm:text-lg">
+            {event.title}
+          </h3>
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600 sm:text-sm">
+            {where && <span className="inline-flex min-w-0 items-start gap-1">
+              <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden />{where}
+            </span>}
+            {remote && <span className="inline-flex items-center gap-1"><Wifi className="size-3.5 shrink-0" aria-hidden />{remote}</span>}
           </div>
-
-          {/* Meta */}
-          <div className="flex flex-wrap items-center gap-4 text-sm text-slate-500">
-            <span className="flex items-center gap-1.5">
-              <Calendar className="w-4 h-4" />
-              {formattedDate}
-            </span>
-            {getPlaceLabel(event, true) && (
-              <span className="flex items-center gap-1.5">
-                <MapPin className="w-4 h-4" />
-                {getPlaceLabel(event, true)}
+          <div className="mt-auto flex min-h-10 flex-wrap items-end gap-1.5 pt-2 text-xs font-semibold">
+            <span className={event.event_type === 'free' ? 'rounded-lg bg-emerald-50 px-2 py-1 text-emerald-800' : 'py-1 text-slate-800'}>{price}</span>
+            {event.is_fully_booked && <span className="rounded-lg bg-rose-50 px-2 py-1 text-rose-800">Brak miejsc</span>}
+            {event.promotion_level && (
+              <span className={`rounded-lg px-2 py-1 ${promotionBadges[event.promotion_level].className}`}>
+                {promotionBadges[event.promotion_level].label}
               </span>
             )}
-            {event.event_type === 'free' && (
-              <span className="px-2 py-0.5 bg-green-100 text-green-700 rounded-full text-xs font-medium">
-                Bezpłatne
-              </span>
-            )}
-            {event.event_type === 'voluntary' && (
-              <span className="px-2 py-0.5 bg-blue-100 text-blue-700 rounded-full text-xs font-medium">
-                Dobrowolna wpłata
-              </span>
-            )}
-            {event.event_type === 'ask_organizer' && (
-              <span className="px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full text-xs font-medium">
-                Cena: zapytaj Organizatora
-              </span>
-            )}
+            {badges.slice(0, 3).map(value => (
+              <span key={value.slug} className="hidden rounded-lg bg-slate-100 px-2 py-1 font-medium text-slate-600 sm:inline-block">{value.name}</span>
+            ))}
           </div>
         </div>
-      </div>
+      </article>
     </TrackedEventLink>
   );
 }

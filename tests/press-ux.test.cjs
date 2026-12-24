@@ -27,6 +27,7 @@ function load(file, imports) {
   vm.runInNewContext(code, {
     exports, window, document, URLSearchParams, Blob, FormData: window.FormData,
     HTMLElement: window.HTMLElement, Element: window.Element,
+    HTMLDetailsElement: window.HTMLDetailsElement, HTMLInputElement: window.HTMLInputElement, AbortController,
     require: name => imports[name] ?? require(name),
   });
   return exports;
@@ -43,11 +44,12 @@ const mocks = {
   './AccessCorrections.module.css': {},
   './AccessCorrections': { CorrectionHistory: () => null },
   './MaterialLibrary': { clearMaterialSelection() {} },
-  './PressLabels': { PressLabels: () => null },
+  './PressLabels.module.css': {},
   './EditorialMail': { EditorialMail: () => null },
   './PressReports': {}, './PressCalendar': {}, './PressPilot': {}, './InterestsPanel': {},
 };
 const press = file => load('components/press/' + file + '.tsx', mocks);
+mocks['./PressLabels'] = press('PressLabels');
 mocks['./PressFeedback'] = press('PressFeedback');
 mocks['./PressAudience'] = press('PressAudience');
 mocks['./useMaterialGuard'] = load('components/press/useMaterialGuard.ts', mocks);
@@ -239,4 +241,34 @@ test('publikacja czeka na sprawdzenie nazw i blokuje nieaktualnych odbiorców', 
   assert.doesNotMatch(host.textContent, /Niezatwierdzona|8981|7782/);
   publish().click();
   assert.equal(sent, 0);
+});
+
+const regions = ['Mazowsze', 'Śląsk', 'Lubuskie', 'Łódź', 'Pomorze', 'Podlasie', 'Małopolska', 'MAŁOPOLSKA'];
+const topics = ['Kultura', 'Muzyka', 'Sport'];
+test('edytor filtruje przed przycięciem listy, zastępuje fragment i pozwala usunąć wybór', async t => {
+  let payload;
+  apiClient.post = async (_url, body) => { payload = body; return { data: { id: 8 } }; };
+  mount(t, MaterialEditor, { admin: true, topics, regions, onClose() {}, onDone() {} });
+  await waitFor(() => button('+ Mazowsze'));
+  const region = find('[name=region]');
+  const topic = find('[name=topic]');
+  assert.equal(button('+ Małopolska'), undefined);
+  change(region, 'mało');
+  await waitFor(() => button('+ Małopolska'));
+  assert.equal(button('+ MAŁOPOLSKA'), undefined);
+  assert.equal(button('+ Mazowsze'), undefined);
+  button('+ Małopolska').click();
+  await waitFor(() => region.value === 'Małopolska');
+  change(topic, 'UZY');
+  await waitFor(() => button('+ Muzyka'));
+  button('+ Muzyka').click();
+  await waitFor(() => topic.value === 'Muzyka');
+  find('[aria-label="Usuń Muzyka"]').click();
+  await waitFor(() => topic.value === '');
+  assert.equal(document.activeElement, topic);
+  assert.equal(payload, undefined);
+  submit();
+  await waitFor(() => payload);
+  assert.equal(payload.region, 'Małopolska');
+  assert.equal(payload.topic, '');
 });

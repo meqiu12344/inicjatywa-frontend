@@ -1,0 +1,30 @@
+.suggestions, .selected {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+:global(.press-hub) .suggestions button,
+:global(.press-hub) .selected button {
+  min-height: 40px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: 20px;
+  border-color: #d3e2ff;
+  background: #f3f7ff;
+  font-size: 13px;
+  color: #174eaa;
+  overflow-wrap: anywhere;
+}
+
+:global(.press-hub) .selected button {
+  color: #155943;
+  border-color: #a4d5c6;
+  background: #e7f7f1;
+}
+
+.selected button span {
+  font-size: 18px;
+  line-height: 1;
+}

@@ -20,7 +20,7 @@ test.describe('Promocja wydarzenia', () => {
       route.fulfill({ contentType: 'text/html', body: '<h1>Stripe Checkout (atrapa E2E)</h1>' }));
 
     await page.goto(`/moje-wydarzenia/${seed.events.retreat.id}/promuj`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Promuj wydarzenie' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Płatna promocja wydarzenia' })).toBeVisible();
     const buy = page.getByRole('button', { name: /Wybierz plan|Kup promocję/ });
     await expect(buy).toBeDisabled();
 

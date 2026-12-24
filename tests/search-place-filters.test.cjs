@@ -27,6 +27,7 @@ function loader(overrides = {}, globals = {}) {
         if (name === '@/components/events/ClassificationPicker') return load('components/events/ClassificationPicker.tsx');
         if (name === '@/components/events/EventPoster') return load('components/events/EventPoster.tsx');
         if (name === '@/lib/utils/polish') return load('lib/utils/polish.ts');
+        if (name === '@/lib/searchView') return load('lib/searchView.ts');
         if (name === '@/lib/searchFilters') return load('lib/searchFilters.ts');
         if (name === '@/lib/eventUtils') return load('lib/eventUtils.ts');
         if (name === '@/lib/eventWhen') return load('lib/eventWhen.ts');
@@ -422,4 +423,30 @@ test('cities without a name never crash the search when the full list arrives af
   view.submit();
   assert.ok(view.html.includes('Nie znaleziono miasta'));
   assert.equal(view.options.queryKey[1].city, undefined);
+});
+
+test('Widok wyników pozostawia datę, stronę i filtry. Nie zmienia zapytania do katalogu.', () => {
+  const view = searchView('view=list&city=Warszawa&page=2');
+  const before = view.options.queryKey;
+  assert.match(view.html, /aria-label="Widok wyników"[^>]*><button[^>]*aria-pressed="true"/);
+  view.click('Plakaty');
+  assert.equal(new URL(view.url, 'https://example.com').searchParams.get('view'), 'grid');
+  assert.deepEqual(view.options.queryKey, before);
+  view.click('Lista');
+  assert.equal(new URL(view.url, 'https://example.com').searchParams.get('view'), 'list');
+  assert.deepEqual(view.options.queryKey, before);
+});
+
+test('Koszt udziału nie przypisuje wydarzeniom przez IK ceny zewnętrznej', () => {
+  const { searchPrice, validView } = loader()('lib/searchView.ts');
+  assert.equal(validView('list'), 'list');
+  assert.equal(validView('grid'), 'grid');
+  assert.equal(validView('other'), null);
+  const price = (event_type, ticket_price) => searchPrice({ event_type, ticket_price });
+  assert.equal(price('free', 15), 'Bezpłatne');
+  assert.equal(price('voluntary'), 'Dobrowolna wpłata');
+  assert.match(price('paid', '12.3'), /12,30\s+zł/);
+  for (const amount of ['?', 0, null, -1, Infinity]) assert.equal(price('paid', amount), 'Płatne');
+  assert.doesNotMatch(price('platform', 12), /zł/);
+  assert.match(price('unknown'), /Brak informacji/);
 });

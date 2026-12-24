@@ -16,6 +16,7 @@ import {
 } from '@/lib/api/press';
 import { AudienceFields, useRecipients } from './PressAudience';
 import { useMaterialGuard } from './useMaterialGuard';
+import { PressLabels } from './PressLabels';
 import { Feedback } from './PressFeedback';
 import { RightsFields } from './WorkspacePanels';
 import { RESULT_FORMS, pluralPl } from '@/lib/utils/polish';
@@ -159,12 +160,14 @@ function EventSelector({ material }: { material?: PressMaterial }) {
 }
 
 export function MaterialEditor({
-  material,
+  material, regions, topics,
   admin,
   onDone,
   onClose,
 }: {
   material?: PressMaterial;
+  regions?: string[];
+  topics?: string[];
   admin: boolean;
   onDone: (id: number) => void;
   onClose: () => void;
@@ -266,18 +269,12 @@ export function MaterialEditor({
           Dostępny od (opcjonalne, domyślnie teraz)
           <input name="available_from" type="datetime-local" defaultValue={pressLocalDate(material?.available_from)} />
         </label>
-        <label>
-          Region (opcjonalne)
-          <input name="region" maxLength={100} defaultValue={material?.region} />
-        </label>
+        <PressLabels name="region" label="Region (opcjonalne)" initial={material?.region} choices={regions} />
         <label>
           Miasto (opcjonalne)
           <input name="city" maxLength={100} defaultValue={material?.city} />
         </label>
-        <label>
-          Temat (opcjonalne)
-          <input name="topic" maxLength={100} defaultValue={material?.topic} />
-        </label>
+        <PressLabels name="topic" label="Temat (opcjonalne)" initial={material?.topic} choices={topics} />
         <label>
           Tagi (opcjonalne, oddzielone przecinkami)
           <input name="tags" defaultValue={material?.tags?.join(', ')} />

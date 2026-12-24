@@ -125,6 +125,8 @@ export function Library({
           key={editor === 'new' ? 'new' : editor.id}
           admin={admin}
           material={editor === 'new' ? undefined : editor}
+          regions={materials.data?.regions}
+          topics={materials.data?.results.map(item => item.topic).filter(Boolean)}
           onDone={id => {
             setSelected(id);
             refresh();

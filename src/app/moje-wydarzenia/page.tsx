@@ -419,7 +419,7 @@ export default function MyEventsPage() {
                           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors"
                         >
                           <Megaphone className="w-4 h-4" />
-                          Promuj
+                          Płatna promocja
                         </Link>
                       )}
                       {event.status === 'public' && event.is_promoted && (
@@ -428,7 +428,7 @@ export default function MyEventsPage() {
                           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-yellow-800 bg-yellow-50 hover:bg-yellow-100 border border-yellow-200 rounded-lg transition-colors"
                         >
                           <Star className="w-4 h-4" />
-                          Zmień plan
+                          Zmień pakiet promocji
                         </Link>
                       )}
 

@@ -7,9 +7,10 @@ import { notFound, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { 
   Sparkles, Crown, Medal, Star, Check, ArrowLeft, ArrowRight,
-  TrendingUp, Eye, MousePointer, Users, Calendar, AlertTriangle,
+  TrendingUp, Eye, AlertTriangle,
   Info, Shield, Clock, Loader2, CheckCircle, XCircle, PartyPopper
 } from 'lucide-react';
+import { goldSearch, goldNewsletter, promotionBenefits } from '@/components/events/promotionCopy';
 import { useAuth } from '@/hooks/useAuth';
 import { useEvent } from '@/hooks/useEvents';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
@@ -57,7 +58,7 @@ const levelColors = {
   gold: 'from-yellow-400 to-yellow-600',
 };
 
-const planConfig: Record<string, { icon: typeof Medal; color: string; popular?: boolean; features: string[] }> = {
+const planConfig: Record<string, { icon: typeof Medal; color: string; highlighted?: boolean; features: string[] }> = {
   bronze: {
     icon: Medal,
     color: 'from-amber-600 to-amber-700',
@@ -70,7 +71,7 @@ const planConfig: Record<string, { icon: typeof Medal; color: string; popular?: 
   silver: {
     icon: Star,
     color: 'from-gray-400 to-gray-500',
-    popular: true,
+    highlighted: true,
     features: [
       'Widoczność w sekcji promowanych na stronie głównej',
       'Priorytetowa pozycja w wynikach wyszukiwania',
@@ -82,38 +83,15 @@ const planConfig: Record<string, { icon: typeof Medal; color: string; popular?: 
     icon: Crown,
     color: 'from-yellow-400 to-yellow-600',
     features: [
-      'Najwyższa pozycja w wynikach wyszukiwania',
+      goldSearch,
       'Baner na stronie głównej',
       'Widoczność w sekcji promowanych',
-      'Wyróżnienie w cotygodniowym newsletterze',
+      goldNewsletter,
       'Odznaka Gold przy wydarzeniu',
       'Statystyki promocji (wyświetlenia, kliknięcia, CTR)',
     ],
   },
 };
-
-const benefits = [
-  {
-    icon: Eye,
-    title: 'Większa widoczność',
-    description: 'Twoje wydarzenie będzie wyświetlane w sekcji promowanych na stronie głównej i w wynikach wyszukiwania.',
-  },
-  {
-    icon: TrendingUp,
-    title: 'Więcej uczestników',
-    description: 'Promowane wydarzenia notują średnio 3x więcej wyświetleń i 2x więcej rejestracji.',
-  },
-  {
-    icon: MousePointer,
-    title: 'Szczegółowe statystyki',
-    description: 'Śledź skuteczność promocji dzięki statystykom wyświetleń, kliknięć i współczynnika konwersji.',
-  },
-  {
-    icon: Users,
-    title: 'Dotarcie do społeczności',
-    description: 'Twoje wydarzenie dotrze do tysięcy katolików szukających inspirujących spotkań.',
-  },
-];
 
 export default function PromoteEventPage({ params }: PromoteEventPageProps) {
   const resolvedParams = use(params);
@@ -173,7 +151,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
     },
     onSuccess: (data) => {
       if (data.checkout_url) {
-        toast.success('Przekierowanie do płatności za upgrade...');
+        toast.success('Przekierowanie do płatności za zmianę pakietu…');
         window.location.href = data.checkout_url;
       }
     },
@@ -254,7 +232,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="w-4 h-4 text-emerald-600" />
-                      Wyróżnienie w cotygodniowym newsletterze
+                      {goldNewsletter}
                     </li>
                   </>
                 )}
@@ -575,11 +553,11 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
             <div className="flex-1">
               <div className="flex items-center gap-3 mb-4">
                 <Sparkles className="w-8 h-8" />
-                <h1 className="text-4xl font-bold">Promuj swoje wydarzenie</h1>
+                <h1 className="text-2xl font-bold sm:text-4xl">Płatna promocja wydarzenia</h1>
               </div>
-              <p className="text-xl text-white/90 mb-2">{event.title}</p>
+              <p className="text-xl text-white/90 mb-2 [overflow-wrap:anywhere]">{event.title}</p>
               <p className="text-white/80">
-                Zwiększ widoczność swojego wydarzenia i dotrzyj do szerszej społeczności katolickiej w Polsce
+                Sprawdź cenę i czas trwania pakietu przed przejściem do płatności.
               </p>
             </div>
           </div>
@@ -593,9 +571,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
           <div>
             <h3 className="font-semibold text-blue-900 mb-1">Jak działa promocja?</h3>
             <p className="text-blue-800 text-sm">
-              Po wybraniu pakietu i dokonaniu płatności, Twoje wydarzenie zostanie oznaczone specjalną odznaką 
-              i będzie wyświetlane w sekcjach promowanych na stronie głównej oraz w wynikach wyszukiwania. 
-              Dodatkowo otrzymasz dostęp do szczegółowych statystyk.
+              Po potwierdzeniu płatności wydarzenie otrzyma odznakę pakietu i pojawi się w sekcji „Promowane wydarzenia”.
             </p>
           </div>
         </div>
@@ -606,7 +582,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
         <div className="text-center mb-12">
           <h2 className="text-3xl font-bold text-slate-900 mb-4">Wybierz pakiet promocji</h2>
           <p className="text-lg text-slate-600 max-w-2xl mx-auto">
-            Wszystkie pakiety zawierają pełną obsługę i możliwość śledzenia statystyk
+            W każdym pakiecie sprawdzisz liczbę wyświetleń i kliknięć.
           </p>
         </div>
 
@@ -619,20 +595,12 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
               key={apiPlan.level}
               className={clsx(
                 'relative bg-white rounded-2xl border-2 transition-all duration-300',
-                config.popular 
-                  ? 'border-indigo-600 shadow-xl scale-105' 
+                config.highlighted
+                  ? 'border-indigo-600 shadow-xl md:scale-105'
                   : 'border-slate-200 hover:border-indigo-300 hover:shadow-lg'
               )}
             >
-              {config.popular && (
-                <div className="absolute -top-4 left-1/2 -translate-x-1/2">
-                  <span className="bg-indigo-600 text-white px-4 py-1 rounded-full text-sm font-semibold">
-                    Najpopularniejszy
-                  </span>
-                </div>
-              )}
-
-              <div className="p-8">
+              <div className="p-5 lg:p-8">
                 <div className={clsx(
                   'inline-flex items-center gap-2 px-4 py-2 rounded-xl text-black font-semibold mb-6',
                   `bg-gradient-to-r ${config.color}`
@@ -659,11 +627,12 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
                 </ul>
 
                 <button
+                  aria-label={`Przejdź do płatności za ${apiPlan.name}`}
                   onClick={() => handlePromote(apiPlan.level)}
                   disabled={promoteMutation.isPending}
                   className={clsx(
                     'w-full py-3 px-6 rounded-xl font-semibold transition-all duration-200',
-                    config.popular
+                    config.highlighted
                       ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg hover:shadow-xl'
                       : 'bg-slate-100 hover:bg-slate-200 text-slate-900',
                     promoteMutation.isPending && selectedPlan === apiPlan.level && 'opacity-50 cursor-not-allowed'
@@ -676,7 +645,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
                     </span>
                   ) : (
                     <span className="flex items-center justify-center gap-2">
-                      Wybierz pakiet
+                      Przejdź do płatności
                       <ArrowRight className="w-4 h-4" />
                     </span>
                   )}
@@ -694,7 +663,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
           </h3>
           
           <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {benefits.map((benefit, idx) => (
+            {promotionBenefits.map((benefit, idx) => (
               <div key={idx} className="bg-white rounded-xl p-6 border border-slate-200">
                 <div className="w-12 h-12 bg-indigo-100 rounded-xl flex items-center justify-center mb-4">
                   <benefit.icon className="w-6 h-6 text-indigo-600" />
@@ -712,10 +681,9 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
             <div className="flex items-start gap-4">
               <Shield className="w-6 h-6 text-slate-600 flex-shrink-0 mt-1" />
               <div>
-                <h4 className="font-semibold text-slate-900 mb-2">Bezpieczne płatności</h4>
+                <h4 className="font-semibold text-slate-900 mb-2">Płatność przez Stripe</h4>
                 <p className="text-slate-600 text-sm">
-                  Wszystkie transakcje są zabezpieczone i przetwarzane przez zaufanych partnerów płatniczych. 
-                  Twoje dane są chronione zgodnie z najwyższymi standardami bezpieczeństwa.
+                  Przed zatwierdzeniem płatności w Stripe sprawdź nazwę wydarzenia i kwotę.
                 </p>
               </div>
             </div>
