@@ -9,7 +9,7 @@ import { format, addDays, startOfWeek, endOfMonth } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import { 
   Search, MapPin, Calendar, X, 
-  SlidersHorizontal, Grid, List, ArrowUpDown,
+  SlidersHorizontal, Grid, List,
   Wifi, Tag, Loader2, RefreshCw, MapPinned
 } from 'lucide-react';
 import Link from 'next/link';
@@ -103,7 +103,6 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const initialLocation = readSearchLocation(searchParams);
-  
   // Initialize state from URL params
   const [query, setQuery] = useState(searchParams.get('q') || '');
   const [debouncedQuery, setDebouncedQuery] = useState(query);
@@ -136,6 +135,12 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
   const [radiusCity, setRadiusCity] = useState(initialLocation.radiusCity);
   const [includeNationwide, setIncludeNationwide] = useState(initialLocation.includeNationwide);
   const [nationwideOnly, setNationwideOnly] = useState(initialLocation.nationwideOnly);
+  const [confirmCity, setConfirmCity] = useState(false);
+  const cityInput = useRef<HTMLInputElement>(null);
+  const cityTerm = citySearch.trim();
+  const editingCity = Boolean(cityTerm) && !useRadius;
+  const filtersStart = useRef<HTMLDivElement>(null);
+  const toggleButton = useRef<HTMLButtonElement>(null);
   const hasPlaceFilter = !nationwideOnly && Boolean((!useRadius && selectedCity) || selectedRegion || useRadius);
   const locationFilters = useMemo(() => ({
     city: selectedCity, region: selectedRegion, useRadius, radiusKm, radiusCity,
@@ -145,9 +150,9 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
   const datePresets = useMemo(() => getDatePresets(), []);
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedCitySearch(citySearch), 300);
+    const t = setTimeout(() => setDebouncedCitySearch(cityTerm), 300);
     return () => clearTimeout(t);
-  }, [citySearch]);
+  }, [cityTerm]);
 
   // Debounce search query to prevent flickering results
   useEffect(() => {
@@ -155,11 +160,12 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     return () => clearTimeout(timer);
   }, [query]);
 
-  const { data: citiesData } = useQuery({
+  const { data: citiesData, isError: citiesError, isFetching: fetchingCities, refetch: retryCities } = useQuery({
     queryKey: ['event-cities', debouncedCitySearch],
     queryFn: () => eventsApi.getCities(debouncedCitySearch || undefined),
     staleTime: 1000 * 60 * 2,
-    enabled: showCityDropdown,
+    enabled: showCityDropdown && debouncedCitySearch === cityTerm,
+    retry: false,
   });
 
   // Słowniki nowego podziału z liczbą aktualnych wydarzeń
@@ -202,6 +208,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
   // Search events
   const { data: searchResults, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['search', filters],
+    enabled: !editingCity,
     queryFn: () => eventsApi.getEvents(filters),
     // Po zmianie miejsca pokaż ładowanie zamiast wydarzeń z poprzedniego regionu.
     placeholderData: (previousData, previousQuery) => {
@@ -223,7 +230,6 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     });
   }, [searchResults]);
 
-  
   const totalCount = searchResults?.count || 0;
   // Po powrocie z wydarzenia lista wraca do miejsca, z którego je otwarto.
   useRestoreListingScroll(events.length > 0);
@@ -258,6 +264,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     setOnlineOnly(false);
     setSelectedCity('');
     setCitySearch('');
+    setConfirmCity(false);
     setShowCityDropdown(false);
     setSelectedRegion('');
     setUseRadius(false);
@@ -299,7 +306,11 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
   // Clear all filters
   const clearFilters = useCallback(() => {
     setQuery('');
+    setDebouncedQuery('');
     setSelectedCity('');
+    setCitySearch('');
+    setShowCityDropdown(false);
+    setConfirmCity(false);
     setSelectedRegion('');
     setUseRadius(false);
     setRadiusKm(25);
@@ -318,16 +329,54 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     setPage(1);
   }, []);
 
-  const hasActiveFilters = query || selectedCity || selectedRegion || useRadius || hasChoice(classification) || legacyCategories.length > 0 ||  
-    participation.length > 0 || dateFrom || dateTo || eventType || onlineOnly || nationwideOnly;
+  const activeFilterCount = [
+    query, !useRadius && selectedCity, selectedRegion, useRadius,
+    hasChoice(classification) || legacyCategories.length > 0, participation.length > 0,
+    dateFrom || dateTo, eventType, onlineOnly, nationwideOnly, hasPlaceFilter && includeNationwide && !onlineOnly,
+  ].filter(Boolean).length;
+  const hasActiveFilters = activeFilterCount > 0;
+  const citiesPending = cityTerm !== debouncedCitySearch || fetchingCities;
+  const filteredCities = citiesPending || citiesError ? [] : citiesData || [];
+  const matchingCity = filteredCities.find(city => city.toLocaleLowerCase('pl') === cityTerm.toLocaleLowerCase('pl'))
+    ?? (filteredCities.length === 1 ? filteredCities[0] : undefined);
 
-  const filteredCities = citiesData || [];
+  const chooseCity = useCallback((city: string) => {
+    setSelectedCity(city);
+    if (city) setNationwideOnly(false);
+    setIncludeNationwide(false);
+    setCitySearch('');
+    setShowCityDropdown(false);
+    setConfirmCity(false);
+    setPage(1);
+  }, []);
 
-  // Handle search form submit
+  // Enter i lupa czekają na odpowiedź dla aktualnego tekstu. Edycja anuluje wybór.
+  useEffect(() => {
+    if (confirmCity && editingCity && showCityDropdown && matchingCity) chooseCity(matchingCity);
+  }, [confirmCity, editingCity, showCityDropdown, matchingCity, chooseCity]);
+
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
+    setDebouncedQuery(query);
     setPage(1);
-    refetch();
+    if (editingCity) {
+      cityInput.current?.focus();
+      setDebouncedCitySearch(cityTerm);
+      setShowCityDropdown(true);
+      setConfirmCity(true);
+      if (cityTerm === debouncedCitySearch && citiesError) void retryCities();
+      return;
+    }
+    setShowCityDropdown(false);
+    if (page === 1 && query === debouncedQuery) void refetch();
+  };
+
+  const toggleFilters = () => {
+    setShowFilters(!showFilters);
+    // Pasek może być już przyklejony kilkanaście kart poniżej początku panelu.
+    filtersStart.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    if (showFilters && editingCity) cityInput.current?.focus();
+    else if (showFilters) toggleButton.current?.focus({ preventScroll: true });
   };
 
   const legacyCategoryName = (id: number) => {
@@ -338,9 +387,9 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
       {/* Hero Search Section */}
-      <div className="bg-gradient-to-r from-primary-600 to-primary-700 py-12">
+      <div className="bg-gradient-to-r from-primary-600 to-primary-700 py-7 md:py-12">
         <div className="container mx-auto px-4">
-          <div className="max-w-4xl mx-auto text-center mb-8">
+          <div className="max-w-4xl mx-auto text-center mb-5 md:mb-8">
             <h1 className="text-3xl md:text-4xl font-bold text-white mb-3">
               Znajdź wydarzenia katolickie
             </h1>
@@ -352,95 +401,98 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
           {/* Main Search Bar */}
           <form onSubmit={handleSearch} className="max-w-4xl mx-auto">
             <div className="bg-white rounded-2xl shadow-xl p-2 md:p-3">
-              <div className="flex flex-col md:flex-row gap-2 md:gap-3">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_minmax(200px,30%)_auto] gap-2 md:gap-3">
                 {/* Text search */}
-                <div className="flex-1 relative">
-                  <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                <div className="col-span-2 md:col-span-1 relative">
+                  <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 pointer-events-none" />
                   <input
                     type="text"
+                    aria-label="Szukaj wydarzeń, rekolekcji, pielgrzymek..."
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Szukaj wydarzeń, rekolekcji, pielgrzymek..."
+                    onChange={(e) => { setQuery(e.target.value); setPage(1); }}
+                    placeholder="Szukaj wydarzeń"
                     className="w-full pl-12 pr-4 py-3.5 text-lg border-0 focus:ring-2 focus:ring-primary-500 rounded-xl bg-slate-50 focus:bg-white transition-colors"
                   />
                 </div>
 
                 {/* City dropdown */}
-                <div className="relative md:min-w-[200px]" style={{ opacity: useRadius ? 0.5 : 1, pointerEvents: useRadius ? 'none' : 'auto' }}>
-                  <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 z-10" />
-                  <div className="relative">
-                    <input
-                      type="text"
-                      value={citySearch || selectedCity}
-                      onChange={(e) => {
-                        setCitySearch(e.target.value);
-                        setShowCityDropdown(true);
-                      }}
-                      onFocus={() => setShowCityDropdown(true)}
-                      placeholder={useRadius ? "Radius search active" : "Miasto"}
-                      disabled={useRadius}
-                      className="w-full pl-12 pr-10 py-3.5 text-lg border-0 focus:ring-0 rounded-xl bg-slate-50 focus:bg-white transition-colors disabled:opacity-60"
-                    />
-                    {selectedCity && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedCity('');
-                          setCitySearch('');
-                          setPage(1);
-                        }}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                  
+                <div
+                  className="relative min-w-0"
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) {
+                      setShowCityDropdown(false);
+                      setConfirmCity(false);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      cityInput.current?.focus();
+                      setShowCityDropdown(false);
+                      setConfirmCity(false);
+                    }
+                  }}
+                >
+                  <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 pointer-events-none" />
+                  <input
+                    ref={cityInput}
+                    type="text"
+                    aria-label="Miasto"
+                    autoComplete="off"
+                    aria-controls={showCityDropdown ? 'city-choices' : undefined}
+                    value={useRadius ? '' : citySearch || selectedCity}
+                    onChange={(e) => {
+                      setCitySearch(e.target.value);
+                      setSelectedCity('');
+                      setConfirmCity(false);
+                      setNationwideOnly(false);
+                      setIncludeNationwide(false);
+                      setShowCityDropdown(true);
+                      setPage(1);
+                    }}
+                    onFocus={() => setShowCityDropdown(true)}
+                    onClick={() => setShowCityDropdown(true)}
+                    placeholder={useRadius ? 'W promieniu' : 'Miasto'}
+                    disabled={useRadius}
+                    className="w-full pl-10 pr-10 py-3.5 text-lg border-0 focus:ring-2 focus:ring-primary-500 rounded-xl bg-slate-50 focus:bg-white transition-colors disabled:opacity-60"
+                  />
+                  {!useRadius && (selectedCity || citySearch) && (
+                    <button type="button" onMouseDown={(e) => e.preventDefault()} aria-label="Wyczyść miasto" onClick={() => chooseCity('')}
+                      className="absolute right-0 top-1/2 -translate-y-1/2 p-3 text-slate-500 hover:text-slate-800">
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
                   {showCityDropdown && (
-                    <>
-                      <div 
-                        className="fixed inset-0 z-10" 
-                        onClick={() => setShowCityDropdown(false)} 
-                      />
-                      <div className="absolute top-full left-0 right-0 mt-1 bg-white rounded-xl shadow-lg border border-slate-200 max-h-60 overflow-y-auto z-40">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedCity('');
-                            setCitySearch('');
-                            setShowCityDropdown(false);
-                            setPage(1);
-                          }}
-                          className="w-full px-4 py-2.5 text-left text-slate-500 hover:bg-slate-50"
-                        >
-                          Wszystkie miasta
-                        </button>
-                        {filteredCities.map(city => (
-                          <button
-                            key={city}
-                            type="button"
-                            onClick={() => {
-                              setSelectedCity(city);
-                              setNationwideOnly(false);
-                              setIncludeNationwide(false);
-                              setCitySearch('');
-                              setShowCityDropdown(false);
-                              setPage(1);
-                            }}
-                            className="w-full px-4 py-2.5 text-left hover:bg-slate-50"
-                          >
-                            {city}
-                          </button>
-                        ))}
+                    <div id="city-choices" role="group" aria-label="Podpowiedzi miast"
+                      onMouseDown={(e) => e.preventDefault()}
+                      className="absolute top-full left-0 right-0 mt-1 bg-white rounded-xl shadow-lg border border-slate-200 max-h-60 overflow-y-auto z-40">
+                      <div role="status" className="text-sm text-slate-600">
+                        {citiesPending ? <p className="p-3">Szukam miast…</p>
+                          : citiesError ? <p className="p-3">Nie udało się pobrać miast.</p>
+                          : editingCity && !filteredCities.length ? <p className="p-3">Nie znaleziono miasta. Sprawdź pisownię.</p>
+                          : confirmCity && !matchingCity ? <p className="p-3">Wybierz miasto z listy.</p> : null}
                       </div>
-                    </>
+                      {!citiesPending && citiesError && (
+                        <button type="button" onClick={() => void retryCities()}
+                          className="w-full px-4 py-2.5 text-left text-primary-700 hover:bg-primary-50">Spróbuj ponownie</button>
+                      )}
+                      {filteredCities.map(city => (
+                        <button key={city} type="button" onClick={() => chooseCity(city)}
+                          className="w-full px-4 py-2.5 text-left hover:bg-slate-50 focus:bg-primary-50">
+                          {city}
+                        </button>
+                      ))}
+                      <button type="button" onClick={() => chooseCity('')}
+                        className="w-full px-4 py-2.5 text-left text-slate-600 border-t hover:bg-slate-50">
+                        Wszystkie miasta
+                      </button>
+                    </div>
                   )}
                 </div>
 
                 {/* Search button */}
                 <button
-                  type="submit"
-                  className="flex items-center justify-center gap-2 px-8 py-3.5 bg-primary-600 hover:bg-primary-700 text-white font-semibold rounded-xl transition-colors"
+                  type="submit" aria-label="Szukaj"
+                  className="flex items-center justify-center gap-2 px-4 md:px-8 py-3.5 bg-primary-600 hover:bg-primary-700 text-white font-semibold rounded-xl transition-colors"
                 >
                   <Search className="w-5 h-5" />
                   <span className="hidden md:inline">Szukaj</span>
@@ -451,70 +503,77 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
         </div>
       </div>
 
-      {/* Filters Bar */}
-      <div className="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-sm">
-        <div className="container mx-auto px-4">
-          <div className="flex items-center gap-3 py-3 overflow-x-auto scrollbar-hide">
-            {/* Date Presets */}
-            <div className="flex items-center gap-2 flex-shrink-0">
-              {datePresets.map(preset => (
-                <button
-                  key={preset.value}
-                  onClick={() => datePreset === preset.value ? clearDatePreset() : applyDatePreset(preset)}
-                  className={`px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
-                    datePreset === preset.value
-                      ? 'bg-primary-100 text-primary-700 ring-1 ring-primary-200'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
+      <div ref={filtersStart} className="scroll-mt-[calc(var(--ik-nav-height)+1px)]" />
+      <div className="sticky top-[calc(var(--ik-nav-height)+1px)] z-30 bg-white border-b border-slate-200 shadow-sm">
+        <div className="container mx-auto flex flex-wrap items-center gap-1.5 px-3 py-2 sm:gap-2 sm:px-4 md:py-3">
+          <button
+            ref={toggleButton}
+            onClick={toggleFilters}
+            aria-expanded={showFilters}
+            aria-controls={showFilters ? 'event-filters' : undefined}
+            className={`flex items-center gap-1.5 px-3 py-2.5 rounded-full text-sm font-medium transition-colors ${
+              showFilters ? 'bg-primary-700 text-white' : 'bg-primary-50 text-primary-800 hover:bg-primary-100'
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            <span className="hidden sm:inline">{showFilters ? 'Zwiń filtry' : 'Więcej filtrów'}</span>
+            <span className="sm:hidden">{showFilters ? 'Zwiń' : 'Filtry'}</span>
+            {hasActiveFilters && (
+              <span className="min-w-5 rounded-full bg-primary-600 px-1 text-xs leading-5 text-white">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
 
-            <div className="h-6 w-px bg-slate-200 flex-shrink-0" />
+          <button
+            onClick={() => { setOnlineOnly(!onlineOnly); setNationwideOnly(false); setIncludeNationwide(false); setPage(1); }}
+            aria-pressed={onlineOnly}
+            title="Wydarzenia, w których można uczestniczyć zdalnie: online, hybrydowe i transmisje"
+            className={`flex items-center gap-1.5 px-2.5 py-2.5 rounded-full text-sm font-medium transition-colors ${
+              onlineOnly ? 'bg-emerald-100 text-emerald-800 ring-1 ring-emerald-200' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Wifi className="hidden sm:inline w-4 h-4" /> Online
+          </button>
 
-            {/* More Filters Toggle */}
+          {(hasActiveFilters || editingCity) && (
             <button
-              onClick={() => setShowFilters(!showFilters)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
-                showFilters || hasActiveFilters
-                  ? 'bg-primary-100 text-primary-700'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
+              onClick={clearFilters}
+              aria-label="Wyczyść filtry"
+              className="ml-auto flex items-center gap-1 px-2 py-2.5 rounded-full text-sm font-medium text-red-700 hover:bg-red-50 xl:order-last"
             >
-              <SlidersHorizontal className="w-4 h-4" />
-              Więcej filtrów
-              {hasActiveFilters && (
-                <span className="w-5 h-5 rounded-full bg-primary-600 text-white text-xs flex items-center justify-center">
-                  {[query, !useRadius && selectedCity, selectedRegion, useRadius, hasChoice(classification) || legacyCategories.length > 0, participation.length > 0, dateFrom || dateTo, eventType, onlineOnly, nationwideOnly, hasPlaceFilter && includeNationwide].filter(Boolean).length}
-                </span>
-              )}
+              <X className="hidden sm:inline w-4 h-4" />
+              Wyczyść<span className="hidden sm:inline">filtry</span>
             </button>
+          )}
 
-            {/* Online Toggle */}
-            <button
-              onClick={() => { setOnlineOnly(!onlineOnly); setNationwideOnly(false); setIncludeNationwide(false); setPage(1); }}
-              aria-pressed={onlineOnly}
-              title="Wydarzenia, w których można uczestniczyć zdalnie: online, hybrydowe i transmisje"
-              className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
-                onlineOnly
-                  ? 'bg-emerald-100 text-emerald-700 ring-1 ring-emerald-200'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              <Wifi className="w-4 h-4" />
-              Online
-            </button>
-
+          <div className="flex w-full items-center gap-1 md:w-auto md:gap-2">
+            {datePresets.map(preset => (
+              <button
+                key={preset.value}
+                aria-label={preset.label}
+                aria-pressed={datePreset === preset.value}
+                onClick={() => datePreset === preset.value ? clearDatePreset() : applyDatePreset(preset)}
+                className={`flex-1 px-1.5 sm:px-3 py-2.5 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
+                  datePreset === preset.value
+                    ? 'bg-primary-100 text-primary-700 ring-1 ring-primary-200'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                <span className="hidden sm:inline">{preset.label}</span>
+                <span className="sm:hidden">{preset.value === 'month' ? 'Miesiąc' : preset.value === 'weekend' ? 'Weekend' : preset.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className={`${showFilters ? 'flex' : 'hidden xl:flex'} flex-wrap items-center gap-1 sm:gap-2`}>
             <button
               onClick={toggleNationwideOnly}
               aria-pressed={nationwideOnly}
               title="Tylko wydarzenia ogólnopolskie / w wielu lokalizacjach, bez jednego województwa"
-              className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${nationwideOnly ? 'bg-primary-100 text-primary-700 ring-1 ring-primary-200' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+              className={`flex items-center gap-1 px-2.5 py-2 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${nationwideOnly ? 'bg-primary-100 text-primary-700 ring-1 ring-primary-200' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
             >
-              <MapPinned className="w-4 h-4" aria-hidden="true" />
-              Tylko ogólnopolskie / wiele lokalizacji
+              <MapPinned className="hidden sm:inline w-4 h-4" aria-hidden="true" />
+              Tylko ogólnopolskie
             </button>
 
             {/* Dołączenie ogólnopolskich do wybranego miejsca wymaga świadomego włączenia. */}
@@ -523,29 +582,15 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                 onClick={() => { setIncludeNationwide(!includeNationwide); setPage(1); }}
                 aria-pressed={includeNationwide}
                 title="Wydarzenia bez jednego adresu, np. zbiórki we wszystkich parafiach"
-                className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
+                className={`flex items-center gap-1 px-2.5 py-2 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
                   includeNationwide
                     ? 'bg-primary-100 text-primary-700 ring-1 ring-primary-200'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
-                <MapPinned className="w-4 h-4" />
+                <MapPinned className="hidden sm:inline w-4 h-4" />
                 Dołącz ogólnopolskie
               </button>
-            )}
-
-            {/* Clear Filters */}
-            {hasActiveFilters && (
-              <>
-                <div className="h-6 w-px bg-slate-200 flex-shrink-0" />
-                <button
-                  onClick={clearFilters}
-                  className="flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                  Wyczyść filtry
-                </button>
-              </>
             )}
           </div>
         </div>
@@ -553,7 +598,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
 
       {/* Extended Filters Panel */}
       {showFilters && (
-        <div className="bg-slate-50 border-b border-slate-200">
+        <div id="event-filters" className="bg-slate-50 border-b border-slate-200">
           <div className="container mx-auto px-4 py-6">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
               {/* Rodzaj / Dla kogo / Tematyka / Zasoby — każde pole w osobnej kolumnie siatki */}
@@ -678,6 +723,9 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                     checked={useRadius}
                     onChange={(e) => {
                       setUseRadius(e.target.checked);
+                      setCitySearch('');
+                      setConfirmCity(false);
+                      setShowCityDropdown(false);
                       setNationwideOnly(false);
                       setIncludeNationwide(false);
                       setPage(1);
@@ -724,32 +772,26 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                   </div>
                 )}
               </div>
-
-              {/* Sort */}
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-3">
-                  <ArrowUpDown className="w-4 h-4 inline mr-2" />
-                  Sortowanie
-                </label>
-                <select
-                  value={ordering}
-                  onChange={(e) => { setOrdering(e.target.value); setPage(1); }}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
-                >
-                  {sortOptions.map(option => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            </div>
+            <div className="mt-6 flex justify-end border-t border-slate-200 pt-4">
+              <button type="button" onClick={toggleFilters}
+                className="w-full sm:w-auto rounded-xl bg-primary-600 px-5 py-3 text-sm font-semibold text-white hover:bg-primary-700">
+                {editingCity ? 'Wybierz miasto' : isFetching ? 'Pokaż wyniki' : `Pokaż wyniki (${totalCount})`}
+              </button>
             </div>
           </div>
         </div>
       )}
 
       {/* Results Section */}
-      <div className="container mx-auto px-4 py-8" aria-busy={isFetching}>
+      {editingCity && (
+        <p role="status" className="container mx-auto px-4 py-8 text-center text-slate-700">
+          <button className="font-medium text-primary-700 underline" onClick={() => cityInput.current?.focus()}>
+            Wybierz miasto
+          </button> lub wyczyść pole, aby zobaczyć wyniki.
+        </p>
+      )}
+      <div hidden={editingCity} className="container mx-auto px-4 py-8" aria-busy={isFetching}>
         <p className="mb-4 text-sm text-slate-600">
           {nationwideOnly ? 'Tylko wydarzenia ogólnopolskie / w wielu lokalizacjach. Nie są przypisane do jednego województwa.'
             : hasPlaceFilter ? includeNationwide && !onlineOnly
@@ -777,12 +819,12 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
             )}
           </div>
 
-          <div className="flex items-center gap-3">
-            {/* Sort on mobile */}
+          <div className="flex min-w-0 items-center gap-3">
             <select
+              aria-label="Sortowanie"
               value={ordering}
               onChange={(e) => { setOrdering(e.target.value); setPage(1); }}
-              className="md:hidden px-3 py-2 rounded-lg border border-slate-200 text-sm"
+              className="min-w-0 px-3 py-2 rounded-lg border border-slate-200 text-sm"
             >
               {sortOptions.map(option => (
                 <option key={option.value} value={option.value}>
@@ -792,7 +834,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
             </select>
 
             {/* View mode toggle */}
-            <div className="flex border border-slate-200 rounded-lg overflow-hidden">
+            <div className="flex shrink-0 border border-slate-200 rounded-lg overflow-hidden">
               <button
                 onClick={() => setViewMode('grid')}
                 className={`p-2.5 transition-colors ${
@@ -839,7 +881,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary-50 text-primary-700 rounded-full text-sm font-medium">
                 <MapPin className="w-3.5 h-3.5" />
                 {selectedCity}
-                <button onClick={() => { setSelectedCity(''); setPage(1); }} className="hover:text-primary-900">
+                <button aria-label="Usuń filtr miasta" onClick={() => chooseCity('')} className="hover:text-primary-900">
                   <X className="w-4 h-4" />
                 </button>
               </span>
@@ -977,20 +1019,30 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
             {/* Pagination */}
             {totalPages > 1 && (
               <div className="mt-12 flex justify-center">
-                <nav className="flex items-center gap-1">
+                <nav aria-label="Strony wyników" className="flex max-w-full items-center gap-1 text-sm sm:text-base">
                   <button
                     onClick={() => setPage(Math.max(1, page - 1))}
                     disabled={page === 1}
-                    className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="shrink-0 px-2 sm:px-4 py-2 min-h-11 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Poprzednia
                   </button>
-                  
+                  <select
+                    aria-label="Strona wyników"
+                    value={page}
+                    onChange={e => setPage(Number(e.target.value))}
+                    className="sm:hidden min-w-0 min-h-11 rounded-lg border border-primary-200 bg-primary-50 px-2 font-medium text-primary-800"
+                  >
+                    {Array.from({ length: totalPages }, (_, i) => (
+                      <option key={i + 1} value={i + 1}>{i + 1} / {totalPages}</option>
+                    ))}
+                  </select>
+
                   {/* Page numbers */}
                   {Array.from({ length: totalPages }, (_, i) => i + 1)
                     .filter(p => p === 1 || p === totalPages || Math.abs(p - page) <= 1)
                     .map((p, idx, arr) => (
-                      <span key={p} className="flex items-center">
+                      <span key={p} className="hidden sm:flex items-center">
                         {idx > 0 && arr[idx - 1] !== p - 1 && (
                           <span className="px-2 text-slate-400">...</span>
                         )}
@@ -1007,11 +1059,10 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                       </span>
                     ))
                   }
-                  
                   <button
                     onClick={() => setPage(Math.min(totalPages, page + 1))}
                     disabled={page === totalPages}
-                    className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="shrink-0 px-2 sm:px-4 py-2 min-h-11 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Następna
                   </button>
@@ -1061,7 +1112,6 @@ function ResourceSectionHeader({ className = '' }: { className?: string }) {
 // List view event card
 function EventListItemCard({ event }: { event: EventListItem }) {
   const formattedDate = formatEventWhen(event);
-  
   const promotionBadges = {
     gold: { label: 'Wyróżnione', className: 'bg-gradient-to-r from-amber-400 to-yellow-500 text-amber-900' },
     silver: { label: 'Promowane', className: 'bg-gradient-to-r from-slate-300 to-slate-400 text-slate-800' },
@@ -1114,7 +1164,6 @@ function EventListItemCard({ event }: { event: EventListItem }) {
                 </span>
               ))}
             </div>
-            
             {/* Title */}
             <h3 className="font-semibold text-lg text-slate-900 group-hover:text-primary-600 transition-colors line-clamp-2 mb-2">
               {event.title}
@@ -1164,7 +1213,7 @@ export default function SearchPage({ initialResults, initialResultsKey, initialC
           <div className="container mx-auto px-4">
             <div className="max-w-4xl mx-auto text-center mb-8">
               <div className="h-10 w-64 mx-auto bg-white/20 rounded-lg animate-pulse mb-3" />
-              <div className="h-6 w-96 mx-auto bg-white/10 rounded-lg animate-pulse" />
+              <div className="h-6 w-96 max-w-full mx-auto bg-white/10 rounded-lg animate-pulse" />
             </div>
             <div className="max-w-4xl mx-auto">
               <div className="bg-white rounded-2xl shadow-xl p-6 h-20 animate-pulse" />

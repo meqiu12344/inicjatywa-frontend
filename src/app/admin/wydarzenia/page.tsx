@@ -5,12 +5,10 @@ import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import Image from 'next/image';
-import { 
+import {
   ArrowLeft,
   Calendar,
   Clock,
-  CheckCircle,
-  XCircle,
   MapPin,
   User,
   Eye,
@@ -20,15 +18,16 @@ import {
   Bot,
   Users
 } from 'lucide-react';
+import { ReviewDecision, useReviewQueue } from '@/components/admin/ReviewQueue';
 import { useAuth } from '@/hooks/useAuth';
-import { adminApi, PendingEvent } from '@/lib/api/admin';
+import { adminApi } from '@/lib/api/admin';
 import { AIDraftsPanel } from '@/components/admin/AIDraftsPanel';
 import { OrganizerContactsPanel } from '@/components/admin/OrganizerContactsPanel';
 import { getErrorMessage } from '@/lib/api/client';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 import { pl } from 'date-fns/locale';
-import { STATUS_CHOICES, EVENT_TYPE_CHOICES, getStatusLabel, getEventTypeLabel } from '@/lib/eventUtils';
+import { STATUS_CHOICES, getEventTypeLabel } from '@/lib/eventUtils';
 import { StatusBadgeLight } from '@/components/StatusBadge';
 import type { EventStatus, EventType } from '@/types';
 
@@ -36,9 +35,6 @@ export default function PendingEventsPage() {
   const queryClient = useQueryClient();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [statusFilter, setStatusFilter] = useState<string>('pending');
-  const [selectedEvent, setSelectedEvent] = useState<PendingEvent | null>(null);
-  const [rejectReason, setRejectReason] = useState('');
-  const [showRejectModal, setShowRejectModal] = useState(false);
   const [tab, setTab] = useState<'all' | 'ai' | 'organizers'>('all');
   const [initialAIEventId, setInitialAIEventId] = useState<number | null>(null);
 
@@ -53,11 +49,14 @@ export default function PendingEventsPage() {
     }
   }, []);
 
-  const { data: events, isLoading } = useQuery({
+  const { data: events, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['pending-events', statusFilter],
     queryFn: () => adminApi.getPendingEvents(statusFilter === 'all' ? undefined : statusFilter),
     enabled: isAuthenticated && user?.is_staff && !authLoading,
   });
+
+  const queue = useReviewQueue(events, statusFilter, !isError && !!user?.is_staff && isAuthenticated && tab === 'all');
+  const selectedEvent = queue.selected;
 
   const { data: stats } = useQuery({
     queryKey: ['pending-event-stats'],
@@ -71,7 +70,7 @@ export default function PendingEventsPage() {
       toast.success('Wydarzenie zostało zatwierdzone');
       queryClient.invalidateQueries({ queryKey: ['pending-events'] });
       queryClient.invalidateQueries({ queryKey: ['pending-event-stats'] });
-      setSelectedEvent(null);
+      queue.clear();
     },
     onError: (error) => {
       toast.error(getErrorMessage(error, 'Nie udało się zatwierdzić wydarzenia'));
@@ -79,20 +78,17 @@ export default function PendingEventsPage() {
   });
 
   const rejectMutation = useMutation({
-    mutationFn: ({ id, reason }: { id: number; reason: string }) => 
+    mutationFn: ({ id, reason }: { id: number; reason: string }) =>
       adminApi.rejectEvent(id, reason),
     onSuccess: () => {
       toast.success('Wydarzenie zostało odrzucone');
       queryClient.invalidateQueries({ queryKey: ['pending-events'] });
       queryClient.invalidateQueries({ queryKey: ['pending-event-stats'] });
-      setSelectedEvent(null);
-      setShowRejectModal(false);
-      setRejectReason('');
-    },
-    onError: (error) => {
-      toast.error(getErrorMessage(error, 'Nie udało się odrzucić wydarzenia'));
+      queue.clear();
     },
   });
+
+  const decisionBusy = approveMutation.isPending || rejectMutation.isPending;
 
   if (authLoading) {
     return (
@@ -143,9 +139,9 @@ export default function PendingEventsPage() {
             <ArrowLeft className="h-5 w-5" />
             Powrót do panelu
           </Link>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-3xl font-bold text-gray-900">Zatwierdzanie wydarzeń</h1>
+              <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Zatwierdzanie wydarzeń</h1>
               <p className="text-gray-600 mt-1">Przeglądaj i zatwierdzaj nowe wydarzenia</p>
             </div>
             <div className="flex gap-4">
@@ -155,7 +151,7 @@ export default function PendingEventsPage() {
               </div>
             </div>
           </div>
-          <div className="flex gap-2 mt-6">
+          <div className="flex flex-wrap gap-2 mt-6">
             <button
               onClick={() => setTab('all')}
               className={`px-4 py-2 text-sm rounded-lg transition-colors ${
@@ -198,11 +194,12 @@ export default function PendingEventsPage() {
         <>
         {/* Filters - używamy STATUS_CHOICES z eventUtils */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6">
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <Filter className="h-5 w-5 text-gray-400" />
             <span className="text-sm font-medium text-gray-700">Status:</span>
             <div className="flex gap-2 flex-wrap">
               <button
+                aria-pressed={statusFilter === 'all'}
                 onClick={() => setStatusFilter('all')}
                 className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${
                   statusFilter === 'all'
@@ -215,6 +212,7 @@ export default function PendingEventsPage() {
               {STATUS_CHOICES.map((option) => (
                 <button
                   key={option.value}
+                  aria-pressed={statusFilter === option.value}
                   onClick={() => setStatusFilter(option.value)}
                   className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${
                     statusFilter === option.value
@@ -237,6 +235,13 @@ export default function PendingEventsPage() {
                 <div className="p-8 text-center">
                   <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto"></div>
                 </div>
+              ) : isError ? (
+                <div role="alert" className="p-6 text-center">
+                  <p className="text-gray-700">Nie udało się wczytać wydarzeń.</p>
+                  <button type="button" className="mt-2 min-h-11 px-4 font-medium text-indigo-700" onClick={() => void refetch()}>
+                    Spróbuj ponownie
+                  </button>
+                </div>
               ) : events?.length === 0 ? (
                 <div className="p-8 text-center text-gray-500">
                   <Calendar className="h-12 w-12 mx-auto mb-4 text-gray-300" />
@@ -247,8 +252,7 @@ export default function PendingEventsPage() {
                   {events?.map((event) => (
                     <div
                       key={event.id}
-                      onClick={() => setSelectedEvent(event)}
-                      className={`p-4 cursor-pointer hover:bg-gray-50 transition-colors ${
+                      className={`relative p-4 focus-within:ring-2 focus-within:ring-inset focus-within:ring-indigo-600 hover:bg-gray-50 transition-colors ${
                         selectedEvent?.id === event.id ? 'bg-indigo-50' : ''
                       }`}
                     >
@@ -268,8 +272,10 @@ export default function PendingEventsPage() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap mb-1">
-                            <h3 className="font-semibold text-gray-900 truncate">
-                              {event.title}
+                            <h3 className="min-w-0 max-w-full font-semibold text-gray-900">
+                              <button {...queue.rowProps(event.id)} disabled={decisionBusy}>
+                                {event.title}
+                              </button>
                             </h3>
                             {getStatusBadge(event.status)}
                           </div>
@@ -297,9 +303,10 @@ export default function PendingEventsPage() {
           </div>
 
           {/* Detail Panel */}
-          <div className="lg:col-span-1">
+          <div id={queue.panelId} className="min-w-0 lg:col-span-1">
             {selectedEvent ? (
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 sticky top-4">
+              <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm [overflow-wrap:anywhere] sm:p-6 lg:sticky lg:top-28">
+                {queue.backButton}
                 {selectedEvent.image_url && (
                   <div className="w-full bg-gray-200 rounded-lg overflow-hidden mb-4">
                     <Image
@@ -313,12 +320,12 @@ export default function PendingEventsPage() {
                     />
                   </div>
                 )}
-                
+
                 <div className="flex items-center gap-2 flex-wrap mb-2">
                   {getStatusBadge(selectedEvent.status)}
                   {getEventTypeBadge(selectedEvent.event_type)}
                 </div>
-                
+
                 <h3 className="font-bold text-lg text-gray-900 mb-4">{selectedEvent.title}</h3>
 
                 <div className="space-y-3 mb-6">
@@ -327,7 +334,7 @@ export default function PendingEventsPage() {
                     <span className="text-gray-600">Twórca:</span>
                     <span className="text-gray-900">{selectedEvent.user.username}</span>
                   </div>
-                  
+
                   <div className="flex items-center gap-2 text-sm">
                     <Clock className="h-4 w-4 text-gray-400" />
                     <span className="text-gray-600">Data:</span>
@@ -335,7 +342,7 @@ export default function PendingEventsPage() {
                       {format(new Date(selectedEvent.start_date), selectedEvent.start_time_unknown ? 'd MMM yyyy' : 'd MMM yyyy, HH:mm', { locale: pl })}
                     </span>
                   </div>
-                  
+
                   {selectedEvent.location && (
                     <div className="flex items-start gap-2 text-sm">
                       <MapPin className="h-4 w-4 text-gray-400 mt-0.5" />
@@ -348,7 +355,7 @@ export default function PendingEventsPage() {
                       </div>
                     </div>
                   )}
-                  
+
                   {CLASSIFICATION_FIELDS.filter(field => selectedEvent[field]?.length).map(field => (
                     <div key={field} className="flex items-start gap-2 text-sm">
                       <Tag className="h-4 w-4 text-gray-400 mt-0.5" />
@@ -365,11 +372,11 @@ export default function PendingEventsPage() {
                   {!selectedEvent.event_types?.length && !selectedEvent.resource_types?.length && (
                     <p className="text-sm text-amber-700">Brak rodzaju wydarzenia — uzupełnij przy edycji.</p>
                   )}
-                  
+
                   {selectedEvent.description && (
                     <div>
                       <p className="text-sm font-medium text-gray-500 mb-1">Opis</p>
-                      <div 
+                      <div
                         className="text-sm text-gray-700 prose prose-sm max-h-40 overflow-y-auto"
                         dangerouslySetInnerHTML={{ __html: selectedEvent.description }}
                       />
@@ -390,24 +397,14 @@ export default function PendingEventsPage() {
                 </div>
 
                 {selectedEvent.status === 'pending' && (
-                  <div className="flex gap-3">
-                    <button
-                      onClick={() => approveMutation.mutate(selectedEvent.id)}
-                      disabled={approveMutation.isPending}
-                      className="flex-1 bg-green-600 text-white py-2 px-4 rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                    >
-                      <CheckCircle className="h-5 w-5" />
-                      Zatwierdź
-                    </button>
-                    <button
-                      onClick={() => setShowRejectModal(true)}
-                      disabled={rejectMutation.isPending}
-                      className="flex-1 bg-red-600 text-white py-2 px-4 rounded-lg hover:bg-red-700 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                    >
-                      <XCircle className="h-5 w-5" />
-                      Odrzuć
-                    </button>
-                  </div>
+                  <ReviewDecision
+                    key={selectedEvent.id}
+                    kind="event"
+                    name={selectedEvent.title}
+                    busy={decisionBusy || isFetching}
+                    approve={() => approveMutation.mutate(selectedEvent.id)}
+                    reject={reason => rejectMutation.mutateAsync({ id: selectedEvent.id, reason })}
+                  />
                 )}
               </div>
             ) : (
@@ -421,45 +418,6 @@ export default function PendingEventsPage() {
         </>
         )}
       </div>
-
-      {/* Reject Modal */}
-      {showRejectModal && selectedEvent && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl p-6 max-w-md w-full mx-4">
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">Odrzuć wydarzenie</h3>
-            <p className="text-sm text-gray-600 mb-4">
-              Podaj powód odrzucenia wydarzenia &quot;{selectedEvent.title}&quot;:
-            </p>
-            <textarea
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              className="w-full border border-gray-300 rounded-lg p-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-              rows={4}
-              placeholder="Wpisz powód odrzucenia..."
-            />
-            <div className="flex gap-3 mt-4">
-              <button
-                onClick={() => {
-                  setShowRejectModal(false);
-                  setRejectReason('');
-                }}
-                className="flex-1 bg-gray-100 text-gray-700 py-2 px-4 rounded-lg hover:bg-gray-200 transition-colors"
-              >
-                Anuluj
-              </button>
-              <button
-                onClick={() => {
-                  rejectMutation.mutate({ id: selectedEvent.id, reason: rejectReason });
-                }}
-                disabled={rejectMutation.isPending}
-                className="flex-1 bg-red-600 text-white py-2 px-4 rounded-lg hover:bg-red-700 transition-colors disabled:opacity-50"
-              >
-                Odrzuć wydarzenie
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

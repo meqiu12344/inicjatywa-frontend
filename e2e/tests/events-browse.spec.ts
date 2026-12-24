@@ -38,6 +38,39 @@ test.describe('Wyszukiwarka wydarzeń', () => {
     await expect(resultTitle(page, seed.events.retreat.title)).toHaveCount(0);
   });
 
+  test('Enter i lupa wybierają bieżące miasto bez czekania na listę', async ({ page, seed }) => {
+    await page.goto('/szukaj');
+    const city = page.getByRole('textbox', { name: 'Miasto', exact: true });
+    await city.fill('Kraków');
+    await city.press('Enter');
+    await expect.poll(() => new URL(page.url()).searchParams.get('city')).toBe('Kraków');
+    await expect(resultTitle(page, seed.events.retreat.title)).toBeVisible();
+    await city.fill('Warszawa');
+    await page.getByRole('main').getByRole('button', { name: 'Szukaj', exact: true }).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get('city')).toBe('Warszawa');
+    await expect(resultTitle(page, seed.events.concert.title)).toBeVisible();
+    await expect(resultTitle(page, seed.events.retreat.title)).toHaveCount(0);
+  });
+
+  test('filtry pozostają pod menu także po przewinięciu', async ({ page }) => {
+    await page.goto('/szukaj');
+    const main = page.getByRole('main');
+    const toggle = main.getByRole('button', { name: /^(Więcej filtrów|Filtry)/ });
+    for (const width of [320, 390, 1366]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.evaluate(() => window.scrollTo({ top: 850, behavior: 'instant' }));
+      await expect.poll(() => toggle.evaluate(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.left >= 0 && rect.right <= innerWidth &&
+          button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+      })).toBe(true);
+      await toggle.click();
+      await expect(main.getByRole('combobox', { name: 'Sortowanie' })).toHaveCount(1);
+      await main.getByRole('button', { name: /^Pokaż wyniki/ }).click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    }
+  });
+
   test('filtr miasta z podpowiedzi', async ({ page, seed }) => {
     await page.goto('/szukaj');
     await page.getByRole('textbox', { name: 'Miasto' }).fill('Krak');
@@ -46,6 +79,25 @@ test.describe('Wyszukiwarka wydarzeń', () => {
     await expect(resultTitle(page, seed.events.retreat.title)).toBeVisible();
     // Koncert jest w Warszawie.
     await expect(resultTitle(page, seed.events.concert.title)).toHaveCount(0);
+  });
+
+  test('na telefonie można zmienić stronę wyników bez przewijania w poziomie', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.goto('/szukaj');
+    const pagination = page.getByRole('navigation', { name: 'Strony wyników' });
+    const picker = pagination.getByRole('combobox', { name: 'Strona wyników' });
+    await expect(picker).toHaveValue('1');
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await expect.poll(() => pagination.evaluate(nav => nav.scrollWidth <= nav.clientWidth)).toBe(true);
+    }
+    await picker.selectOption('2');
+    await expect(page).toHaveURL(/[?&]page=2(?:&|$)/);
+    await pagination.getByRole('button', { name: 'Poprzednia' }).click();
+    await expect(picker).toHaveValue('1');
+    await expect(pagination.getByRole('button', { name: 'Następna' })).toBeEnabled();
   });
 
   test('paginacja przechodzi na drugą stronę wyników', async ({ page }) => {

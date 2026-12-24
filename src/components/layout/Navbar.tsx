@@ -61,7 +61,7 @@ export function Navbar() {
   return (
     <header className="sticky top-0 z-[1001] bg-white/95 md:backdrop-blur-sm border-b border-slate-200">
       <nav className="max-w-7xl 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 2xl:px-12">
-        <div className="flex items-center justify-between h-[10vh] 2xl:h-[12vh] min-h-[80px]">
+        <div className="flex items-center justify-between h-[var(--ik-nav-height)]">
           {/* Logo */}
           <Link href="/" className="flex items-center shrink-0 transition-transform duration-200 hover:opacity-90 active:scale-95">
             <Image
@@ -69,7 +69,7 @@ export function Navbar() {
               alt="Logo Inicjatywa"
               width={250}
               height={50}
-              className="w-auto h-20 2xl:h-20 object-contain"
+              className="w-auto h-16 min-[400px]:h-20 object-contain"
               priority
             />
           </Link>
@@ -90,7 +90,7 @@ export function Navbar() {
           {/* Right side actions */}
           <div className="flex items-center gap-2">
             {/* Social media links */}
-            <div className="hidden sm:flex items-center gap-1 mr-2">
+            <div className="hidden lg:flex items-center gap-1 mr-2">
               <a
                 href="https://www.facebook.com/inicjatywakatolicka"
                 target="_blank"
@@ -210,7 +210,7 @@ export function Navbar() {
                   <span>Zaloguj</span>
                 </Link>
                 <Link href="/rejestracja?redirect=/wydarzenia/dodaj" className="btn-primary">
-                  Dodaj wydarzenie
+                  <span>Dodaj <span className="max-[360px]:sr-only">wydarzenie</span></span>
                 </Link>
               </div>
             )}

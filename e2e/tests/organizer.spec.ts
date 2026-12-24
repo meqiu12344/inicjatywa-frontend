@@ -96,8 +96,9 @@ test.describe('Panel organizatora', () => {
     // 7. Wsparcie i podsumowanie
     await expect(page.getByRole('heading', { name: 'Podsumowanie wydarzenia' })).toBeVisible();
     await expect(page.getByText(title)).toBeVisible();
-    await page.getByRole('checkbox', { name: 'Tak, chcę wesprzeć Inicjatywę Katolicką' }).uncheck();
-    await page.getByRole('button', { name: 'Opublikuj wydarzenie' }).click();
+    await expect(page.getByRole('checkbox', { name: 'Tak, chcę wesprzeć Inicjatywę Katolicką' })).not.toBeChecked();
+    await expect(page.getByRole('button', { name: '10 zł', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Wyślij do sprawdzenia bez wpłaty' }).click();
 
     await expect(page).toHaveURL(/\/moje-wydarzenia$/);
     await findInMyEvents(page, title);
@@ -106,6 +107,31 @@ test.describe('Panel organizatora', () => {
     // Do czasu akceptacji wydarzenie nie jest na liście publicznej.
     await page.goto(`/szukaj?q=${encodeURIComponent(title)}`);
     await expect(page.getByRole('heading', { level: 3, name: title })).toHaveCount(0);
+  });
+
+  test('podsumowanie rozdziela bezpłatne zgłoszenie, darowiznę i zamówienie plakatu', async ({ page }) => {
+    await page.goto('/wydarzenia/dodaj');
+    await page.getByRole('textbox', { name: 'Nazwa wydarzenia' }).fill('Próba formularza');
+    const summary = page.getByRole('button', { name: 'Przejdź do sekcji: Podsumowanie' });
+    const first = page.getByRole('button', { name: 'Przejdź do sekcji: Podstawowe' });
+    const support = page.getByRole('checkbox', { name: 'Tak, chcę wesprzeć Inicjatywę Katolicką' });
+    const free = page.getByRole('button', { name: 'Wyślij do sprawdzenia bez wpłaty' });
+    await summary.click();
+    await expect(free).toBeEnabled();
+    await support.check();
+    await expect(page.getByRole('button', { name: 'Wybierz kwotę darowizny' })).toBeDisabled();
+    await page.getByRole('button', { name: '50 zł', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Przekaż darowiznę · 50 zł' })).toBeEnabled();
+    await support.uncheck();
+    await expect(free).toBeEnabled();
+
+    await first.click();
+    await page.getByRole('checkbox', { name: /Indywidualny projekt plakatu/ }).check();
+    await page.getByRole('button', { name: '15 zł', exact: true }).click();
+    await summary.click();
+    await expect(support).toHaveCount(0);
+    await expect(free).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Zapłać 15 zł za plakat' })).toBeEnabled();
   });
 
   test('walidacja kroku: bez nazwy nie da się przejść dalej', async ({ page }) => {

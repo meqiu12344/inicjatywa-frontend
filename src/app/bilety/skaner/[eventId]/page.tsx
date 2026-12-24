@@ -40,7 +40,10 @@ function canChangeInput(phase: ScanPhase) {
   return phase === 'scanning' || phase === 'manual' || phase === 'setup';
 }
 
+const ORGANIZER_REQUEST_TIMEOUT = 15_000;
+
 interface TicketDetails {
+  organizerIssue?: 'verify' | 'mark';
   offline?: boolean;
   notice?: string;
   hold?: boolean;
@@ -605,14 +608,32 @@ function GateScanner({ eventId }: { eventId: number }) {
       }
 
       // ── LEGACY MODE: organizator online (verify + mark) ──
+      // Utrata odpowiedzi po wysłaniu zapisu nie przesądza, czy wejście zostało zapisane.
+      let marking = false;
+      const showUnconfirmed = () => {
+        setTicketDetails({ organizerIssue: marking ? 'mark' : 'verify' });
+        setErrorMessage(marking
+          ? 'Wejście mogło zostać zapisane. Nie wpuszczaj ponownie i nie skanuj tego biletu drugi raz, dopóki nie sprawdzisz ostatnich wejść.'
+          : 'Nie udało się sprawdzić biletu. Sprawdź połączenie z internetem i zeskanuj bilet ponownie.');
+        setPhase('error');
+      };
       try {
         // Step 1: Verify
         const verifyRes = await apiClient.post('/tickets/verify/', {
           code,
           event_id: eventId,
-        });
+        }, { timeout: ORGANIZER_REQUEST_TIMEOUT });
 
         const data = verifyRes.data;
+        if (data?.valid === false || data?.success === false) {
+          setErrorMessage(data.message || 'Nie udało się potwierdzić biletu.');
+          setPhase('error');
+          return;
+        }
+        if (!data || (!data.ticket_code && data.valid !== true && data.success !== true)) {
+          showUnconfirmed();
+          return;
+        }
         // Po decyzji ponownie sprawdź ten sam bilet i obowiązujący dokument.
         if (decision && (decision.tid !== data.ticket_code || decision.type !== data.ticket_type ||
             decision.required_document !== data.required_document || gate.getDeviceToken(eventId))) {
@@ -634,21 +655,28 @@ function GateScanner({ eventId }: { eventId: number }) {
         };
 
         // Step 2: Mark as used
+        marking = true;
         const markRes = await apiClient.post('/tickets/mark-used/', {
           code: data.ticket_code || code, event_id: eventId, ...(decision && { document_verified: true }),
-        });
+        }, { timeout: ORGANIZER_REQUEST_TIMEOUT });
 
         if (markRes.data?.success === true) {
           setTicketDetails(details);
           setPhase('success');
           setScanCount((c) => c + 1);
-        } else {
-          setErrorMessage(markRes.data?.message || 'Nie udało się oznaczyć biletu');
+        } else if (markRes.data?.success === false) {
+          setErrorMessage(markRes.data.message || 'Nie udało się oznaczyć biletu');
           setTicketDetails(details);
           setPhase('error');
+        } else {
+          showUnconfirmed();
         }
       } catch (err: any) {
         const status = err?.response?.status;
+        if (!status || status === 408 || status === 429 || status >= 500) {
+          showUnconfirmed();
+          return;
+        }
         const msg = err?.response?.data?.message || err?.response?.data?.error;
 
         if (status === 409) {
@@ -661,7 +689,7 @@ function GateScanner({ eventId }: { eventId: number }) {
         } else if (status === 404) {
           setErrorMessage('Nie znaleziono biletu o podanym kodzie');
         } else {
-          setErrorMessage(msg || 'Niepoprawny bilet');
+          setErrorMessage(msg || 'Nie udało się potwierdzić biletu.');
         }
 
         setPhase('error');
@@ -912,6 +940,7 @@ function GateScanner({ eventId }: { eventId: number }) {
   }
 
   const inputDisabled = syncing || !canChangeInput(phase);
+  const organizerIssue = ticketDetails?.organizerIssue;
   const unlockSound = signals.soundSupported && signals.sound && !signals.soundReady;
   const wakeDescription = {
     unsupported: 'Przeglądarka nie obsługuje tej opcji. Zmień czas wygaszania w telefonie.',
@@ -1057,6 +1086,12 @@ function GateScanner({ eventId }: { eventId: number }) {
         </div>
       )}
 
+      {isOrganizer && !gateToken && !isOnline && (
+        <p role="status" className="bg-amber-950 px-4 py-2 text-sm text-amber-200">
+          Brak internetu. Skaner organizatora wymaga połączenia. Tryb offline działa na sparowanej bramce z aktualną listą biletów.
+        </p>
+      )}
+
       {gateToken && gateInfo && (
         <div className="bg-gray-800 px-4 py-2 text-sm text-gray-200">
           <strong>{gateInfo.event_title} · {gateInfo.gate_name}</strong>
@@ -1174,22 +1209,28 @@ function GateScanner({ eventId }: { eventId: number }) {
 
       {/* Manual input bar */}
       {phase === 'manual' && (
-        <div className="bg-gray-800 px-4 py-3 flex gap-2 z-10 border-b border-gray-700">
+        <div className="z-10 grid gap-2 border-b border-gray-700 bg-gray-800 px-4 py-3 sm:grid-cols-[1fr_auto]">
+          <p id="manual-ticket-hint" className="text-sm text-gray-200 sm:col-span-2">
+            Zatwierdzenie ważnego biletu zapisze wejście. Jeśli wymagany jest dokument, najpierw poprosimy o jego sprawdzenie.
+          </p>
           <input
+            aria-label="Kod biletu"
+            aria-describedby="manual-ticket-hint"
             value={manualCode}
             autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
             onChange={(e) => setManualCode(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && !e.repeat && handleManualSubmit()}
             placeholder="Wpisz kod biletu..."
-            className="min-w-0 flex-1 bg-gray-700 text-white border border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="min-h-11 min-w-0 bg-gray-700 text-white border border-gray-600 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             autoFocus
           />
           <button
+            type="button"
             onClick={handleManualSubmit}
             disabled={!manualCode.trim()}
-            className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium disabled:opacity-50 hover:bg-indigo-700 transition-colors"
+            className="min-h-11 px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium disabled:opacity-50 hover:bg-indigo-700 transition-colors"
           >
-            Sprawdź
+            Zarejestruj wejście
           </button>
         </div>
       )}
@@ -1305,13 +1346,24 @@ function GateScanner({ eventId }: { eventId: number }) {
 
         {/* Error overlay */}
         {phase === 'error' && (
-          <div className="fixed inset-0 z-[1100] flex items-center justify-center overflow-y-auto bg-red-800 px-5 py-6 text-white">
+          <div className={`fixed inset-0 z-[1100] flex items-center justify-center overflow-y-auto px-5 py-6 text-white ${organizerIssue ? 'bg-amber-950' : 'bg-red-800'}`}>
             <div className="my-auto w-full max-w-sm text-center [overflow-wrap:anywhere]">
-              <XCircle aria-hidden className="mx-auto mb-3 size-20" />
+              {organizerIssue
+                ? <WifiOff aria-hidden className="mx-auto mb-3 size-16 text-amber-200" />
+                : <XCircle aria-hidden className="mx-auto mb-3 size-20" />}
               <div role="alert">
-                <h2 className="mb-2 text-4xl font-bold">BŁĄD</h2>
-                <p className="mb-6 text-lg text-red-50">{errorMessage}</p>
+                <h2 className={organizerIssue ? 'mb-2 text-3xl font-bold' : 'mb-2 text-4xl font-bold'}>
+                  {organizerIssue === 'mark' ? 'Niepewny zapis wejścia' : organizerIssue ? 'Brak potwierdzenia' : 'BŁĄD'}
+                </h2>
+                <p className={organizerIssue ? 'mb-6 text-lg' : 'mb-6 text-lg text-red-50'}>{errorMessage}</p>
               </div>
+
+              {organizerIssue === 'mark' && (
+                <Link href={`/bilety/organizator/zarzadzaj/${eventId}/bramki/wejscia`}
+                  className="mb-3 block rounded-xl bg-amber-200 px-3 py-4 text-lg font-bold text-amber-950">
+                  Sprawdź ostatnie wejścia
+                </Link>
+              )}
 
               {ticketDetails?.used_at && (
                 <div className="bg-white/20 rounded-xl p-4 mb-4 text-left">
@@ -1333,10 +1385,10 @@ function GateScanner({ eventId }: { eventId: number }) {
 
               <button
                 onClick={handleScanNext}
-                className="w-full py-4 bg-white text-red-700 rounded-xl text-xl font-bold hover:bg-red-50 transition-colors active:scale-95"
+                className={`w-full py-4 bg-white rounded-xl text-xl font-bold transition-colors active:scale-95 ${organizerIssue ? 'text-amber-950 hover:bg-amber-50' : 'text-red-700 hover:bg-red-50'}`}
               >
                 <Camera className="w-6 h-6 inline mr-2" />
-                Skanuj kolejny
+                {organizerIssue === 'verify' ? 'Wróć do skanowania' : 'Skanuj kolejny'}
               </button>
             </div>
           </div>
