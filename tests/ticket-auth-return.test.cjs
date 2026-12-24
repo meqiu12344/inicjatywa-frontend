@@ -66,7 +66,12 @@ function authPage(path, authenticated = false) {
   const { pathname, searchParams } = read(path);
   const navigations = [];
   let submit;
+  const accountHeader = load('components/account/AccountHeader.tsx', { './Account.module.css': { default: {} } });
+  const authShell = load('components/account/AuthShell.tsx', {
+    './AccountHeader': accountHeader, './Auth.module.css': { default: {} },
+  });
   const { default: Page } = load('app' + pathname + '/page.tsx', {
+    '@/components/account/AuthShell': authShell,
     react: { ...React, useEffect: effect => effect() },
     'next/navigation': { useRouter: () => ({ replace: to => navigations.push(to) }), useSearchParams: () => searchParams },
     'next/link': link, 'next/image': { default: () => null }, 'react-google-recaptcha': {},
@@ -93,8 +98,11 @@ function authPage(path, authenticated = false) {
 test('Login → registration → activation instructions → authenticated login preserves the original destination', () => {
   const login = paths.expiredLoginHref(read(success));
   const signup = paths.authHref('/rejestracja', success);
-  assert.ok(authPage(login).html.includes('href="' + signup + '"'));
+  const loginHtml = authPage(login).html;
+  assert.match(loginHtml, /data-account-access="login"/);
+  assert.ok(loginHtml.includes('href="' + signup + '"'));
   const form = authPage(signup);
+  assert.match(form.html, /data-account-access="register"/);
   assert.ok(form.html.includes('href="' + paths.authHref('/logowanie', success) + '"'));
   form.submit({ email: 'test@example.invalid' });
   assert.equal(form.navigations.length, 1);

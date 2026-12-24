@@ -3,6 +3,7 @@
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { AuthShell, AuthLoading, PasswordRequirements, auth } from '@/components/account/AuthShell';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm, Controller } from 'react-hook-form';
 import {
@@ -12,7 +13,6 @@ import {
   Lock,
   User,
   UserPlus,
-  Check,
   Loader2,
   Phone,
   Building2,
@@ -25,7 +25,6 @@ import {
 import ReCAPTCHA from 'react-google-recaptcha';
 import { useAuth } from '@/hooks/useAuth';
 import { authHref, authReturnPath, isPaymentReturn } from '@/lib/auth/returnPath';
-import { clsx } from 'clsx';
 import toast from 'react-hot-toast';
 
 /** Map fields between backend (snake_case from DRF) and our form */
@@ -70,7 +69,7 @@ interface RegisterFormData {
 
 export default function RegisterPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-slate-900" />}>
+    <Suspense fallback={<AuthLoading />}>
       <RegisterContent />
     </Suspense>
   );
@@ -333,11 +332,7 @@ function RegisterContent() {
 
   // Show loading state while checking authentication
   if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
-        <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
-      </div>
-    );
+    return <AuthLoading />;
   }
 
   // Don't render form if authenticated (will redirect)
@@ -346,594 +341,437 @@ function RegisterContent() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row-reverse bg-slate-900">
-      {/* Form Container */}
-      <div className="w-full lg:w-1/2 flex flex-col justify-center px-6 py-12 lg:px-16 xl:px-24 overflow-y-auto bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 z-20 lg:shadow-2xl">
-        <div className="w-full max-w-lg mx-auto">
-          {/* Logo */}
-          <div className="mb-10 flex justify-center items-center">
-            <Link href="/" className="inline-block transition-transform duration-200 hover:opacity-90 active:scale-95">
-              <Image
-                src="/images/inicjatywa-logo-granatowe.svg"
-                alt="Logo Inicjatywa"
-                width={250}
-                height={150}
-                className="w-auto h-20 sm:h-40 object-contain brightness-0 invert"
-                priority
+    <AuthShell
+      variant="register"
+      title={isAddEventRedirect ? 'Stwórz konto, aby dodać wydarzenie' : 'Stwórz konto'}
+      description={isPaymentReturn(redirectUrl)
+        ? 'Zakup jest przypisany do konta, na którym złożono zamówienie. Aby go sprawdzić, zaloguj się na tamto konto.'
+        : isAddEventRedirect
+          ? 'Załóż konto, aby opublikować swoje wydarzenie i dotrzeć do uczestników.'
+          : 'Dołącz do nas i odkrywaj wydarzenia katolickie.'}
+    >
+      <form onSubmit={handleSubmit(onSubmit)} className={auth.form}>
+        {/* Global Error */}
+        {errors.root && (
+          <div className={auth.error}>
+            <p className="text-sm">{errors.root.message}</p>
+          </div>
+        )}
+
+        {/* Name row */}
+        <div className={auth.pair}>
+          <div>
+            <label htmlFor="first_name" className={auth.label}>
+              Imię
+            </label>
+            <div className="relative">
+              <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+              <input
+                type="text"
+                id="first_name"
+                placeholder="Jan"
+                {...register('first_name')}
+                aria-invalid={!!errors.first_name}
+                className={auth.input}
               />
-            </Link>
+            </div>
+            <FieldError message={errors.first_name?.message} />
+          </div>
+          <div>
+            <label htmlFor="last_name" className={auth.label}>
+              Nazwisko
+            </label>
+            <div className="relative">
+              <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+              <input
+                type="text"
+                id="last_name"
+                placeholder="Kowalski"
+                {...register('last_name')}
+                aria-invalid={!!errors.last_name}
+                className={auth.input}
+              />
+            </div>
+            <FieldError message={errors.last_name?.message} />
+          </div>
+        </div>
+
+        <div className={auth.pair}>
+          {/* Username */}
+          <div>
+            <label htmlFor="username" className={auth.label}>
+              Nazwa użytkownika *
+            </label>
+            <div className="relative">
+              <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+              <input
+                type="text"
+                id="username"
+                placeholder="jan_kowalski"
+                {...register('username', {
+                  required: 'Nazwa użytkownika jest wymagana',
+                  minLength: {
+                    value: 3,
+                    message: 'Nazwa użytkownika musi mieć co najmniej 3 znaki',
+                  },
+                })}
+                aria-invalid={!!errors.username}
+                className={auth.input}
+              />
+            </div>
+            {errors.username && (
+              <p className="mt-2 text-sm text-rose-700">{errors.username.message}</p>
+            )}
           </div>
 
-          {/* Header */}
-          <div className="mb-8">
-            <h1 className="font-display text-3xl font-bold text-white mb-2">
-              {isAddEventRedirect ? 'Stwórz konto, aby dodać wydarzenie' : 'Stwórz konto'}
-            </h1>
-            <p className="text-slate-400">
-              {isPaymentReturn(redirectUrl)
-                ? 'Zakup jest przypisany do konta, na którym złożono zamówienie. Aby go sprawdzić, zaloguj się na tamto konto.'
-                : isAddEventRedirect
-                  ? 'Załóż konto, aby opublikować swoje wydarzenie i dotrzeć do uczestników.'
-                  : 'Dołącz do nas i odkrywaj wydarzenia katolickie.'}
-            </p>
+          {/* Email */}
+          <div>
+            <label htmlFor="email" className={auth.label}>
+              Adres e-mail *
+            </label>
+            <div className="relative">
+              <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+              <input
+                type="email"
+                id="email"
+                autoComplete="email"
+                placeholder="twoj@email.pl"
+                {...register('email', {
+                  required: 'Email jest wymagany',
+                  pattern: {
+                    value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+                    message: 'Niepoprawny format adresu email',
+                  },
+                })}
+                aria-invalid={!!errors.email}
+                className={auth.input}
+              />
+            </div>
+            {errors.email && (
+              <p className="mt-2 text-sm text-rose-700">{errors.email.message}</p>
+            )}
           </div>
+        </div>
 
-          {/* Form */}
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-            {/* Global Error */}
-            {errors.root && (
-              <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-lg">
-                <p className="text-sm text-red-400">{errors.root.message}</p>
-              </div>
+        {/* Phone */}
+        <div>
+          <label htmlFor="phone_number" className={auth.label}>
+            Telefon kontaktowy
+          </label>
+          <div className="relative">
+            <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+            <input
+              type="tel"
+              id="phone_number"
+              autoComplete="tel"
+              placeholder="+48 123 456 789"
+              {...register('phone_number')}
+              aria-invalid={!!errors.phone_number}
+              className={auth.input}
+            />
+          </div>
+          <FieldError message={errors.phone_number?.message} />
+        </div>
+
+        <div className={auth.pair}>
+          {/* Password */}
+          <div>
+            <label htmlFor="password" className={auth.label}>
+              Hasło *
+            </label>
+            <div className="relative">
+              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+              <input
+                type={showPassword ? 'text' : 'password'}
+                id="password"
+                autoComplete="new-password"
+                placeholder="••••••••"
+                {...register('password', {
+                  required: 'Hasło jest wymagane',
+                })}
+                aria-invalid={!!errors.password}
+                className={auth.input}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className={auth.toggle}
+                aria-label={showPassword ? 'Ukryj hasło' : 'Pokaż hasło'}
+              >
+                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              </button>
+            </div>
+            {errors.password && (
+              <p className="mt-2 text-sm text-rose-700">{errors.password.message}</p>
             )}
 
-            {/* Name row */}
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="first_name" className="block text-sm font-medium text-slate-300 mb-2">
-                  Imię
-                </label>
-                <div className="relative">
-                  <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-                  <input
-                    type="text"
-                    id="first_name"
-                    placeholder="Jan"
-                    {...register('first_name')}
-                    className={clsx(
-                      'w-full pl-12 pr-4 py-3.5 bg-slate-800/50 border rounded-xl text-white placeholder-slate-500',
-                      'focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500',
-                      'transition-all duration-200',
-                      'border-slate-700 hover:border-slate-600'
-                    )}
-                  />
-                </div>
-                <FieldError message={errors.first_name?.message} />
-              </div>
-              <div>
-                <label htmlFor="last_name" className="block text-sm font-medium text-slate-300 mb-2">
-                  Nazwisko
-                </label>
-                <div className="relative">
-                  <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-                  <input
-                    type="text"
-                    id="last_name"
-                    placeholder="Kowalski"
-                    {...register('last_name')}
-                    className={clsx(
-                      'w-full pl-12 pr-4 py-3.5 bg-slate-800/50 border rounded-xl text-white placeholder-slate-500',
-                      'focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500',
-                      'transition-all duration-200',
-                      'border-slate-700 hover:border-slate-600'
-                    )}
-                  />
-                </div>
-                <FieldError message={errors.last_name?.message} />
-              </div>
-            </div>
+            {/* Password requirements */}
+            {password && (
+              <PasswordRequirements checks={passwordChecks} />
+            )}
+          </div>
 
-            {/* Username */}
+          {/* Confirm Password */}
+          <div>
+            <label htmlFor="password_confirm" className={auth.label}>
+              Powtórz hasło *
+            </label>
+            <div className="relative">
+              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+              <input
+                type={showConfirmPassword ? 'text' : 'password'}
+                id="password_confirm"
+                autoComplete="new-password"
+                placeholder="••••••••"
+                {...register('password_confirm', {
+                  required: 'Potwierdzenie hasła jest wymagane',
+                  validate: (value) => value === password || 'Hasła nie są identyczne',
+                })}
+                aria-invalid={!!errors.password_confirm}
+                className={auth.input}
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                className={auth.toggle}
+                aria-label={showConfirmPassword ? 'Ukryj hasło' : 'Pokaż hasło'}
+              >
+                {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              </button>
+            </div>
+            {errors.password_confirm && (
+              <p className="mt-2 text-sm text-rose-700">{errors.password_confirm.message}</p>
+            )}
+          </div>
+        </div>
+
+        {/* Organizer Checkbox */}
+        <Controller
+          name="want_organizer_role"
+          control={control}
+          render={({ field }) => (
+            <label className={auth.choice}>
+              <input
+                type="checkbox"
+                checked={field.value}
+                onChange={field.onChange}
+              />
+              <span>Chcę zostać organizatorem i dodawać wydarzenia</span>
+            </label>
+          )}
+        />
+
+        {/* Organizer Fields - Conditionally Rendered */}
+        {wantOrganizerRole && (
+          <div className={auth.form}>
+            <h3 className="text-lg font-semibold">
+              Dodatkowe informacje o organizatorze
+            </h3>
+
+            {/* Organization Name */}
             <div>
-              <label htmlFor="username" className="block text-sm font-medium text-slate-300 mb-2">
-                Nazwa użytkownika *
+              <label htmlFor="organization_name" className={auth.label}>
+                Nazwa organizacji *
               </label>
               <div className="relative">
-                <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+                <Building2 className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
                 <input
                   type="text"
-                  id="username"
-                  placeholder="jan_kowalski"
-                  {...register('username', {
-                    required: 'Nazwa użytkownika jest wymagana',
-                    minLength: {
-                      value: 3,
-                      message: 'Nazwa użytkownika musi mieć co najmniej 3 znaki',
-                    },
-                  })}
-                  className={clsx(
-                    'w-full pl-12 pr-4 py-3.5 bg-slate-800/50 border rounded-xl text-white placeholder-slate-500',
-                    'focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500',
-                    'transition-all duration-200',
-                    errors.username
-                      ? 'border-red-500/50 focus:ring-red-500/50 focus:border-red-500'
-                      : 'border-slate-700 hover:border-slate-600'
-                  )}
+                  id="organization_name"
+                  placeholder="Parafia św. Jana"
+                  {...register('organization_name')}
+                  aria-invalid={!!errors.organization_name}
+                  className={auth.input}
                 />
               </div>
-              {errors.username && (
-                <p className="mt-2 text-sm text-red-400">{errors.username.message}</p>
+              {errors.organization_name && (
+                <p className="mt-2 text-sm text-rose-700">{errors.organization_name.message}</p>
               )}
             </div>
 
-            {/* Email */}
+            {/* Logo Upload */}
             <div>
-              <label htmlFor="email" className="block text-sm font-medium text-slate-300 mb-2">
-                Adres email *
+              <label className={auth.label} htmlFor="logo-upload">
+                Logo organizacji
               </label>
-              <div className="relative">
-                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-                <input
-                  type="email"
-                  id="email"
-                  autoComplete="email"
-                  placeholder="twoj@email.pl"
-                  {...register('email', {
-                    required: 'Email jest wymagany',
-                    pattern: {
-                      value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
-                      message: 'Niepoprawny format adresu email',
-                    },
-                  })}
-                  className={clsx(
-                    'w-full pl-12 pr-4 py-3.5 bg-slate-800/50 border rounded-xl text-white placeholder-slate-500',
-                    'focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500',
-                    'transition-all duration-200',
-                    errors.email
-                      ? 'border-red-500/50 focus:ring-red-500/50 focus:border-red-500'
-                      : 'border-slate-700 hover:border-slate-600'
-                  )}
-                />
-              </div>
-              {errors.email && (
-                <p className="mt-2 text-sm text-red-400">{errors.email.message}</p>
-              )}
-            </div>
-
-            {/* Phone */}
-            <div>
-              <label htmlFor="phone_number" className="block text-sm font-medium text-slate-300 mb-2">
-                Telefon kontaktowy
-              </label>
-              <div className="relative">
-                <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-                <input
-                  type="tel"
-                  id="phone_number"
-                  autoComplete="tel"
-                  placeholder="+48 123 456 789"
-                  {...register('phone_number')}
-                  className={clsx(
-                    'w-full pl-12 pr-4 py-3.5 bg-slate-800/50 border rounded-xl text-white placeholder-slate-500',
-                    'focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500',
-                    'transition-all duration-200',
-                    'border-slate-700 hover:border-slate-600'
-                  )}
-                />
-              </div>
-              <FieldError message={errors.phone_number?.message} />
-            </div>
-
-            {/* Password */}
-            <div>
-              <label htmlFor="password" className="block text-sm font-medium text-slate-300 mb-2">
-                Hasło *
-              </label>
-              <div className="relative">
-                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  id="password"
-                  autoComplete="new-password"
-                  placeholder="••••••••"
-                  {...register('password', {
-                    required: 'Hasło jest wymagane',
-                  })}
-                  className={clsx(
-                    'w-full pl-12 pr-12 py-3.5 bg-slate-800/50 border rounded-xl text-white placeholder-slate-500',
-                    'focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500',
-                    'transition-all duration-200',
-                    errors.password
-                      ? 'border-red-500/50 focus:ring-red-500/50 focus:border-red-500'
-                      : 'border-slate-700 hover:border-slate-600'
-                  )}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition-colors"
-                  aria-label={showPassword ? 'Ukryj hasło' : 'Pokaż hasło'}
-                >
-                  {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                </button>
-              </div>
-              {errors.password && (
-                <p className="mt-2 text-sm text-red-400">{errors.password.message}</p>
-              )}
-
-              {/* Password requirements */}
-              {password && (
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <PasswordCheck passed={passwordChecks.length} label="Minimum 8 znaków" />
-                  <PasswordCheck passed={passwordChecks.lowercase} label="Mała litera" />
-                  <PasswordCheck passed={passwordChecks.uppercase} label="Wielka litera" />
-                  <PasswordCheck passed={passwordChecks.number} label="Cyfra" />
-                </div>
-              )}
-            </div>
-
-            {/* Confirm Password */}
-            <div>
-              <label htmlFor="password_confirm" className="block text-sm font-medium text-slate-300 mb-2">
-                Powtórz hasło *
-              </label>
-              <div className="relative">
-                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-                <input
-                  type={showConfirmPassword ? 'text' : 'password'}
-                  id="password_confirm"
-                  autoComplete="new-password"
-                  placeholder="••••••••"
-                  {...register('password_confirm', {
-                    required: 'Potwierdzenie hasła jest wymagane',
-                    validate: (value) => value === password || 'Hasła nie są identyczne',
-                  })}
-                  className={clsx(
-                    'w-full pl-12 pr-12 py-3.5 bg-slate-800/50 border rounded-xl text-white placeholder-slate-500',
-                    'focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500',
-                    'transition-all duration-200',
-                    errors.password_confirm
-                      ? 'border-red-500/50 focus:ring-red-500/50 focus:border-red-500'
-                      : 'border-slate-700 hover:border-slate-600'
-                  )}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition-colors"
-                  aria-label={showConfirmPassword ? 'Ukryj hasło' : 'Pokaż hasło'}
-                >
-                  {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                </button>
-              </div>
-              {errors.password_confirm && (
-                <p className="mt-2 text-sm text-red-400">{errors.password_confirm.message}</p>
-              )}
-            </div>
-
-            {/* Organizer Checkbox */}
-            <div className="pt-2">
-              <Controller
-                name="want_organizer_role"
-                control={control}
-                render={({ field }) => (
-                  <label className="flex items-start gap-3 cursor-pointer group">
-                    <div className="relative mt-0.5">
-                      <input
-                        type="checkbox"
-                        checked={field.value}
-                        onChange={field.onChange}
-                        className="sr-only"
-                      />
-                      <div className={clsx(
-                        'w-5 h-5 rounded border-2 transition-all duration-200 flex items-center justify-center',
-                        field.value
-                          ? 'bg-amber-500 border-amber-500'
-                          : 'border-slate-600 group-hover:border-slate-500'
-                      )}>
-                        {field.value && <Check className="w-3.5 h-3.5 text-white" />}
-                      </div>
-                    </div>
-                    <span className="text-sm text-slate-300 group-hover:text-slate-200 transition-colors">
-                      Chcę zostać organizatorem i dodawać wydarzenia
-                    </span>
-                  </label>
+              <div className="flex items-start gap-4">
+                {/* Preview */}
+                {logoPreview ? (
+                  <div className="relative w-20 h-20 rounded-xl overflow-hidden bg-sky-50 flex-shrink-0">
+                    <Image
+                      src={logoPreview}
+                      alt="Podgląd logo organizacji"
+                      fill
+                      className="object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={removeLogo}
+                      aria-label="Usuń logo"
+                      className="absolute top-1 right-1 w-7 h-7 bg-red-600 rounded-full flex items-center justify-center hover:bg-red-700 transition-colors"
+                    >
+                      <X className="w-4 h-4 text-white" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="w-20 h-20 rounded-xl bg-sky-50 border border-slate-200 flex items-center justify-center flex-shrink-0">
+                    <Building2 className="w-8 h-8 text-slate-600" />
+                  </div>
                 )}
+
+                {/* Upload Button */}
+                <div className={auth.upload}>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept={LOGO_TYPES.join(',')}
+                    onChange={handleLogoChange}
+                    className="sr-only"
+                    id="logo-upload"
+                  />
+                  <label
+                    htmlFor="logo-upload"
+                    className={auth.alt}
+                  >
+                    <Upload className="w-5 h-5" />
+                    <span>Wybierz plik</span>
+                  </label>
+                  <p className="mt-2 text-xs text-slate-500">
+                    JPG, PNG, GIF lub WebP. Maks. 5 MB.
+                  </p>
+                  {logoError && (
+                    <p className="mt-2 text-sm text-rose-700">{logoError}</p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* NIP/KRS */}
+            <div>
+              <label htmlFor="organization_nip" className={auth.label}>
+                Numer identyfikacyjny (NIP/KRS)
+                <span className="text-slate-500 font-normal ml-2">opcjonalne</span>
+              </label>
+              <div className="relative">
+                <FileText className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+                <input
+                  type="text"
+                  id="organization_nip"
+                  placeholder="1234567890"
+                  {...register('organization_nip')}
+                  aria-invalid={!!errors.organization_nip}
+                  className={auth.input}
+                />
+              </div>
+              <FieldError message={errors.organization_nip?.message} />
+            </div>
+
+            {/* Website */}
+            <div>
+              <label htmlFor="organization_website" className={auth.label}>
+                Strona internetowa
+                <span className="text-slate-500 font-normal ml-2">opcjonalne</span>
+              </label>
+              <div className="relative">
+                <Globe className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+                <input
+                  type="text" inputMode="url"
+                  id="organization_website"
+                  autoComplete="url"
+                  placeholder="www.przyklad.pl"
+                  {...register('organization_website')}
+                  aria-invalid={!!errors.organization_website}
+                  className={auth.input}
+                />
+              </div>
+              <FieldError message={errors.organization_website?.message} />
+            </div>
+
+            {/* Organization Description */}
+            <div>
+              <label htmlFor="organization_description" className={auth.label}>
+                Opis działalności organizacji *
+              </label>
+              <textarea
+                id="organization_description"
+                rows={3}
+                placeholder="Opisz swoją organizację i jej działalność..."
+                {...register('organization_description')}
+                aria-invalid={!!errors.organization_description}
+                className={auth.input}
               />
+              {errors.organization_description && (
+                <p className="mt-2 text-sm text-rose-700">{errors.organization_description.message}</p>
+              )}
             </div>
 
-            {/* Organizer Fields - Conditionally Rendered */}
-            {wantOrganizerRole && (
-              <div className="space-y-5 pt-4 border-t border-slate-700/50">
-                <h3 className="text-lg font-semibold text-amber-500">
-                  Dodatkowe informacje o organizatorze
-                </h3>
-
-                {/* Organization Name */}
-                <div>
-                  <label htmlFor="organization_name" className="block text-sm font-medium text-slate-300 mb-2">
-                    Nazwa organizacji *
-                  </label>
-                  <div className="relative">
-                    <Building2 className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-                    <input
-                      type="text"
-                      id="organization_name"
-                      placeholder="Parafia św. Jana"
-                      {...register('organization_name')}
-                      className={clsx(
-                        'w-full pl-12 pr-4 py-3.5 bg-slate-800/50 border rounded-xl text-white placeholder-slate-500',
-                        'focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500',
-                        'transition-all duration-200',
-                        errors.organization_name
-                          ? 'border-red-500/50 focus:ring-red-500/50 focus:border-red-500'
-                          : 'border-slate-700 hover:border-slate-600'
-                      )}
-                    />
-                  </div>
-                  {errors.organization_name && (
-                    <p className="mt-2 text-sm text-red-400">{errors.organization_name.message}</p>
-                  )}
-                </div>
-
-                {/* Logo Upload */}
-                <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-2">
-                    Logo organizacji
-                  </label>
-                  <div className="flex items-start gap-4">
-                    {/* Preview */}
-                    {logoPreview ? (
-                      <div className="relative w-20 h-20 rounded-xl overflow-hidden bg-slate-800 flex-shrink-0">
-                        <Image
-                          src={logoPreview}
-                          alt="Logo preview"
-                          fill
-                          className="object-cover"
-                        />
-                        <button
-                          type="button"
-                          onClick={removeLogo}
-                          className="absolute top-1 right-1 w-6 h-6 bg-red-500 rounded-full flex items-center justify-center hover:bg-red-600 transition-colors"
-                        >
-                          <X className="w-4 h-4 text-white" />
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="w-20 h-20 rounded-xl bg-slate-800/50 border border-slate-700 flex items-center justify-center flex-shrink-0">
-                        <Building2 className="w-8 h-8 text-slate-600" />
-                      </div>
-                    )}
-
-                    {/* Upload Button */}
-                    <div className="flex-1">
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept={LOGO_TYPES.join(',')}
-                        onChange={handleLogoChange}
-                        className="hidden"
-                        id="logo-upload"
-                      />
-                      <label
-                        htmlFor="logo-upload"
-                        className={clsx(
-                          'flex items-center justify-center gap-2 px-4 py-3 rounded-xl cursor-pointer',
-                          'bg-slate-800/50 border border-slate-700 hover:border-amber-500/50',
-                          'text-slate-300 hover:text-amber-500 transition-all duration-200'
-                        )}
-                      >
-                        <Upload className="w-5 h-5" />
-                        <span>Wybierz plik</span>
-                      </label>
-                      <p className="mt-2 text-xs text-slate-500">
-                        JPG, PNG, GIF lub WebP. Maks. 5MB.
-                      </p>
-                      {logoError && (
-                        <p className="mt-2 text-sm text-red-400">{logoError}</p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* NIP/KRS */}
-                <div>
-                  <label htmlFor="organization_nip" className="block text-sm font-medium text-slate-300 mb-2">
-                    Numer identyfikacyjny (NIP/KRS)
-                    <span className="text-slate-500 font-normal ml-2">opcjonalne</span>
-                  </label>
-                  <div className="relative">
-                    <FileText className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-                    <input
-                      type="text"
-                      id="organization_nip"
-                      placeholder="1234567890"
-                      {...register('organization_nip')}
-                      className={clsx(
-                        'w-full pl-12 pr-4 py-3.5 bg-slate-800/50 border rounded-xl text-white placeholder-slate-500',
-                        'focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500',
-                        'transition-all duration-200',
-                        'border-slate-700 hover:border-slate-600'
-                      )}
-                    />
-                  </div>
-                  <FieldError message={errors.organization_nip?.message} />
-                </div>
-
-                {/* Website */}
-                <div>
-                  <label htmlFor="organization_website" className="block text-sm font-medium text-slate-300 mb-2">
-                    Strona internetowa
-                    <span className="text-slate-500 font-normal ml-2">opcjonalne</span>
-                  </label>
-                  <div className="relative">
-                    <Globe className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-                    <input
-                      type="text" inputMode="url"
-                      id="organization_website"
-                      autoComplete="url"
-                      placeholder="www.przyklad.pl"
-                      {...register('organization_website')}
-                      className={clsx(
-                        'w-full pl-12 pr-4 py-3.5 bg-slate-800/50 border rounded-xl text-white placeholder-slate-500',
-                        'focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500',
-                        'transition-all duration-200',
-                        'border-slate-700 hover:border-slate-600'
-                      )}
-                    />
-                  </div>
-                  <FieldError message={errors.organization_website?.message} />
-                </div>
-
-                {/* Organization Description */}
-                <div>
-                  <label htmlFor="organization_description" className="block text-sm font-medium text-slate-300 mb-2">
-                    Opis działalności organizacji *
-                  </label>
-                  <textarea
-                    id="organization_description"
-                    rows={3}
-                    placeholder="Opisz swoją organizację i jej działalność..."
-                    {...register('organization_description')}
-                    className={clsx(
-                      'w-full px-4 py-3.5 bg-slate-800/50 border rounded-xl text-white placeholder-slate-500',
-                      'focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500',
-                      'transition-all duration-200 resize-none',
-                      errors.organization_description
-                        ? 'border-red-500/50 focus:ring-red-500/50 focus:border-red-500'
-                        : 'border-slate-700 hover:border-slate-600'
-                    )}
-                  />
-                  {errors.organization_description && (
-                    <p className="mt-2 text-sm text-red-400">{errors.organization_description.message}</p>
-                  )}
-                </div>
-
-                {/* Motivation */}
-                <div>
-                  <label htmlFor="organizer_motivation" className="block text-sm font-medium text-slate-300 mb-2">
-                    Dlaczego chcesz zostać organizatorem? *
-                  </label>
-                  <textarea
-                    id="organizer_motivation"
-                    rows={3}
-                    placeholder="Opisz, dlaczego chcesz zostać organizatorem wydarzeń..."
-                    {...register('organizer_motivation')}
-                    className={clsx(
-                      'w-full px-4 py-3.5 bg-slate-800/50 border rounded-xl text-white placeholder-slate-500',
-                      'focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500',
-                      'transition-all duration-200 resize-none',
-                      errors.organizer_motivation
-                        ? 'border-red-500/50 focus:ring-red-500/50 focus:border-red-500'
-                        : 'border-slate-700 hover:border-slate-600'
-                    )}
-                  />
-                  {errors.organizer_motivation && (
-                    <p className="mt-2 text-sm text-red-400">{errors.organizer_motivation.message}</p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* reCAPTCHA */}
-            {isRecaptchaEnabled && (
-              <div className="flex flex-col items-center pt-2">
-                <ReCAPTCHA
-                  ref={recaptchaRef}
-                  sitekey={recaptchaSiteKey as string}
-                  onChange={onRecaptchaChange}
-                  onExpired={onRecaptchaExpired}
-                  theme="dark"
-                />
-                {recaptchaError && (
-                  <p className="mt-2 text-sm text-red-400">{recaptchaError}</p>
-                )}
-              </div>
-            )}
-
-            {/* Submit Button */}
-            <button
-              type="submit"
-              disabled={isRegistering}
-              className={clsx(
-                'w-full flex items-center justify-center gap-2 py-3.5 px-6 rounded-xl font-semibold text-white',
-                'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700',
-                'shadow-lg shadow-amber-500/25 hover:shadow-amber-500/40',
-                'focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:ring-offset-2 focus:ring-offset-slate-900',
-                'transition-all duration-200',
-                'disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:shadow-amber-500/25'
+            {/* Motivation */}
+            <div>
+              <label htmlFor="organizer_motivation" className={auth.label}>
+                Dlaczego chcesz zostać organizatorem? *
+              </label>
+              <textarea
+                id="organizer_motivation"
+                rows={3}
+                placeholder="Opisz, dlaczego chcesz zostać organizatorem wydarzeń..."
+                {...register('organizer_motivation')}
+                aria-invalid={!!errors.organizer_motivation}
+                className={auth.input}
+              />
+              {errors.organizer_motivation && (
+                <p className="mt-2 text-sm text-rose-700">{errors.organizer_motivation.message}</p>
               )}
-            >
-              {isRegistering ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                  <span>Tworzenie konta...</span>
-                </>
-              ) : (
-                <>
-                  <UserPlus className="w-5 h-5" />
-                  <span>Stwórz</span>
-                </>
-              )}
-            </button>
-          </form>
-
-          {/* Login Link */}
-          <div className="mt-8 text-center">
-            <p className="text-slate-400">
-              Masz już konto?{' '}
-              <Link
-                href={authHref('/logowanie', redirectUrl)}
-                className="text-amber-500 hover:text-amber-400 font-medium transition-colors"
-              >
-                Zaloguj się
-              </Link>
-            </p>
+            </div>
           </div>
-        </div>
-      </div>
+        )}
 
-      {/* Right Column - Image */}
-      <div className="w-full h-64 lg:h-auto lg:w-1/2 relative order-first lg:order-last">
-        <div className="absolute inset-0 bg-gradient-to-t lg:bg-gradient-to-l from-slate-900 via-slate-900/40 to-transparent z-10 pointer-events-none" />
-        <Image
-          src="/images/login-bg.jpg"
-          alt="Wnętrze Kościoła"
-          fill
-          className="object-cover object-center"
-          priority
-          sizes="(max-w: 1024px) 100vw, 50vw"
-        />
-        {/* Overlay Content */}
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-8 lg:p-12 text-center drop-shadow-xl">
-          <div className="max-w-md bg-slate-900/40 backdrop-blur-md p-6 lg:p-8 rounded-2xl border border-white/10 hidden sm:block">
-            <h2 className="font-display text-2xl lg:text-3xl font-bold text-white mb-3">
-              Dołącz do wspólnoty
-            </h2>
-            <p className="text-slate-200 text-sm lg:text-lg">
-              Odkrywaj wydarzenia w swojej parafii, zapisuj się na rekolekcje
-              i bądź częścią aktywnej społeczności katolickiej.
-            </p>
+        {/* reCAPTCHA */}
+        {isRecaptchaEnabled && (
+          <div className={auth.captcha}>
+            <ReCAPTCHA
+              ref={recaptchaRef}
+              sitekey={recaptchaSiteKey as string}
+              onChange={onRecaptchaChange}
+              onExpired={onRecaptchaExpired}
+              theme="light"
+            />
+            {recaptchaError && (
+              <p className="mt-2 text-sm text-rose-700">{recaptchaError}</p>
+            )}
           </div>
-        </div>
+        )}
+
+        {/* Submit Button */}
+        <button
+          type="submit"
+          disabled={isRegistering}
+          className={auth.submit}
+        >
+          {isRegistering ? (
+            <>
+              <Loader2 className="w-5 h-5 animate-spin" />
+              <span>Tworzenie konta...</span>
+            </>
+          ) : (
+            <>
+              <UserPlus className="w-5 h-5" />
+              <span>Stwórz konto</span>
+            </>
+          )}
+        </button>
+      </form>
+
+      <div className={auth.switch}>
+        Masz już konto?{' '}
+        <Link href={authHref('/logowanie', redirectUrl)} className={auth.link}>
+          Zaloguj się
+        </Link>
       </div>
-    </div>
+    </AuthShell>
   );
 }
 
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
-  return <p className="mt-2 text-sm text-red-400">{message}</p>;
-}
-
-function PasswordCheck({ passed, label }: { passed: boolean; label: string }) {
-  return (
-    <div className={clsx(
-      'flex items-center gap-2 text-xs transition-colors',
-      passed ? 'text-green-400' : 'text-slate-500'
-    )}>
-      <Check className={clsx('w-3.5 h-3.5', passed ? 'opacity-100' : 'opacity-50')} />
-      {label}
-    </div>
-  );
+  return <p className="mt-2 text-sm text-rose-700">{message}</p>;
 }

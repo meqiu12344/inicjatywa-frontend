@@ -4,6 +4,7 @@ import account from './Account.module.css';
 export { account };
 
 const sections = {
+  calendar: ['Kalendarz wydarzeń', 'Wybierz dzień, aby zobaczyć wydarzenia i godziny spotkań.'],
   profile: ['Profil użytkownika', 'Zmień dane, sprawdź historię i zadbaj o ustawienia konta.'],
   events: ['Moje wydarzenia', 'Dodawaj wydarzenia i sprawdzaj, które są już widoczne na portalu.'],
   tickets: ['Moje bilety', 'Tu znajdziesz kody QR, oczekujące zamówienia i historię biletów.'],
@@ -11,9 +12,9 @@ const sections = {
 
 type Section = keyof typeof sections;
 
-function Illustration({ section }: { section: Section }) {
+export function Illustration({ section, className = account.art }: { section: Section | 'password'; className?: string }) {
   return (
-    <svg aria-hidden="true" className={account.art} viewBox="0 0 480 174" fill="none">
+    <svg aria-hidden="true" className={className} viewBox="0 0 480 174" fill="none">
       <circle cx="349" cy="85" r="52" fill="#ffda94" />
       <path d="M0 174Q97 73 212 117T480 80V174" fill="#b9e1ef" />
       <path d="M0 174Q112 160 219 117T480 139V174" fill="#82c5d9" />
@@ -34,7 +35,16 @@ function Illustration({ section }: { section: Section }) {
             <path d="M289 52v86" stroke="#abd3e5" strokeWidth="2" />
           </g>
         )}
-        {section === 'events' && (
+        {section === 'password' && (
+          <g transform="rotate(-8 285 100)">
+            <path d="M253 82V65a32 32 0 0 1 64 0v17" strokeWidth="13" />
+            <path d="M253 82V65a32 32 0 0 1 64 0v17" stroke="#99d5eb" strokeWidth="7" />
+            <rect x="232" y="74" width="106" height="76" rx="14" fill="#f8fdff" />
+            <circle cx="285" cy="106" r="10" fill="#ffc766" />
+            <path d="M285 116v12" strokeWidth="6" />
+          </g>
+        )}
+        {(section === 'events' || section === 'calendar') && (
           <g transform="rotate(-7 285 100)">
             <rect x="228" y="37" width="121" height="112" rx="13" fill="#f8fdff" />
             <path d="M228 65V50q0-13 13-13h95q13 0 13 13v15z" fill="#51acc4" />
@@ -62,7 +72,7 @@ function Illustration({ section }: { section: Section }) {
 export function AccountHeader({ section, children }: { section: Section; children?: ReactNode }) {
   const [title, description] = sections[section];
   return (
-    <header className={account.hero}>
+    <header className={account.hero} data-account-section={section}>
       <div className={account.intro}>
         <h1>{title}</h1>
         <p>{description}</p>
