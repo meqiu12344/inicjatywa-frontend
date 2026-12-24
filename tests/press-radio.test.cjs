@@ -42,6 +42,10 @@ function renderEditor(admin, material, options = {}) {
     '@/lib/utils/polish': load('lib/utils/polish.ts'),
     './PressFeedback': { Feedback: () => null },
     './WorkspacePanels': { RightsFields: () => null },
+    './PressAudience': load('components/press/PressAudience.tsx', {
+      '@tanstack/react-query': { useQuery: () => ({}) }, '@/lib/api/client': { apiClient: {} },
+    }),
+    './useMaterialGuard': load('components/press/useMaterialGuard.ts', {}),
     './PressLabels': load('components/press/PressLabels.tsx', {
       '@/lib/api/press': { splitPressValues: text => text.split(',').map(s => s.trim()).filter(Boolean) },
       './PartnerTools.module.css': { default: {} },

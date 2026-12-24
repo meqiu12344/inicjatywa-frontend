@@ -15,7 +15,7 @@ const headers = {
 };
 
 const scopes = [
-  ['all', 'Najbliższe', 'Spacer po krakowskich kościołach'],
+  ['all', 'Dowolny termin', 'Spacer po krakowskich kościołach'],
   ['today', 'Dzisiaj', 'Wieczorna modlitwa w ciszy'],
   ['weekend', 'W ten weekend', 'Weekend rodzin w Krakowie'],
   ['free', 'Bezpłatne', 'Koncert z wolnym wstępem'],
@@ -96,7 +96,13 @@ test('Gość zmienia zakres wydarzeń w wybranym promieniu bez wywołań prywatn
   await expect(section).toContainText(scopes[0][2]);
   expect(requests[0]).toEqual({ city: 'Kraków', radius: '25', scope: 'all' });
   for (const [key, label, title] of [...scopes.slice(1), scopes[0]]) {
-    await button(label).click();
+    if (key === 'free') await button('Dowolny termin').click();
+    if (key === 'new') {
+      await button('Bezpłatne').click();
+      await section.getByRole('combobox', { name: 'Sortuj' }).selectOption('new');
+    } else if (key === 'all') {
+      await section.getByRole('combobox', { name: 'Sortuj' }).selectOption('soon');
+    } else await button(label).click();
     await expect(section).toContainText(title);
     for (const [other, , previous] of scopes) {
       if (other !== key) await expect(section).not.toContainText(previous);

@@ -3,10 +3,11 @@
 import { FormEvent, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, Bookmark, Building2, Copy, Download, FileText, KeyRound, Newspaper, Radio, Save, Send, Trash2, Users } from 'lucide-react';
+import { RecipientSummary, useRecipients } from './PressAudience';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore } from '@/stores/authStore';
 import { PressAttachment, PressMaterial, pressError, pressLocalDate, pressMedia, pressWorkflow } from '@/lib/api/press';
-import { Feedback, Pages } from './PressFeedback';
+import { Feedback } from './PressFeedback';
 
 export function QueryFailure({ error, retry }: { error: unknown; retry: () => void }) {
   return <div><p role="alert" className="press-error">{pressError(error)}</p><button onClick={retry}>Spróbuj ponownie</button></div>;
@@ -225,7 +226,10 @@ export function WorkflowPanel({ material, userId, admin, refresh }: {
     entry => entry.status === 'rejected' && entry.previous_status !== 'rejected' && entry.note.trim(),
   );
 
+  const preview = admin && material.workflow === 'approved';
+  const recipients = useRecipients(userId, material.audience, material.selected_partners ?? [], preview);
   async function change(status: string) {
+    if (busy || (status === 'published' && recipients.blocked)) return;
     setBusy(true);
     setFeedback({});
     try {
@@ -263,11 +267,12 @@ export function WorkflowPanel({ material, userId, admin, refresh }: {
           {actions.includes('rejected') && (
             <p className="press-muted">Aby odesłać materiał do poprawy, opisz autorowi, co powinien zmienić.</p>
           )}
+          {preview && <RecipientSummary recipients={recipients} />}
           <div className="press-actions press-workflow-actions">
             {actions.map(status => (
               <button
                 type="button"
-                disabled={busy || (status === 'rejected' && !note.trim())}
+                disabled={busy || (status === 'published' && recipients.blocked) || (status === 'rejected' && !note.trim())}
                 key={status}
                 onClick={() => void change(status)}
               >

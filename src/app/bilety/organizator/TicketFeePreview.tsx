@@ -8,7 +8,7 @@ function breakdown(price: string, minimum: number) {
   const cents = Number(parts[1]) * 100 + Number((parts[2] ?? '').padEnd(2, '0'));
   if (cents < Math.max(50, Math.round(minimum * 100)) || cents > 99_999_999) return null;
   const fee = Math.max(50, Math.round(cents / 10));
-  return { fee, remaining: cents - fee };
+  return { cents, fee, remaining: cents - fee };
 }
 
 export function TicketFeePreview({ price, minimum = MIN_NEW_TICKET_PRICE }: { price: string; minimum?: number }) {
@@ -19,6 +19,7 @@ export function TicketFeePreview({ price, minimum = MIN_NEW_TICKET_PRICE }: { pr
       <div role="status" className="flex flex-wrap gap-x-6 gap-y-1 font-medium tabular-nums text-slate-900">
         {amounts && (
           <>
+            <span>Cena dla kupującego · {formatPln(amounts.cents / 100)}</span>
             <span>Prowizja IK · {formatPln(amounts.fee / 100)}</span>
             <span>Dla organizatora przed opłatami Stripe · {formatPln(amounts.remaining / 100)}</span>
           </>

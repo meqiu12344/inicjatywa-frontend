@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useRef, useState } from 'react';
+import { FormEvent, useId, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { CorrectionHistory } from './AccessCorrections';
 import styles from './AccessCorrections.module.css';
@@ -20,10 +20,69 @@ export function Application({ access, onDone }: { access: PressAccess | null; on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const errorId = useId();
+  function focusField(name: string) {
+    const control = form.current?.elements.namedItem(name);
+    if (control instanceof HTMLElement) {
+      control.focus({ preventScroll: true });
+      control.scrollIntoView({ block: 'center' });
+    }
+  }
+  function validation(name: string) {
+    if (!fieldErrors[name]) return {};
+    return {
+      'aria-invalid': true,
+      'aria-describedby': `${errorId}-${name}`,
+      onChange: () => setFieldErrors(previous => ({ ...previous, [name]: '' })),
+    };
+  }
+  function hint(name: string) {
+    return fieldErrors[name] && (
+      <small role="alert" id={`${errorId}-${name}`} className="text-sm font-medium text-red-800">
+        {fieldErrors[name]}
+      </small>
+    );
+  }
+  function showFailure(failure: unknown) {
+    const labels: Record<string, string> = { ...pressAccessFields, response: 'Odpowiedź dla redakcji' };
+    const data = isAxiosError(failure) && failure.response?.status === 400 ? failure.response.data : null;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      setError(pressError(failure));
+      return;
+    }
+    const errors: Record<string, string> = {};
+    for (const control of Array.from(form.current?.elements ?? [])) {
+      const key = control.getAttribute('name');
+      if (!key || !Object.prototype.hasOwnProperty.call(data, key)) continue;
+      const message = data[key];
+      const text = (Array.isArray(message) ? message : [message]).filter(line => typeof line === 'string').join(' ');
+      const limit = text.match(/^Ensure this field has no more than (\d+) characters/i);
+      if (limit) {
+        errors[key] = 'Maksymalna liczba znaków to ' + limit[1] + '.';
+        continue;
+      }
+      errors[key] = /^(This field (is required|may not be (blank|null))|To pole (jest wymagane|nie może być puste))/i.test(text)
+        ? 'Uzupełnij to pole.'
+        : !text || /^(Enter a valid URL|Wprowadź (poprawny|prawidłowy) adres URL)/i.test(text)
+          ? ['website', 'portfolio'].includes(key) ? 'Podaj poprawny adres strony, np. https://przyklad.pl.' : 'Sprawdź wartość tego pola.'
+          : text;
+    }
+    const keys = Object.keys(errors);
+    const general = data.detail ?? data.non_field_errors;
+    const message = Array.isArray(general) ? general.join(' ') : general;
+    const first = labels[keys[0]];
+    setError(typeof message === 'string' ? message : first
+      ? 'Sprawdź pole „' + first + '”' + (keys.length > 1 ? ' i pozostałe wskazane odpowiedzi.' : '.')
+      : 'Sprawdź dane we wniosku i spróbuj ponownie.');
+    setFieldErrors(errors);
+    if (keys.length) focusField(keys[0]);
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = { ...inputValues(event.currentTarget), revision: access?.revision };
     setBusy(true);
+    setFieldErrors({});
     setError('');
     setMessage('');
     try {
@@ -35,7 +94,7 @@ export function Application({ access, onDone }: { access: PressAccess | null; on
       );
       onDone();
     } catch (failure) {
-      setError(pressError(failure));
+      showFailure(failure);
       if (isAxiosError(failure) && failure.response?.status === 409) onDone();
     } finally {
       setBusy(false);
@@ -57,13 +116,7 @@ export function Application({ access, onDone }: { access: PressAccess | null; on
                 <p>Przejdź do wskazanego pola</p>
                 <div className={styles.links}>
                   {fields.map(key => (
-                    <button type="button" key={key} onClick={() => {
-                      const control = form.current?.elements.namedItem(key);
-                      if (control instanceof HTMLElement) {
-                        control.focus({ preventScroll: true });
-                        control.scrollIntoView({ block: 'center' });
-                      }
-                    }}>{pressAccessFields[key]}</button>
+                    <button type="button" key={key} onClick={() => focusField(key)}>{pressAccessFields[key]}</button>
                   ))}
                 </div>
               </>
@@ -88,32 +141,36 @@ export function Application({ access, onDone }: { access: PressAccess | null; on
             <label data-requested={fields.includes('full_name') || undefined}>
               {mark('full_name')}
               <span>Imię i nazwisko <em aria-hidden>*</em></span>
-              <input name="full_name" required maxLength={200} defaultValue={access?.full_name} autoComplete="name" />
+              <input name="full_name" {...validation('full_name')} required maxLength={200} defaultValue={access?.full_name} autoComplete="name" />
+              {hint('full_name')}
             </label>
             <label data-requested={fields.includes('newsroom') || undefined}>
               {mark('newsroom')}
               <span>Redakcja / medium <em aria-hidden>*</em></span>
               <input
-                name="newsroom"
+                name="newsroom" {...validation('newsroom')}
                 required
                 maxLength={200}
                 defaultValue={access?.newsroom}
                 autoComplete="organization"
               />
+              {hint('newsroom')}
             </label>
             <label data-requested={fields.includes('medium') || undefined}>
               {mark('medium')}
               Rodzaj medium (opcjonalnie)
-              <select name="medium" defaultValue={access?.medium ?? ''}>
+              <select name="medium" {...validation('medium')} defaultValue={access?.medium ?? ''}>
                 {Object.entries(pressMediums).map(([key, label]) => (
                   <option key={key} value={key}>{label}</option>
                 ))}
               </select>
+              {hint('medium')}
             </label>
             <label data-requested={fields.includes('website') || undefined}>
               {mark('website')}
               Strona redakcji (opcjonalnie)
-              <input name="website" type="text" inputMode="url" placeholder="https://" defaultValue={access?.website} />
+              <input name="website" {...validation('website')} type="text" inputMode="url" placeholder="https://" defaultValue={access?.website} />
+              {hint('website')}
             </label>
           </div>
           <section className="press-form-group">
@@ -121,18 +178,21 @@ export function Application({ access, onDone }: { access: PressAccess | null; on
             <label data-requested={fields.includes('portfolio') || undefined}>
               {mark('portfolio')}
               <span>Link do publikacji / profil autora <em aria-hidden>*</em></span>
-              <input name="portfolio" type="text" inputMode="url" required placeholder="https://" defaultValue={access?.portfolio} />
+              <input name="portfolio" {...validation('portfolio')} type="text" inputMode="url" required placeholder="https://" defaultValue={access?.portfolio} />
+              {hint('portfolio')}
             </label>
             <label data-requested={fields.includes('motivation') || undefined}>
               {mark('motivation')}
               <span>Cel korzystania z materiałów <em aria-hidden>*</em></span>
-              <textarea name="motivation" required maxLength={3000} rows={4} placeholder="Opisz krótko, gdzie i jak wykorzystasz materiały." defaultValue={access?.motivation} />
+              <textarea name="motivation" {...validation('motivation')} required maxLength={3000} rows={4} placeholder="Opisz krótko, gdzie i jak wykorzystasz materiały." defaultValue={access?.motivation} />
+              {hint('motivation')}
             </label>
           </section>
           {correcting && (
             <label>
               Odpowiedź dla redakcji (opcjonalnie)
-              <textarea name="response" rows={3} maxLength={3000} placeholder="Możesz doprecyzować informacje z wniosku." />
+              <textarea name="response" {...validation('response')} rows={3} maxLength={3000} placeholder="Możesz doprecyzować informacje z wniosku." />
+              {hint('response')}
             </label>
           )}
           <p className="press-form-hint">Pola z gwiazdką są wymagane.</p>

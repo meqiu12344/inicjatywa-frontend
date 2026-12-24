@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from './client';
-import type { DiscoveryEvent, Radius, Scope } from './homeDiscovery';
+import type { DiscoveryEvent, Radius } from './homeDiscovery';
+import { defaultArea, matchArea, scopeFor, type AreaFilters, type Scope } from '../areaFilters';
 
 export type Point = { lat: number; lng: number };
 export type MapEvent = DiscoveryEvent & Point & {
@@ -19,24 +20,33 @@ type MapPage = {
   next: number | null;
 };
 
-export function useEventMap(owner: number | undefined, city: string, radius: Radius, scope: Scope) {
-  const radius_km = city ? radius : undefined;
+async function readPages(owner: number | undefined, city: string, radius: Radius, scope: Scope, signal: AbortSignal) {
+  const events = new Map<number, MapEvent>();
+  let page = 1;
+  while (true) {
+    const { data } = await apiClient.get<MapPage>('/auth/initiative/map/', {
+      params: { scope, city: city || undefined, radius_km: city ? radius : undefined, page }, signal,
+    });
+    if (data.owner_id !== (owner ?? null)) throw new Error('Zmieniono aktywne konto.');
+    for (const event of data.events) events.set(event.id, event);
+    if (!data.next) return { ...data, events: Array.from(events.values()) };
+    if (data.next !== page + 1) throw new Error('Błąd numeracji stron.');
+    page = data.next;
+  }
+}
+
+export async function readArea(owner: number | undefined, city: string, radius: Radius, filters: AreaFilters, signal: AbortSignal) {
+  const [results, order] = await Promise.all([
+    readPages(owner, city, radius, scopeFor(filters), signal),
+    filters.newest && filters.period !== 'all' ? readPages(owner, city, radius, 'new', signal) : undefined,
+  ]);
+  return { ...results, events: matchArea(results.events, filters, order?.events) };
+}
+
+export function useEventMap(owner: number | undefined, city: string, radius: Radius, filters: AreaFilters = defaultArea) {
   return useQuery({
-    queryKey: ['initiative', owner, 'map', city, radius_km, scope],
-    queryFn: async ({ signal }) => {
-      const events = new Map<number, MapEvent>();
-      let page = 1;
-      while (true) {
-        const { data } = await apiClient.get<MapPage>('/auth/initiative/map/', {
-          params: { scope, city: city || undefined, radius_km, page }, signal,
-        });
-        if (data.owner_id !== (owner ?? null)) throw new Error('Zmieniono aktywne konto.');
-        for (const event of data.events) events.set(event.id, event);
-        if (!data.next) return { ...data, events: Array.from(events.values()) };
-        if (data.next !== page + 1) throw new Error('Błąd numeracji stron.');
-        page = data.next;
-      }
-    },
+    queryKey: ['initiative', owner, 'map', city, city ? radius : undefined, filters],
+    queryFn: ({ signal }) => readArea(owner, city, radius, filters, signal),
     gcTime: 0,
     staleTime: 90_000,
     retry: false,

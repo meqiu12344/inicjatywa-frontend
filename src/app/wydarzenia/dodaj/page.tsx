@@ -27,10 +27,14 @@ import { TicketStripeRequirement, useTicketStripeStatus } from '@/components/eve
 import { TAG_MAX_LENGTH, TAG_TOO_LONG_MESSAGE, mergeTags, parsePastedDateTime } from '@/lib/utils/datetime';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-import { LOCATION_TYPE_CHOICES, buildEventEnd, buildEventStart, newTicketDateError, getLocationTypeLabel, isEventStartInPast, needsOnlineLink, needsVenue } from '@/lib/eventUtils';
+import { LOCATION_TYPE_CHOICES, buildEventStart, newTicketDateError, getLocationTypeLabel, needsOnlineLink, needsVenue } from '@/lib/eventUtils';
 import { LOCATION_TYPE_ICONS } from '@/components/events/locationTypeIcons';
-import { TicketType, ClassificationChoice, ClassificationField, EventType, GraphicType, LocationType, RecurrenceRule } from '@/types';
-import { documentError, TicketDocumentField } from '@/app/bilety/TicketDocument';
+import { ClassificationChoice, ClassificationField, EventType } from '@/types';
+import { TicketDocumentField } from '@/app/bilety/TicketDocument';
+import { TicketFeePreview } from '@/app/bilety/organizator/TicketFeePreview';
+import { withRegistration } from '@/lib/eventRegistration';
+import { acceptsRegistration, RegistrationLinkField } from '@/components/events/RegistrationLinkField';
+import { eventIssues, formEventEnd, validatePolishPostalCode, type EventFormData, type EventIssue } from './eventIssues';
 import { RecurrenceFields } from '@/components/events/RecurrenceFields';
 import { DEFAULT_IK_CARD_VARIANT, EventGraphicPicker, IkCardPreview } from '@/components/events/EventGraphicPicker';
 import { getErrorMessage } from '@/lib/api/client';
@@ -50,49 +54,6 @@ const CKEditorComponent = dynamic(
   { ssr: false, loading: () => <div className="bg-gray-50 min-h-[500px] flex items-center justify-center text-gray-400">Ładowanie edytora...</div> }
 );
 
-// ==========================================
-// TYPES
-// ==========================================
-interface EventFormData {
-  title: string;
-  description: string;
-  event_type: EventType;
-  is_permanent: boolean;
-  recurrence: RecurrenceRule;
-  recurrence_weekdays: number[];
-  start_date: string;
-  start_time: string;
-  end_date: string;
-  end_time: string;
-  available_from_date: string;
-  available_from_time: string;
-  available_to_date: string;
-  available_to_time: string;
-  location_address: string;
-  location_city: string;
-  location_postal_code: string;
-  location_region: string;
-  location_lat: number | null;
-  location_lng: number | null;
-  participant_limit: number | null;
-  is_limited: boolean;
-  is_fully_booked: boolean;
-  ticket_price: number | null;
-  ticket_url: string;
-  organizer: string;
-  organizer_website: string;
-  location_type: LocationType;
-  online_link: string;
-  needs_poster: boolean;
-  graphic_type: GraphicType;
-  ik_card_variant: string;
-  tags: string[];
-  ticket_types: Partial<TicketType>[];
-  make_donation: boolean;
-  donation_amount: number;
-  ai_poster_amount: number;
-}
-
 const DONATION_AMOUNTS = [10, 20, 50, 100];
 const PRICE_SUMMARY: Record<EventType, string> = {
   free: 'Bezpłatne',
@@ -103,12 +64,6 @@ const PRICE_SUMMARY: Record<EventType, string> = {
   unknown: 'Brak informacji o cenie',
 };
 
-// Wydarzenie stałe nie ma końca, nawet jeśli pola zakończenia zostały wcześniej wypełnione.
-function formEventEnd(data: Pick<EventFormData, 'is_permanent' | 'start_date' | 'end_date' | 'end_time'>) {
-  return data.is_permanent
-    ? { end_date: null, end_time_unknown: false }
-    : buildEventEnd(data.start_date, data.end_date, data.end_time);
-}
 const AI_POSTER_AMOUNTS = [10, 15, 20, 30];
 const TOTAL_STEPS = 7;
 
@@ -585,6 +540,7 @@ export default function CreateEventPage() {
     defaultValues: {
       title: '',
       description: '',
+      registration_url: '',
       event_type: 'free',
       is_permanent: false,
       recurrence: '',
@@ -713,13 +669,6 @@ export default function CreateEventPage() {
     return () => clearTimeout(timeout);
   }, [locationQuery]);
 
-  // Polish postal code validation (XX-XXX format)
-  const validatePolishPostalCode = (code: string): boolean => {
-    if (!code) return true; // Empty is OK (optional)
-    const polishPostalCodeRegex = /^\d{2}-\d{3}$/;
-    return polishPostalCodeRegex.test(code);
-  };
-
   // Format postal code as user types
   const formatPostalCode = (value: string): string => {
     // Remove all non-digits
@@ -756,7 +705,7 @@ export default function CreateEventPage() {
       const payload = {
         event_data: {
           title: data.title,
-          description: data.description,
+          description: acceptsRegistration(data.event_type) ? withRegistration(data.description, data.registration_url) : data.description,
           ...buildEventStart(data.start_date, data.start_time),
           ...formEventEnd(data),
           is_permanent: data.is_permanent,
@@ -842,7 +791,7 @@ export default function CreateEventPage() {
       const payload = {
         event_data: {
           title: data.title,
-          description: data.description,
+          description: acceptsRegistration(data.event_type) ? withRegistration(data.description, data.registration_url) : data.description,
           ...buildEventStart(data.start_date, data.start_time),
           ...formEventEnd(data),
           is_permanent: data.is_permanent,
@@ -1191,263 +1140,67 @@ export default function CreateEventPage() {
     }
   };
 
-  // Validation matching Django exactly
-  const validateStep = async (step: number): Promise<boolean> => {
-    switch (step) {
-      case 1:
-        if (!watchAll.title?.trim()) {
-          setError('title', { type: 'required', message: 'Nazwa wydarzenia jest wymagana' });
-          toast.error('Nazwa wydarzenia jest wymagana');
-          return false;
-        }
-        clearErrors('title');
-        const titleValid = await trigger(['title']);
-        if (!titleValid) {
-          if (errors.title?.message) {
-            toast.error(String(errors.title.message));
-          }
-          return false;
-        }
-        if (uploadsPoster && !imageFile) {
-          toast.error('Prześlij plik plakatu albo wybierz gotową Kartę IK.');
-          return false;
-        }
-        return true;
-      case 2:
-        // Godzina rozpoczęcia jest opcjonalna — Organizator nie zawsze ją podaje.
-        if (!watchAll.start_date) {
-          setError('start_date', { type: 'required', message: 'Data rozpoczęcia jest wymagana' });
-          toast.error('Data rozpoczęcia jest wymagana');
-          return false;
-        }
-        clearErrors(['start_date', 'start_time']);
-        const startValid = await trigger(['start_date', 'start_time']);
-        if (!startValid) {
-          const firstError = errors.start_date || errors.start_time;
-          if (firstError?.message) {
-            toast.error(String(firstError.message));
-          }
-          return false;
-        }
+  const [checkedSteps, setCheckedSteps] = useState<number[]>([]);
+  const [focusIssue, setFocusIssue] = useState<EventIssue | null>(null);
+  const classificationProblems = validateEventChoice(classification, classificationQuery.data || []);
+  const checkForm = () => eventIssues(watchAll, {
+    missingPoster: uploadsPoster && !imageFile,
+    classification: classificationProblems,
+    polishAddress: locationType === 'poland',
+    ticketAccessError: canAddTickets ? undefined : ticketAccessError,
+    missingDonation: submission.kind === 'choose_donation',
+  });
+  const issues = checkForm();
+  const completed = checkedSteps.filter(step => !issues.some(issue => issue.step === step));
 
-        // Validate dates not in past
-        if (isEventStartInPast(watchAll.start_date, watchAll.start_time)) {
-          toast.error('Data i godzina rozpoczęcia nie może być w przeszłości.');
-          return false;
-        }
-        const startDate = new Date(buildEventStart(watchAll.start_date, watchAll.start_time).start_date);
-        
-        if (watchAll.recurrence && !watchAll.is_permanent && !watchAll.end_date) {
-          setError('end_date', { type: 'required', message: 'Podaj dzień ostatniego terminu' });
-          toast.error('Wydarzenie cykliczne wymaga daty ostatniego terminu');
-          return false;
-        }
+  // Wait for the chosen step to mount before focusing its field.
+  useEffect(() => {
+    if (!focusIssue || currentStep !== focusIssue.step) return;
+    const { field } = focusIssue;
+    const custom = document.getElementById(field);
+    const element = document.getElementsByName(field)[0]
+      || document.querySelector<HTMLElement>(`[aria-labelledby="${field}"] button`)
+      || custom?.querySelector<HTMLElement>('input:not([type="checkbox"]), [contenteditable="true"], textarea, button')
+      || custom
+      || document.querySelector<HTMLElement>('.form-step-container');
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ block: 'center' });
+    setFocusIssue(null);
+  }, [focusIssue, currentStep]);
 
-        // Zakończenie jest opcjonalne — sprawdzamy je tylko, gdy podano datę lub godzinę
-        const eventEnd = formEventEnd(watchAll);
-        if (eventEnd.end_date) {
-          const endDate = new Date(eventEnd.end_date);
-          if (endDate <= startDate) {
-            toast.error('Data i godzina zakończenia musi być późniejsza niż data rozpoczęcia.');
-            return false;
-          }
-        }
-        return true;
-      case 3: {
-        const problems = validateEventChoice(classification, classificationQuery.data || []);
-        if (Object.keys(problems).length > 0) {
-          setClassificationErrors(problems);
-          toast.error(Object.values(problems)[0] || 'Uzupełnij rodzaj wydarzenia');
-          return false;
-        }
-        return true;
-      }
-      case 4:
-        if (watchOnlineEvent) {
-          if (!watchAll.online_link?.trim()) {
-            setError('online_link', { type: 'required', message: 'Link do wydarzenia online jest wymagany' });
-            toast.error('Link do wydarzenia online jest wymagany');
-            return false;
-          }
-          clearErrors('online_link');
-          const linkValid = await trigger(['online_link']);
-          if (!linkValid) {
-            if (errors.online_link?.message) {
-              toast.error(String(errors.online_link.message));
-            }
-            return false;
-          }
-        }
-        if (!watchNeedsVenue) {
-          return true;
-        }
-
-        if (!watchAll.location_city?.trim()) {
-          setError('location_city', { type: 'required', message: 'Miasto jest wymagane' });
-          toast.error('Miasto jest wymagane');
-          return false;
-        }
-        clearErrors('location_city');
-        
-        const cityValid = await trigger(['location_city']);
-        if (!cityValid) {
-          if (errors.location_city?.message) {
-            toast.error(String(errors.location_city.message));
-          }
-          return false;
-        }
-        
-        // Validate Polish postal code format (only for Poland)
-        if (locationType === 'poland' && watchAll.location_postal_code) {
-          if (!validatePolishPostalCode(watchAll.location_postal_code)) {
-            toast.error('Niepoprawny format kodu pocztowego. Użyj formatu XX-XXX (np. 00-001)');
-            return false;
-          }
-        }
-        return true;
-      case 5:
-        // Validate participant limit (if not unlimited)
-        if (!watchIsLimited && watchAll.participant_limit) {
-          const limit = Number(watchAll.participant_limit);
-          if (isNaN(limit) || !Number.isInteger(limit) || limit <= 0) {
-            toast.error('Podaj poprawny limit uczestników (liczba całkowita większa od zera) lub zaznacz brak limitu.');
-            return false;
-          }
-        }
-
-        // Validate platform ticket types
-        if (watchEventType === 'platform') {
-          if (!canAddTickets) {
-            toast.error(ticketAccessError);
-            return false;
-          }
-          if (!watchTicketTypes || watchTicketTypes.length === 0) {
-            toast.error('Musisz dodać co najmniej jeden typ biletu dla wydarzenia z biletami przez platformę.');
-            return false;
-          }
-          // Validate each ticket type
-          for (let i = 0; i < watchTicketTypes.length; i++) {
-            const tt = watchTicketTypes[i];
-            const invalidDocument = documentError(tt.required_document);
-            if (invalidDocument) {
-              toast.error(`Bilet nr ${i + 1} · ${invalidDocument}`);
-              return false;
-            }
-            if (!tt.name?.trim()) {
-              toast.error(`Bilet #${i + 1}: Nazwa jest wymagana`);
-              return false;
-            }
-            if (!tt.price || !Number.isFinite(tt.price) || tt.price < MIN_NEW_TICKET_PRICE) {
-              toast.error(`Cena biletu nr ${i + 1} musi wynosić co najmniej ${MIN_NEW_TICKET_PRICE} zł.`);
-              return false;
-            }
-            if (!tt.quantity || !Number.isInteger(tt.quantity) || tt.quantity < 1
-              || !tt.max_per_order || !Number.isInteger(tt.max_per_order) || tt.max_per_order < 1 || tt.max_per_order > 50) {
-              toast.error(`Bilet #${i + 1}: podaj liczbę biletów oraz limit od 1 do 50 sztuk na zamówienie.`);
-              return false;
-            }
-          }
-        }
-
-        // Validate paid external tickets
-        if (watchEventType === 'paid') {
-          // Validate ticket price (optional, but if provided must be > 0)
-          if (watchAll.ticket_price !== null && watchAll.ticket_price !== undefined) {
-            const price = Number(watchAll.ticket_price);
-            if (isNaN(price) || price <= 0) {
-              toast.error('Wprowadź prawidłową cenę biletu (wartość większa od zera) lub pozostaw puste.');
-              return false;
-            }
-          }
-
-          // Validate ticket URL (required)
-          if (!watchAll.ticket_url?.trim()) {
-            toast.error('Podaj link do zakupu biletów.');
-            return false;
-          }
-          
-          // Validate URL format
-          if (!/^https?:\/\/.+/.test(watchAll.ticket_url)) {
-            toast.error('Podaj prawidłowy URL (musi zaczynać się od http:// lub https://).');
-            return false;
-          }
-
-          // Validate ticket availability dates (required for paid events)
-          if (!watchAll.available_from_date || !watchAll.available_from_time) {
-            toast.error('Pole "Bilety dostępne od" jest wymagane dla wydarzeń płatnych.');
-            return false;
-          }
-          
-          if (!watchAll.available_to_date || !watchAll.available_to_time) {
-            toast.error('Pole "Bilety dostępne do" jest wymagane dla wydarzeń płatnych.');
-            return false;
-          }
-
-          // Parse and validate dates
-          const availableFrom = new Date(`${watchAll.available_from_date}T${watchAll.available_from_time}`);
-          const availableTo = new Date(`${watchAll.available_to_date}T${watchAll.available_to_time}`);
-          const now = new Date();
-
-          // Check if dates are in the past
-          if (availableFrom < now) {
-            toast.error('Data rozpoczęcia sprzedaży nie może być w przeszłości.');
-            return false;
-          }
-
-          if (availableTo < now) {
-            toast.error('Data zakończenia sprzedaży nie może być w przeszłości.');
-            return false;
-          }
-
-          // Check if end date is before start date
-          if (availableTo < availableFrom) {
-            toast.error('Data zakończenia sprzedaży nie może być wcześniejsza niż data rozpoczęcia.');
-            return false;
-          }
-        }
-        
-        return true;
-      case 6:
-        // Manual validation for description since it's controlled by CKEditor
-        const description = watchAll.description?.trim() || '';
-        if (!description || description === '<p></p>' || description === '') {
-          setError('description', { type: 'required', message: 'Opis jest wymagany' });
-          toast.error('Opis jest wymagany');
-          return false;
-        }
-        clearErrors('description');
-        return true;
-      case 7:
-        if (submission.kind === 'choose_donation') {
-          toast.error('Wybierz kwotę darowizny przed przejściem do płatności.');
-          return false;
-        }
-        return true;
-      default:
-        return true;
+  const openIssue = (issue: EventIssue) => {
+    const { field, step, message } = issue;
+    if (step === 3) setClassificationErrors(classificationProblems);
+    if (field === 'title' || field === 'start_date' || field === 'end_date' ||
+      field === 'online_link' || field === 'location_city' || field === 'description') {
+      setError(field, { type: 'manual', message });
     }
+    setCurrentStep(step);
+    setFocusIssue(issue);
   };
 
-  const validateCurrentStep = () => validateStep(currentStep);
-
-  const validateAllSteps = async (): Promise<boolean> => {
-    for (let step = 1; step <= TOTAL_STEPS; step++) {
-      const isValid = await validateStep(step);
-      if (!isValid) {
-        setCurrentStep(step);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        return false;
-      }
+  const validateCurrentStep = () => {
+    clearErrors();
+    const issue = checkForm().find(item => item.step === currentStep);
+    if (issue) {
+      openIssue(issue);
+      toast.error(issue.message);
+      return false;
     }
+    setCheckedSteps(previous => previous.includes(currentStep) ? previous : [...previous, currentStep]);
     return true;
   };
 
   const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-
-    const isValid = await validateAllSteps();
-    if (!isValid) return;
-
+    // Check dates again at submit time, even if the form has been idle.
+    clearErrors();
+    const [firstIssue] = checkForm();
+    if (firstIssue) {
+      openIssue(firstIssue);
+      toast.error(firstIssue.message);
+      return;
+    }
     await handleSubmit(onSubmit)();
   };
 
@@ -1516,7 +1269,7 @@ export default function CreateEventPage() {
     { id: 7, name: 'Podsumowanie', icon: Check },
   ];
 
-  const progressPercent = (currentStep / TOTAL_STEPS) * 100;
+  const progressPercent = (completed.length / (TOTAL_STEPS - 1)) * 100;
 
   return (
     <div className="min-h-screen bg-gray-50 py-8 text-black">
@@ -1543,11 +1296,14 @@ export default function CreateEventPage() {
           </div>
           
           {/* Step Indicators */}
-          <div className="flex justify-between flex-wrap gap-2">
+          <p aria-live="polite" className="mb-2 text-sm font-semibold text-slate-800 sm:hidden">
+            Krok {currentStep} z {TOTAL_STEPS} · {steps[currentStep - 1].name}
+          </p>
+          <div className="grid grid-cols-7 gap-0.5 sm:flex sm:justify-between sm:flex-wrap sm:gap-2">
             {steps.map((step) => {
               const StepIcon = step.icon;
               const isActive = step.id === currentStep;
-              const isCompleted = step.id < currentStep;
+              const isCompleted = !isActive && completed.includes(step.id);
               
               return (
                 <button
@@ -1555,18 +1311,19 @@ export default function CreateEventPage() {
                   type="button"
                   onClick={() => goToStep(step.id)}
                   className={`
-                    flex flex-col items-center gap-1 p-2 rounded-lg transition-all
+                    flex flex-col items-center gap-1 py-2 sm:px-2 rounded-lg transition-all
                     ${isActive ? 'bg-blue-100 text-blue-700' : ''}
-                    ${isCompleted ? 'text-blue-600' : 'text-gray-400'}
+                    ${isCompleted ? 'text-blue-600' : isActive ? '' : 'text-slate-700'}
                     cursor-pointer hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500
                   `}
                   aria-current={isActive ? 'step' : undefined}
+                  data-complete={isCompleted}
                   aria-label={`Przejdź do sekcji: ${step.name}`}
                 >
                   <div className={`
                     w-8 h-8 rounded-full flex items-center justify-center
                     ${isActive ? 'bg-blue-600 text-white' : ''}
-                    ${isCompleted ? 'bg-blue-100 text-blue-600' : 'bg-gray-100'}
+                    ${isCompleted ? 'bg-blue-100 text-blue-600' : isActive ? '' : 'bg-gray-100'}
                   `}>
                     {isCompleted ? <Check className="w-4 h-4" /> : <span className="text-sm font-medium">{step.id}</span>}
                   </div>
@@ -1585,7 +1342,7 @@ export default function CreateEventPage() {
 
         {/* Form */}
         <form onSubmit={handleFormSubmit}>
-          <div className="form-step-container">
+          <div tabIndex={-1} className="form-step-container">
             
             {/* ===== STEP 1: Basic Info ===== */}
             {currentStep === 1 && (
@@ -1597,8 +1354,9 @@ export default function CreateEventPage() {
 
                 {/* Title */}
                 <div>
-                  <label className="form-label">Nazwa wydarzenia</label>
+                  <label htmlFor="event-title" className="form-label">Nazwa wydarzenia</label>
                   <input
+                    id="event-title"
                     {...register('title', { required: 'Nazwa wydarzenia jest wymagana' })}
                     className="form-input"
                     placeholder="Nazwa wydarzenia"
@@ -1643,7 +1401,7 @@ export default function CreateEventPage() {
                 )}
 
                 {/* Grafika wydarzenia: gotowa Karta IK albo własny plakat */}
-                <div>
+                <div id="graphic" tabIndex={-1}>
                   <label className="form-label">Grafika wydarzenia</label>
                   <p className="text-sm text-gray-500 mb-3">
                     Wybierz gotową Kartę Informacyjną IK albo dodaj oficjalny plakat wydarzenia.
@@ -2173,8 +1931,9 @@ export default function CreateEventPage() {
                         )}
                       </div>
                       <div>
-                        <label className="form-label-small">Miasto *</label>
+                        <label htmlFor="event-city" className="form-label-small">Miasto *</label>
                         <input
+                          id="event-city"
                           {...register('location_city', {
                             required: watchNeedsVenue ? 'Miasto jest wymagane' : false
                           })}
@@ -2363,7 +2122,7 @@ export default function CreateEventPage() {
 
                 {/* Event Type / Tickets Card */}
                 <div className="bg-gray-50 rounded-xl p-5 border-2 border-gray-200">
-                  <h4 className="font-semibold text-gray-900 mb-4">Opłaty</h4>
+                  <h4 id="ticket-access" tabIndex={-1} className="font-semibold text-gray-900 mb-4">Opłaty</h4>
                   <p className="text-gray-600 mb-4">Rodzaj wydarzenia:</p>
                   
                   <div className="space-y-3">
@@ -2528,6 +2287,7 @@ export default function CreateEventPage() {
                       </h4>
                       <button
                         type="button"
+                        id="add-ticket"
                         onClick={addTicketType}
                         className="flex items-center gap-1 px-3 py-2 text-sm font-medium text-green-600 border-2 border-green-600 rounded-lg hover:bg-green-50 transition-colors"
                       >
@@ -2565,16 +2325,16 @@ export default function CreateEventPage() {
                             
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                               <div>
-                                <label className="form-label-small">Nazwa biletu *</label>
-                                <input
+                                <label htmlFor={`ticket-name-${index}`} className="form-label-small">Nazwa biletu *</label>
+                                <input id={`ticket-name-${index}`}
                                   {...register(`ticket_types.${index}.name` as const)}
                                   className="form-input"
                                   placeholder="np. Bilet normalny"
                                 />
                               </div>
                               <div>
-                                <label className="form-label-small">Cena (min. {MIN_NEW_TICKET_PRICE} zł) *</label>
-                                <input
+                                <label htmlFor={`ticket-price-${index}`} className="form-label-small">Cena (min. {MIN_NEW_TICKET_PRICE} zł) *</label>
+                                <input id={`ticket-price-${index}`}
                                   type="number"
                                   step="0.01"
                                   min={MIN_NEW_TICKET_PRICE}
@@ -2584,8 +2344,8 @@ export default function CreateEventPage() {
                                 />
                               </div>
                               <div>
-                                <label className="form-label-small">Ilość *</label>
-                                <input
+                                <label htmlFor={`ticket-quantity-${index}`} className="form-label-small">Ilość *</label>
+                                <input id={`ticket-quantity-${index}`}
                                   type="number" min="1"
                                   {...register(`ticket_types.${index}.quantity` as const, { valueAsNumber: true })}
                                   className="form-input"
@@ -2593,7 +2353,8 @@ export default function CreateEventPage() {
                                 />
                               </div>
                             </div>
-                            
+                            <div className="mt-4"><TicketFeePreview price={String(ticket.price ?? '')} /></div>
+
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                               <div>
                                 <label className="form-label-small">Opis (opcjonalnie)</label>
@@ -2604,8 +2365,8 @@ export default function CreateEventPage() {
                                 />
                               </div>
                               <div>
-                                <label className="form-label-small">Max na zamówienie</label>
-                                <input
+                                <label htmlFor={`ticket-limit-${index}`} className="form-label-small">Limit na zamówienie</label>
+                                <input id={`ticket-limit-${index}`}
                                   type="number"
                                   min="1"
                                   max="50"
@@ -2615,7 +2376,7 @@ export default function CreateEventPage() {
                                 />
                               </div>
                             </div>
-                            <div className="mt-4">
+                            <div id={`ticket_types.${index}.required_document`} className="mt-4">
                               <TicketDocumentField
                                 value={ticket.required_document}
                                 onChange={value => setValue('ticket_types', watchTicketTypes.map((row, i) =>
@@ -2640,7 +2401,7 @@ export default function CreateEventPage() {
                           <input
                             type="number"
                             step="0.01"
-                            {...register('ticket_price', { valueAsNumber: true })}
+                            {...register('ticket_price', { setValueAs: value => value === '' ? null : Number(value) })}
                             className="form-input flex-1"
                             placeholder="0.00"
                           />
@@ -2742,7 +2503,12 @@ export default function CreateEventPage() {
                   </p>
                 </div>
 
-                <div>
+                {acceptsRegistration(watchEventType) && (
+                  <RegistrationLinkField value={watchAll.registration_url || ''}
+                    onChange={value => setValue('registration_url', value, { shouldDirty: true })} />
+                )}
+
+                <div id="description" tabIndex={-1}>
                   <label className="form-label">Pełny opis wydarzenia *</label>
                   <div className="bg-white border-2 border-gray-300 rounded-lg overflow-hidden min-h-[500px] ck-editor-large">
                     <CKEditorComponent
@@ -2750,6 +2516,7 @@ export default function CreateEventPage() {
                       onChange={(event: any, editor: any) => {
                         const data = editor.getData();
                         setValue('description', data);
+                        clearErrors('description');
                       }}
                       onBlur={() => trigger('description')}
                       config={{
@@ -2778,6 +2545,22 @@ export default function CreateEventPage() {
             {/* ===== STEP 7: Support/Donation ===== */}
             {currentStep === 7 && (
               <div className="space-y-6">
+                {issues.length > 0 && (
+                  <section aria-label="Do uzupełnienia" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+                    <h3 className="font-semibold">Do uzupełnienia ({issues.length})</h3>
+                    <p className="mt-1 text-sm">Wybierz pozycję, aby przejść do odpowiedniego pola.</p>
+                    <ul className="mt-2 divide-y divide-amber-200">
+                      {issues.map(issue => (
+                        <li key={issue.field}>
+                          <button type="button" className="w-full py-3 text-left text-sm underline underline-offset-2"
+                            onClick={() => openIssue(issue)}>
+                            <strong>Krok {issue.step} · {steps[issue.step - 1].name}</strong> — {issue.message}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
                 {/* Show AI Poster Summary if selected */}
                 {watchNeedsPoster ? (
                   <div className="space-y-6">
@@ -2837,7 +2620,7 @@ export default function CreateEventPage() {
                         <legend className="w-full text-center text-sm font-semibold text-gray-700">
                           Wybierz kwotę darowizny lub odznacz wsparcie, aby kontynuować bez wpłaty.
                         </legend>
-                        <div className="donation-options">
+                        <div id="donation" className="donation-options">
                           {DONATION_AMOUNTS.map((amount) => (
                             <button
                               key={amount}
@@ -2856,7 +2639,7 @@ export default function CreateEventPage() {
                 )}
 
                 {/* Summary Card */}
-                <div className="p-6 bg-gray-50 rounded-xl border-2 border-gray-200 space-y-4">
+                <div className="p-4 sm:p-6 [overflow-wrap:anywhere] bg-gray-50 rounded-xl border-2 border-gray-200 space-y-4">
                   <h4 className="font-semibold text-gray-900 text-lg">Podsumowanie wydarzenia</h4>
                   
                   <div className="grid grid-cols-2 gap-4 text-sm">
@@ -2894,6 +2677,14 @@ export default function CreateEventPage() {
                       </p>
                     </div>
                   </div>
+                  {watchEventType === 'platform' && watchTicketTypes?.map((row, i) => (
+                    <div className="space-y-2 border-t border-slate-200 pt-3" key={i}>
+                      <h5 className="font-semibold text-slate-900">
+                        {row.name || `Bilet nr ${i + 1}`} · {row.quantity || 0} szt.
+                      </h5>
+                      <TicketFeePreview price={String(row.price ?? '')} />
+                    </div>
+                  ))}
                   {showsIkCard && (
                     <IkCardPreview data={{ ...ikCardData, ik_card_variant: watchIkCardVariant }} />
                   )}

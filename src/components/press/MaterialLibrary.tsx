@@ -272,7 +272,7 @@ export function Library({
                   ? 'Oto Nadchodzi'
                   : 'Materiały prasowe'}
         </h2>
-        {(admin || mine) && (
+        {(admin || mine) && !editor && (
           <button className="press-primary" onClick={() => setEditor('new')}>
             <Plus size={18} />
             Nowy materiał
@@ -296,6 +296,7 @@ export function Library({
           onClose={() => setEditor(null)}
         />
       )}
+      {!editor && <>
       <div className="press-library-controls">
         <div className="press-library-search">
           <label>
@@ -547,6 +548,7 @@ export function Library({
           </div>
         </div>
       )}
+      </>}
     </div>
   );
 }

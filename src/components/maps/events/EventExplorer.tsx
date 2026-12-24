@@ -8,9 +8,10 @@ import { EventPoster } from '@/components/events/EventPoster';
 import { WatchButton } from '@/components/initiative/WatchButtons';
 import { DiscoveryCard, eventPoster, price, when } from '@/components/initiative/DiscoveryCards';
 import { useInitiativeState } from '@/lib/api/initiative';
-import { radii, type Radius, type Scope } from '@/lib/api/homeDiscovery';
+import { radii, type Radius } from '@/lib/api/homeDiscovery';
 import { aroundDevice, useEventMap, type MapEvent, type Point } from '@/lib/api/eventMap';
 import { getErrorMessage } from '@/lib/api/client';
+import type { AreaFilters } from '@/lib/areaFilters';
 import styles from './map.module.css';
 
 const MapCanvas = dynamic(() => import('./MapCanvas'), {
@@ -25,7 +26,7 @@ type Props = {
   owner?: number;
   city: string;
   device?: Point | null;
-  scope: Scope;
+  scope: AreaFilters;
   radius: Radius;
   map: boolean;
   changeRadius: (km: Radius) => void;
@@ -168,7 +169,7 @@ export default function EventExplorer({ owner, city, device, map, radius, scope,
       </div>
       {favorites && watched.isError ? <p role="alert">Nie udało się wczytać obserwowanych. <button type="button" className={link} onClick={() => void watched.refetch()}>Ponów</button></p>
         : events.length ? (map
-          ? <MapResults key={[city, device ? 'gps' : '', radius, scope, category, favorites, recommended].join('/')} events={events} center={center} radius={radius} />
+          ? <MapResults key={[city, device ? 'gps' : '', radius, scope.period, scope.free, scope.newest, category, favorites, recommended].join('/')} events={events} center={center} radius={radius} />
           : <EventList events={events} />)
           : <div role="status" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-700">
             <p>Brak wydarzeń z lokalizacją dla wybranych kryteriów.</p>
@@ -176,7 +177,7 @@ export default function EventExplorer({ owner, city, device, map, radius, scope,
               {center && radius < 100 && <button type="button" className={link} onClick={() => changeRadius(radii[radii.indexOf(radius) + 1])}>
                 Zwiększ promień do {radii[radii.indexOf(radius) + 1]} km
               </button>}
-              {(favorites || recommended || category || scope !== 'all') &&
+              {(favorites || recommended || category || scope.period !== 'all' || scope.free || scope.newest) &&
                 <button type="button" className={link} onClick={() => { setCategory(''); setFavorites(false); setRecommended(false); resetScope(); }}>Wyczyść filtry</button>}
             </div>
           </div>}

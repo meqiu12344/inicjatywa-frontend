@@ -1,5 +1,7 @@
 'use client';
 
+import { QueueError } from './QueueCount';
+
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -116,7 +118,7 @@ export function AIDraftsPanel({ stats, initialEventId }: { stats?: PendingEventS
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
 
-  const { data: drafts = [], isLoading } = useQuery({
+  const { data: drafts = [], isLoading, isError, isPaused, refetch } = useQuery({
     queryKey: ['ai-drafts'],
     queryFn: () => adminApi.getAIDrafts(),
   });
@@ -180,6 +182,7 @@ export function AIDraftsPanel({ stats, initialEventId }: { stats?: PendingEventS
   const selectComplete = () =>
     setChecked(new Set(drafts.filter((draft) => draft.ai_import?.data_status === 'complete').map((draft) => draft.id)));
 
+  if (isError || isPaused) return <QueueError label="szkiców AI" retry={() => void refetch()} />;
   const info = selected?.ai_import;
 
   return (
@@ -190,9 +193,11 @@ export function AIDraftsPanel({ stats, initialEventId }: { stats?: PendingEventS
           <Bot className="h-5 w-5 text-violet-600" />
           Wydarzenia znalezione przez AI
         </span>
-        <span><strong className="text-violet-700">{stats?.ai_draft ?? 0}</strong> oczekuje</span>
-        <span><strong className="text-amber-600">{stats?.ai_requires_review ?? 0}</strong> wymaga sprawdzenia</span>
-        <span><strong className="text-red-600">{stats?.ai_possible_duplicates ?? 0}</strong> możliwe duplikaty</span>
+        {stats && <>
+          <span><strong className="text-violet-700">{stats.ai_draft ?? "–"}</strong> oczekuje</span>
+          <span><strong className="text-amber-600">{stats.ai_requires_review ?? "–"}</strong> wymaga sprawdzenia</span>
+          <span><strong className="text-red-600">{stats.ai_possible_duplicates ?? "–"}</strong> możliwe duplikaty</span>
+        </>}
         <div className="flex gap-2 ml-auto">
           <button
             onClick={selectComplete}
@@ -218,7 +223,7 @@ export function AIDraftsPanel({ stats, initialEventId }: { stats?: PendingEventS
           <div className="bg-white rounded-xl shadow-sm border border-gray-200">
             {isLoading ? (
               <div className="p-8 text-center">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto"></div>
+                <span role="status">Pobieram…</span>
               </div>
             ) : drafts.length === 0 ? (
               <div className="p-8 text-center text-gray-500">

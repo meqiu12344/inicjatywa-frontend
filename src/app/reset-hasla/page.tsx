@@ -1,6 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { authHref, authReturnPath, orderReturn, recoveryDestination, rememberRecovery } from '@/lib/auth/returnPath';
 import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 import { useMutation } from '@tanstack/react-query';
@@ -12,7 +14,7 @@ import {
   CheckCircle2,
   AlertCircle,
 } from 'lucide-react';
-import { AuthShell, auth } from '@/components/account/AuthShell';
+import { AuthLoading, AuthShell, auth } from '@/components/account/AuthShell';
 import { authApi } from '@/lib/api/auth';
 import { getErrorMessage } from '@/lib/api/client';
 
@@ -21,6 +23,12 @@ interface FormData {
 }
 
 export default function ResetPasswordRequestPage() {
+  return <Suspense fallback={<AuthLoading />}><RequestForm /></Suspense>;
+}
+
+function RequestForm() {
+  const destination = recoveryDestination(authReturnPath(useSearchParams()));
+  const login = authHref('/logowanie', destination);
   const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
 
   const {
@@ -33,6 +41,7 @@ export default function ResetPasswordRequestPage() {
   const mutation = useMutation({
     mutationFn: (email: string) => authApi.requestPasswordReset(email),
     onSuccess: (_data, email) => {
+      rememberRecovery(destination);
       setSubmittedEmail(email);
       toast.success('Sprawdź skrzynkę email');
     },
@@ -68,9 +77,12 @@ export default function ResetPasswordRequestPage() {
           </div>
           <p className="text-sm text-slate-600">Nie widzisz wiadomości? Sprawdź folder SPAM lub poczekaj kilka minut.</p>
           <div className={auth.actions}>
-            <Link href="/logowanie" className={auth.submit}>
+            {destination !== '/' && (
+              <p className="text-sm text-slate-600">Po ustawieniu hasła wróć do tej karty i zaloguj się, aby kontynuować.</p>
+            )}
+            <Link href={login} className={auth.submit}>
               <ArrowLeft className="w-4 h-4" />
-              Wróć do logowania
+              {orderReturn(destination) ? 'Wróć do zamówienia' : 'Wróć do logowania'}
             </Link>
             <button type="button" onClick={() => setSubmittedEmail(null)} className={auth.alt}>
               Spróbuj z innym adresem
@@ -142,11 +154,11 @@ export default function ResetPasswordRequestPage() {
 
       <div className={auth.switch}>
         <Link
-          href="/logowanie"
+          href={login}
           className={auth.link}
         >
           <ArrowLeft className="w-4 h-4" />
-          Wróć do logowania
+          {orderReturn(destination) ? 'Wróć do zamówienia' : 'Wróć do logowania'}
         </Link>
       </div>
     </AuthShell>

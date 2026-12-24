@@ -29,6 +29,8 @@ test('per-ticket estimate matches the server minimum and half-up rounding', () =
     ['5,15', '0,52', '4,63'], ['100.00', '10,00', '90,00'],
   ]) {
     const markup = preview(price);
+    const paid = Number(price.replace(',', '.')).toFixed(2).replace('.', ',');
+    assert.ok(markup.includes('Cena dla kupującego · ' + paid));
     assert.ok(markup.includes('Prowizja IK · ' + fee));
     assert.ok(markup.includes('Dla organizatora przed opłatami Stripe · ' + remaining));
   }

@@ -116,11 +116,22 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (resu
       setError(pressError(failure));
     }
   }
+  async function persistMedium() {
+    const { data } = await apiClient.patch<PressAccess>(`/press/admin/access/${access.id}/medium/`, {
+      medium, revision: access.revision,
+    });
+    if (data.id !== access.id || data.status !== access.status || data.medium !== medium ||
+        (access.revision != null && (data.revision == null || data.revision <= access.revision))) {
+      throw new Error('Nie udało się potwierdzić zapisu rodzaju medium.');
+    }
+    return data.revision;
+  }
   async function saveMedium() {
+    if (busy || !mediumChanged) return;
     setBusy(true);
     setError('');
     try {
-      await apiClient.patch(`/press/admin/access/${access.id}/medium/`, { medium, revision: access.revision });
+      await persistMedium();
       await onDecision({ message: 'Zapisano rodzaj medium. Status dostępu pozostał bez zmian.' });
       setMediumDraft(null);
     } catch (failure) {
@@ -130,22 +141,33 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (resu
     }
   }
   async function decide(status: string, decisionNote = note, fields?: PressAccessField[]) {
+    if (busy || (mediumChanged && status !== 'approved')) return;
     setBusy(true);
     setError('');
+    let savedMedium = false;
     try {
+      let revision = access.revision;
+      if (mediumChanged) {
+        revision = await persistMedium();
+        savedMedium = true;
+      }
       const { data } = await apiClient.post<PressDecision>(`/press/admin/access/${access.id}/decision/`, {
         status,
         decision_note: decisionNote,
-        revision: access.revision,
+        ...(revision != null ? { revision } : {}),
         fields,
       });
-      const saved = status === 'needs_info' ? 'Prośba zapisana' : 'Decyzja zapisana';
+      const saved = savedMedium ? 'Rodzaj medium i decyzja zapisane' : status === 'needs_info' ? 'Prośba zapisana' : 'Decyzja zapisana';
       await onDecision({
         decided: true,
         message: data.notification_sent ? `${saved}, e-mail wysłany.` : `${saved}. Wiadomość czeka na ponowną wysyłkę.`,
       });
     } catch (failure) {
-      await handleFailure(failure);
+      if (savedMedium) {
+        await onDecision({ error: 'Zapisano rodzaj medium. Nie udało się potwierdzić zatwierdzenia. Sprawdź aktualny status wniosku przed ponowieniem.' });
+      } else {
+        await handleFailure(failure);
+      }
     } finally {
       setBusy(false);
     }
@@ -172,7 +194,7 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (resu
         </div>
       </div>
       <p>
-        <strong>{access.newsroom}</strong> · <a href={`mailto:${access.email}`}>{access.email}</a> · ID konta {access.user_id}
+        <strong>{access.newsroom}</strong> · <a href={`mailto:${access.email}`}>{access.email}</a>
       </p>
       <p className="press-muted">
         Ostatnie logowanie · {access.last_login ? (
@@ -229,6 +251,7 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (resu
           Dostęp techniczny API / RSS
         </label>
       )}
+      {mediumChanged && <p className="press-muted">Zatwierdzenie zapisze wybrany rodzaj medium. Przed inną decyzją zapisz go oddzielnie lub przywróć poprzedni wybór.</p>}
       <Feedback error={error} />
       {requesting && access.status === 'pending' ? (
         <RequestChanges busy={busy} send={(note, fields) => void decide('needs_info', note, fields)}
@@ -237,28 +260,28 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (resu
         <>
           <label>
             Uzasadnienie decyzji
-            <textarea rows={2} maxLength={3000} value={note} onChange={event => setNote(event.target.value)} />
+            <textarea rows={2} maxLength={3000} disabled={busy} value={note} onChange={event => setNote(event.target.value)} />
           </label>
           <div className="press-actions">
             {(access.status === 'pending' || access.status === 'suspended') && (
               <button className="press-primary" disabled={busy} onClick={() => void decide('approved')}>
                 <Check size={18} />
-                {access.status === 'suspended' ? 'Przywróć dostęp' : 'Zatwierdź'}
+                {mediumChanged ? 'Zapisz i zatwierdź' : access.status === 'suspended' ? 'Przywróć dostęp' : 'Zatwierdź'}
               </button>
             )}
             {access.status === 'pending' && access.revision != null && (
-              <button disabled={busy} onClick={() => { setError(''); setRequesting(true); }}>
+              <button disabled={busy || mediumChanged} onClick={() => { setError(''); setRequesting(true); }}>
                 <FilePenLine size={17} aria-hidden />Poproś o uzupełnienie
               </button>
             )}
             {access.status === 'pending' && (
-              <button disabled={busy || !note.trim()} onClick={() => void decide('rejected')}>
+              <button disabled={busy || mediumChanged || !note.trim()} onClick={() => void decide('rejected')}>
                 <X size={18} />
                 Odrzuć
               </button>
             )}
             {access.status === 'approved' && (
-              <button disabled={busy || !note.trim()} onClick={() => void decide('suspended')}>
+              <button disabled={busy || mediumChanged || !note.trim()} onClick={() => void decide('suspended')}>
                 <X size={18} />
                 Zawieś dostęp
               </button>

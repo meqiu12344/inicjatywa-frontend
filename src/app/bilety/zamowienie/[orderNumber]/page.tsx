@@ -10,13 +10,14 @@ import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 import { canRefundOrder, DISPUTE_HOLD_MESSAGE, hasDisputeHold, isAwaitingPayment, isRefundPending, latePaymentState, refundState, warsawTime, type ExistingPayment, type RefundEligibility } from '@/lib/ticketSales';
 import { LatePaymentNotice } from '../../LatePaymentNotice';
-import { RefundNotice } from '../../RefundNotice';
+import { RefundNotice, RefundUnavailable } from '../../RefundNotice';
 import { PurchaseTerms } from '../../PurchaseTerms';
 import { ticketStartLabel, type TicketStart } from '@/lib/ticketTime';
 import { TicketDocumentNotice } from '@/app/bilety/TicketDocument';
 import type { TicketPurchaseTerms } from '@/lib/ticketSales';
 import { PendingOrderActions } from '../../PendingOrderActions';
 import { useTicketDeadlines } from '../../useTicketDeadlines';
+import { closeAttempt } from '../../zakup/selection';
 import { formatPln } from '@/lib/utils/polish';
 
 interface OrderDetail extends ExistingPayment, RefundEligibility {
@@ -47,7 +48,7 @@ export default function OrderDetailsPage({ params }: Props) {
     }
   }, [hydrated, isAuthenticated, router, resolvedParams.orderNumber, redirected]);
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, refetch, isFetchedAfterMount, isFetching } = useQuery({
     queryKey: ['order-detail', resolvedParams.orderNumber, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/tickets/order/${resolvedParams.orderNumber}/`);
@@ -63,6 +64,10 @@ export default function OrderDetailsPage({ params }: Props) {
       : isAwaitingPayment(query.state.data?.status) ? 15000 : false,
   });
   useTicketDeadlines(data?.refund_deadline);
+  useEffect(() => {
+    if (hydrated && isAuthenticated && user?.id && data && data.order_number === resolvedParams.orderNumber
+        && isFetchedAfterMount && !isFetching && !isError) closeAttempt(user.id, data);
+  }, [hydrated, isAuthenticated, user?.id, data, resolvedParams.orderNumber, isFetchedAfterMount, isFetching, isError]);
 
   // Show loading while auth store is hydrating
   if (!hydrated) {
@@ -147,8 +152,10 @@ export default function OrderDetailsPage({ params }: Props) {
                   <PurchaseTerms terms={data.purchase_terms} />
                 </details>
               )}
-              {canRefundOrder(data) && (
+              {canRefundOrder(data) ? (
                 <p className="text-sm">Zgłoś zwrot przed {warsawTime(data.refund_deadline)} (czas polski).</p>
+              ) : (
+                <RefundUnavailable order={data} />
               )}
               <div className="flex flex-wrap gap-3">
                 <Link
@@ -170,7 +177,11 @@ export default function OrderDetailsPage({ params }: Props) {
                     <li key={t.ticket_code}>
                       {t.ticket_type.name}
                       {['used', 'refunded', 'valid', 'refund_pending', 'dispute_hold'].includes(t.status) && (
-                        <Link className="ml-2 text-indigo-600 underline" href={`/bilety/${t.ticket_code}`}>{t.ticket_code}</Link>
+                        <Link className="ml-2 inline-flex min-h-11 items-center break-all font-semibold text-sky-800 underline"
+                          href={`/bilety/${encodeURIComponent(t.ticket_code)}`} prefetch={false}>
+                          {t.status === 'valid' && data.status === 'paid' && !hasDisputeHold(data) && !isRefundPending(data)
+                            ? 'Pokaż kod QR · ' : ''}{t.ticket_code}
+                        </Link>
                       )}
                       {t.status === 'used' && ' · Wykorzystany'}
                       {t.status === 'refunded' && ' · Zwrócony'}

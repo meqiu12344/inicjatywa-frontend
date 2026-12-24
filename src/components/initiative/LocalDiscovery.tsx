@@ -1,5 +1,7 @@
 'use client';
 
+import { defaultArea } from '@/lib/areaFilters';
+
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
@@ -7,7 +9,7 @@ import Link from 'next/link';
 import { EventScopes, RadiusPicker, ViewSwitch } from './AreaControls';
 import { ArrowRight, MapPin, Pencil, Trash2 } from 'lucide-react';
 import { useNearby } from '@/lib/api/initiative';
-import { localEvents, radii, type Radius, type Scope } from '@/lib/api/homeDiscovery';
+import { localEvents, radii, type Radius } from '@/lib/api/homeDiscovery';
 import { getErrorMessage } from '@/lib/api/client';
 import { DiscoveryCards } from './DiscoveryCards';
 
@@ -36,7 +38,7 @@ export function LocalDiscovery({ owner, savedCity }: Props) {
   const [guestCity, setGuestCity] = useState(() => owner ? '' : readSetting(guestKey).slice(0, 100));
   const city = owner ? savedCity : guestCity;
   const [radius, setRadius] = useState<Radius>(() => radii.find(km => km === Number(readSetting(radiusKey(owner)))) ?? 25);
-  const [scope, setScope] = useState<Scope>('all');
+  const [scope, setScope] = useState(defaultArea);
   const [draft, setDraft] = useState(city);
   const [draftRadius, setDraftRadius] = useState(radius);
   const [editing, setEditing] = useState(false);
@@ -62,7 +64,7 @@ export function LocalDiscovery({ owner, savedCity }: Props) {
         if (name !== city) await save.mutateAsync(name);
       } else {
         const confirmed = name
-          ? (await client.fetchQuery(localEvents(undefined, name, draftRadius, 'all'))).city
+          ? (await client.fetchQuery(localEvents(undefined, name, draftRadius, defaultArea))).city
           : '';
         storeSetting(guestKey, confirmed);
         setGuestCity(confirmed);
@@ -75,7 +77,7 @@ export function LocalDiscovery({ owner, savedCity }: Props) {
         client.removeQueries({ queryKey: ['home-local', owner ?? 'guest'] });
       }
       setDraft(name);
-      setScope('all');
+      setScope(defaultArea);
       setEditing(false);
     } catch (error) {
       setProblem(getErrorMessage(error, 'Nie udało się zmienić miejscowości. Spróbuj ponownie.'));
@@ -144,7 +146,7 @@ export function LocalDiscovery({ owner, savedCity }: Props) {
           {map ? (
             <>
               <EventExplorer owner={owner} city={city} radius={radius} scope={scope} map
-                changeRadius={selectRadius} resetScope={() => setScope('all')} />
+                changeRadius={selectRadius} resetScope={() => setScope(defaultArea)} />
               <Link href="/mapa" className="mt-2 inline-flex items-center gap-1.5 min-h-10 text-sm font-semibold text-primary-700 hover:underline">
                 Otwórz pełną mapę i użyj mojej lokalizacji <ArrowRight size={16} aria-hidden />
               </Link>
@@ -157,7 +159,7 @@ export function LocalDiscovery({ owner, savedCity }: Props) {
             </p>
           ) : area.data.events.length ? (
             <>
-              <DiscoveryCards key={[city, radius, scope].join('/')} events={area.data.events} />
+              <DiscoveryCards key={[city, radius, scope.period, scope.free, scope.newest].join('/')} events={area.data.events} />
               <p className="mt-2 text-xs text-slate-500">Odległość w linii prostej od centrum miejscowości.</p>
             </>
           ) : (
@@ -165,8 +167,8 @@ export function LocalDiscovery({ owner, savedCity }: Props) {
               <p>Nie znaleźliśmy wydarzeń spełniających te warunki w promieniu {radius} km.</p>
               {radius < 100 && <button type="button" onClick={() => selectRadius(radii[radii.indexOf(radius) + 1])}
                 className="min-h-10 font-semibold text-primary-700 hover:underline">Zwiększ promień do {radii[radii.indexOf(radius) + 1]} km</button>}
-              {radius === 100 && (scope !== 'all'
-                ? <button type="button" onClick={() => setScope('all')} className="min-h-10 font-semibold text-primary-700">Sprawdź inne terminy</button>
+              {radius === 100 && (scope.period !== 'all' || scope.free || scope.newest
+                ? <button type="button" onClick={() => setScope(defaultArea)} className="min-h-10 font-semibold text-primary-700">Wyczyść filtry</button>
                 : <a className="inline-flex min-h-10 items-center font-semibold text-primary-700" href="/szukaj">Zobacz wydarzenia w całej Polsce</a>)}
             </div>
           )}

@@ -108,6 +108,10 @@ function render(component, props, data) {
       './PartnerTools.module.css': { default: {} },
     }),
     './WorkspacePanels': { RightsFields: () => null },
+    './PressAudience': load('components/press/PressAudience.tsx', {
+      '@tanstack/react-query': { useQuery: () => ({}) }, '@/lib/api/client': { apiClient: {} },
+    }),
+    './useMaterialGuard': load('components/press/useMaterialGuard.ts', {}),
   })[component];
   return renderToStaticMarkup(React.createElement(panel, { userId: 7, ...props }));
 }

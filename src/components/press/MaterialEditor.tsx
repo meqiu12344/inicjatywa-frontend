@@ -16,6 +16,8 @@ import {
   PressMaterial,
   PressPage,
 } from '@/lib/api/press';
+import { AudienceFields, useRecipients } from './PressAudience';
+import { useMaterialGuard } from './useMaterialGuard';
 import { Feedback } from './PressFeedback';
 import { PressLabels } from './PressLabels';
 import { RightsFields } from './WorkspacePanels';
@@ -242,9 +244,14 @@ export function MaterialEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState<PressMaterial | null>(null);
+  const editorForm = useMaterialGuard();
+  const userId = useAuthStore(state => state.user?.id);
+  const [audience, setAudience] = useState(material?.audience ?? 'partners');
+  const [ids, setIds] = useState<number[]>(material?.selected_partners ?? []);
+  const recipients = useRecipients(userId, audience, ids, admin);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || conflict) return;
+    if (busy || conflict || recipients.blocked) return;
     const form = new FormData(event.currentTarget);
     const values = Object.fromEntries(form.entries());
     const payload = {
@@ -253,8 +260,8 @@ export function MaterialEditor({
       event: values.event ? Number(values.event) : null,
       allowed_media: form.getAll('allowed_media'),
       tags: splitPressValues(form.get('tags')),
-      ...(admin && form.has('selected_partners') ? {
-        selected_partners: splitPressValues(form.get('selected_partners')).map(Number),
+      ...(admin ? {
+        selected_partners: audience === 'selected' ? ids : [],
         urgent: values.urgent === 'on',
       } : {}),
       license_expires_at: values.license_expires_at ? new Date(String(values.license_expires_at)).toISOString() : null,
@@ -284,13 +291,13 @@ export function MaterialEditor({
     }
   }
   return (
-    <form className="press-form press-section press-material-form" onSubmit={submit}>
+    <form ref={editorForm} className="press-form press-section press-material-form" onSubmit={submit}>
       <div className="press-row">
         <div>
           <h2>{material ? 'Edycja materiału' : 'Nowy materiał'}</h2>
           <p className="press-form-hint">Pola z gwiazdką są wymagane. Pliki dodasz po zapisaniu materiału.</p>
         </div>
-        <button type="button" onClick={onClose} title="Zamknij edycję" aria-label="Zamknij edycję">
+        <button type="button" data-close-material disabled={busy} onClick={onClose} title="Zamknij edycję" aria-label="Zamknij edycję">
           <X size={20} />
         </button>
       </div>
@@ -392,26 +399,10 @@ export function MaterialEditor({
       <section className="press-form-group">
         <h3><CalendarRange size={18} aria-hidden />Dostęp i terminy</h3>
         {admin && (
-          <div className="press-fields">
-            <label>
-              Dostęp
-              <select name="audience" defaultValue={material?.audience ?? 'partners'}>
-                <option value="partners">Partnerzy</option>
-                <option value="selected">Wybrani partnerzy</option>
-                <option value="internal">Wewnętrzny</option>
-              </select>
-            </label>
-            <label>
-              ID kont wybranych partnerów
-              <input
-                name="selected_partners"
-                placeholder="Oddziel numery przecinkami"
-                inputMode="numeric"
-                pattern="[0-9, ]*"
-                defaultValue={material?.selected_partners?.join(', ')}
-              />
-            </label>
-          </div>
+          <>
+            <input type="hidden" name="selected_partners" value={audience === 'selected' ? [...ids].sort((a, b) => a - b).join(',') : ''} />
+            <AudienceFields recipients={recipients} setAudience={setAudience} setIds={setIds} />
+          </>
         )}
         <div className="press-fields press-inline-fields">
           <label>
@@ -488,7 +479,8 @@ export function MaterialEditor({
           </div>
         </section>
       )}
-      <button className="press-primary" disabled={busy || !!conflict}>
+      {recipients.blocked && <p className="press-muted">Aby zapisać materiał, sprawdź odbiorców w sekcji „Dostęp”.</p>}
+      <button className="press-primary" disabled={busy || !!conflict || recipients.blocked}>
         <Save size={18} />
         {busy ? 'Zapisywanie…' : 'Zapisz materiał'}
       </button>

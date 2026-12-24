@@ -8,10 +8,12 @@ import { useForm } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Calendar, Save, Ticket, BarChart3, ArrowLeft, AlertTriangle, MapPin, MapPinned, Globe, ExternalLink } from 'lucide-react';
+import { Save, Ticket, BarChart3, ArrowLeft, AlertTriangle, MapPin, Globe, ExternalLink } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { eventsApi } from '@/lib/api/events';
+import { splitRegistration, withRegistration, registrationUrl } from '@/lib/eventRegistration';
+import { acceptsRegistration, invalidRegistrationMessage, RegistrationLinkField } from '@/components/events/RegistrationLinkField';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { locationsApi, normalizeAddressQuery } from '@/lib/api/locations';
 import { parsePastedDateTime } from '@/lib/utils/datetime';
@@ -91,6 +93,7 @@ export default function EditEventPage({ params }: Props) {
   const hydrated = useHydration();
   const [activeTab, setActiveTab] = useState<'basic' | 'tickets' | 'stats'>('basic');
   const [description, setDescription] = useState('');
+  const [signupUrl, setSignupUrl] = useState('');
   const [locationType, setLocationType] = useState<'poland' | 'foreign'>('poland');
   const [showManualCoords, setShowManualCoords] = useState(false);
   const [locationQuery, setLocationQuery] = useState('');
@@ -314,7 +317,11 @@ export default function EditEventPage({ params }: Props) {
       : (typeof (event as any).available_to_time === 'string' ? (event as any).available_to_time : '');
     const country = event.location?.country?.toLowerCase();
     const isPoland = !country || ['pl', 'poland', 'polska'].includes(country);
-    setDescription(event.description);
+    const registration = acceptsRegistration(event.event_type)
+      ? splitRegistration(event.description || '')
+      : { description: event.description, url: '' };
+    setDescription(registration.description);
+    setSignupUrl(registration.url);
     setLocationType(isPoland ? 'poland' : 'foreign');
     // Podgląd zapisanego plakatu; Karta IK ma własny podgląd generowany z danych wydarzenia.
     setGraphicType(event.graphic_type ?? 'poster');
@@ -329,7 +336,7 @@ export default function EditEventPage({ params }: Props) {
     }
     reset({
       title: event.title,
-      description: event.description,
+      description: registration.description,
       event_type: event.event_type,
       status: event.status || 'draft',
       // API zwraca czas lokalny (bez strefy) — toISOString() przesunąłby godziny do UTC.
@@ -563,7 +570,7 @@ export default function EditEventPage({ params }: Props) {
         && venue.city === data.location_city && (venue.address || '') === data.location_address;
       const payload = {
         title: data.title,
-        description: description,
+        description: acceptsRegistration(data.event_type) ? withRegistration(description, signupUrl) : description,
         event_type: lockTicketType ? 'platform' as const : data.event_type,
         status: data.status,
         is_permanent: data.is_permanent,
@@ -626,6 +633,11 @@ export default function EditEventPage({ params }: Props) {
   });
 
   const onSubmit = (data: EditEventFormData) => {
+    if (acceptsRegistration(data.event_type) && signupUrl.trim() && !registrationUrl(signupUrl)) {
+      toast.error(invalidRegistrationMessage);
+      document.getElementById('registration-url')?.focus();
+      return;
+    }
     // Porzucenie Karty IK bez nowego pliku zostawiłoby wydarzenie bez grafiki.
     if (!event?.needs_poster && graphicType === 'poster' && event?.graphic_type === 'ik_card' && !imageFile) {
       toast.error('Prześlij plik plakatu albo zostaw gotową Kartę IK.');
@@ -726,6 +738,14 @@ export default function EditEventPage({ params }: Props) {
                       onChange={(data: string) => setDescription(data)}
                     />
                   </div>
+
+                  {acceptsRegistration(watchEventType) ? (
+                    <RegistrationLinkField value={signupUrl} onChange={setSignupUrl} />
+                  ) : signupUrl.trim() ? (
+                    <p className="text-sm text-amber-900" role="status">
+                      Po zmianie na bilety usuniemy link do zapisów u organizatora. Aby go zachować, przywróć poprzedni rodzaj wydarzenia.
+                    </p>
+                  ) : null}
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div {...(watchEventType !== 'paid' ? qualitySection('price') : {})}>
@@ -1319,10 +1339,10 @@ export default function EditEventPage({ params }: Props) {
 
               {activeTab === 'stats' && (
                 <div className="p-6 space-y-6">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h2 className="text-lg font-semibold text-gray-900">Statystyki</h2>
-                      <p className="text-sm text-gray-600">Podstawowe informacje o sprzedaży i ruchu</p>
+                      <p className="text-sm text-gray-600">Raport otworzy się w nowej karcie. Niezapisane zmiany zostaną tutaj.</p>
                     </div>
                     {canConfigure && (
                       <Link href="/bilety/organizator/wyplaty" className="btn-secondary">
@@ -1331,12 +1351,11 @@ export default function EditEventPage({ params }: Props) {
                       </Link>
                     )}
                   </div>
-                  <div className="card p-4">
-                    <div className="flex items-center gap-2 text-sm text-gray-600">
-                      <Calendar className="w-4 h-4" />
-                      Statystyki w przygotowaniu (trwa migracja)
-                    </div>
-                  </div>
+                  <Link href={`/moje-wydarzenia/${eventId}/statystyki`} target="_blank" rel="noopener noreferrer"
+                    prefetch={false} className="inline-flex items-center gap-2 font-semibold text-sky-700 underline">
+                    <ExternalLink className="w-4 h-4 shrink-0" aria-hidden />
+                    Otwórz statystyki wydarzenia
+                  </Link>
                 </div>
               )}
             </div>

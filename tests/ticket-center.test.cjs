@@ -78,7 +78,7 @@ test('po zamknięciu sprzedaży organizator ma wgląd w rozliczenia bez edycji p
   const result = production(closed);
   assert.equal(result.enabled, false);
   assert.equal(result.steps[1].state, 'locked');
-  assert.equal(result.steps[1].action.href, '/bilety/organizator/wyplaty');
+  assert.equal(result.steps[1].action.href, '/bilety/organizator/wyplaty?event=41');
   assert.equal(result.steps[3].action, undefined);
   assert.equal(production({ ...closed, organizer_approved: false }).steps[1].action, undefined);
   assert.equal(loadGuide(false, 'https://other.invalid')(closed).steps[1].action, undefined);
@@ -90,7 +90,7 @@ test('pilotaż udostępnia tylko zaproszonemu organizatorowi ustawienia, nigdy z
   const result = production(pilot);
   assert.equal(result.count, 5);
   assert.equal(result.enabled, false);
-  assert.equal(result.steps[1].action.href, '/bilety/organizator/wyplaty');
+  assert.equal(result.steps[1].action.href, '/bilety/organizator/wyplaty?event=41');
   assert.equal(result.steps[3].action.href, '/bilety/organizator/zarzadzaj/41');
   const other = production({ ...pilot, event: { ...pilot.event, can_configure_tickets: false } });
   assert.equal(other.steps[3].action, undefined);
@@ -102,7 +102,7 @@ test('Stripe LIVE pozwala przygotować wydarzenie i pulę przed zgodą na zakup'
   const setup = { checkout_mode: 'disabled', connect_mode: 'stripe_live' };
   const draft = { checkout_mode: 'disabled', checkout_enabled: false, seller_approved: false };
   const account = live(data({ ...draft, platform: false, stripe_required: true }, { ...setup, payout_account: null }));
-  assert.equal(account.next.action.href, '/bilety/organizator/wyplaty');
+  assert.equal(account.next.action.href, '/bilety/organizator/wyplaty?event=41');
   assert.equal(account.steps[2].action, undefined);
   assert.equal(account.enabled, false);
   const event = live(data({ ...draft, platform: false }, setup));
@@ -162,14 +162,14 @@ test('niespójne lub nieaktywne konto nie udostępnia dodawania biletów nawet p
     assert.equal(result.enabled, false);
     assert.equal(result.steps[3].action, undefined);
     assert.notEqual(result.steps[1].state, 'done');
-    assert.equal(result.next.action.href, '/bilety/organizator/wyplaty');
+    assert.equal(result.next.action.href, '/bilety/organizator/wyplaty?event=41');
   }
   const blocked = sandbox(data({stripe_required: true}));
   assert.equal(blocked.enabled, false);
   assert.equal(blocked.steps[3].state, 'locked');
   const pending = sandbox(data({platform: false, stripe_required: true}, {payout_account: {...ready, is_ready:false}}));
   assert.equal(pending.steps[2].action, undefined);
-  assert.equal(pending.next.action.href, '/bilety/organizator/wyplaty');
+  assert.equal(pending.next.action.href, '/bilety/organizator/wyplaty?event=41');
   assert.doesNotMatch(sandbox({...data({}, { payout_account:null }),event:null}).steps[2].detail, /wybierz.*platformę/);
 });
 
@@ -226,4 +226,10 @@ test('niespójne tryby i obca domena nie pozwalają ogłosić sprzedaży', () =>
   }
   assert.equal(sandbox(data({ checkout_mode: 'simulation' })).enabled, false);
   assert.equal(sandbox(data({ checkout_mode: 'stripe_live' })).enabled, false);
+});
+
+test('wypłaty przenoszą wybór, bez wydarzenia link nie narzuca wyboru', () => {
+  const account = { payout_account: null };
+  assert.equal(sandbox(data({id: 42}, account)).steps[1].action.href, '/bilety/organizator/wyplaty?event=42');
+  assert.equal(sandbox({ ...data({}, account), event: null }).steps[1].action.href, '/bilety/organizator/wyplaty');
 });

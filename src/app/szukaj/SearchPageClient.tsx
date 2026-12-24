@@ -451,10 +451,10 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                   <input
                     ref={cityInput}
                     type="text"
-                    aria-label="Miasto"
+                    aria-label={useRadius ? "Wyszukiwanie w promieniu" : "Miasto"}
                     autoComplete="off"
                     aria-controls={showCityDropdown ? 'city-choices' : undefined}
-                    value={useRadius ? '' : citySearch || selectedCity}
+                    value={useRadius ? `${radiusKm} km${radiusCity ? ' od ' + radiusCity : ' od miasta'}` : citySearch || selectedCity}
                     onChange={(e) => {
                       setCitySearch(e.target.value);
                       setSelectedCity('');
@@ -744,6 +744,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                     checked={useRadius}
                     onChange={(e) => {
                       setUseRadius(e.target.checked);
+                      if (e.target.checked && !radiusCity) setRadiusCity(selectedCity);
                       setCitySearch('');
                       setConfirmCity(false);
                       setShowCityDropdown(false);
@@ -759,10 +760,10 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                 {useRadius && (
                   <div className="space-y-3">
                     <div>
-                      <label className="block text-xs text-slate-500 mb-2">Miasto bazowe</label>
+                      <label className="block text-xs text-slate-500 mb-2" htmlFor="radius-city">Miasto bazowe</label>
                       <input
                         type="text"
-                        value={radiusCity}
+                        id="radius-city" value={radiusCity}
                         onChange={(e) => {
                           setRadiusCity(e.target.value);
                           setPage(1);
@@ -772,9 +773,9 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-slate-500 mb-2">Promień: {radiusKm} km</label>
+                      <label className="block text-xs text-slate-500 mb-2" htmlFor="radius-km">Promień: {radiusKm} km</label>
                       <input
-                        type="range"
+                        id="radius-km" type="range" aria-valuetext={`${radiusKm} km`}
                         min="5"
                         max="100"
                         step="5"
@@ -863,7 +864,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                     ? 'bg-primary-50 text-primary-600' 
                     : 'text-slate-400 hover:bg-slate-50 hover:text-slate-600'
                 }`}
-                title="Widok siatki"
+                aria-label="Widok siatki" aria-pressed={viewMode === 'grid'} title="Widok siatki"
               >
                 <Grid className="w-5 h-5" />
               </button>
@@ -874,7 +875,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                     ? 'bg-primary-50 text-primary-600' 
                     : 'text-slate-400 hover:bg-slate-50 hover:text-slate-600'
                 }`}
-                title="Widok listy"
+                aria-label="Widok listy" aria-pressed={viewMode === 'list'} title="Widok listy"
               >
                 <List className="w-5 h-5" />
               </button>
@@ -900,7 +901,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary-50 text-primary-700 rounded-full text-sm font-medium">
                 <Search className="w-3.5 h-3.5" />
                 &quot;{query}&quot;
-                <button onClick={() => { setQuery(''); setPage(1); }} className="hover:text-primary-900">
+                <button aria-label="Wyczyść wyszukiwaną frazę" onClick={() => { setQuery(''); setPage(1); }} className="hover:text-primary-900">
                   <X className="w-4 h-4" />
                 </button>
               </span>
@@ -918,7 +919,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-orange-50 text-orange-700 rounded-full text-sm font-medium">
                 <MapPin className="w-3.5 h-3.5" />
                 {radiusKm}km od {radiusCity}
-                <button onClick={() => { setUseRadius(false); setPage(1); }} className="hover:text-orange-900">
+                <button aria-label="Usuń filtr odległości" onClick={() => { setUseRadius(false); setPage(1); }} className="hover:text-orange-900">
                   <X className="w-4 h-4" />
                 </button>
               </span>
@@ -927,7 +928,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary-50 text-primary-700 rounded-full text-sm font-medium">
                 <MapPin className="w-3.5 h-3.5" />
                 woj. {selectedRegion}
-                <button onClick={() => { setSelectedRegion(''); setPage(1); }} className="hover:text-primary-900">
+                <button aria-label="Usuń filtr województwa" onClick={() => { setSelectedRegion(''); setPage(1); }} className="hover:text-primary-900">
                   <X className="w-4 h-4" />
                 </button>
               </span>
@@ -939,7 +940,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
               >
                 <Tag className="w-3.5 h-3.5" />
                 {findValue(dimensions, field, slug)?.name || slug}
-                <button onClick={() => removeClassificationValue(field, slug)} className="hover:text-primary-900" aria-label="Usuń filtr">
+                <button onClick={() => removeClassificationValue(field, slug)} className="hover:text-primary-900" aria-label={`Usuń filtr ${findValue(dimensions, field, slug)?.name || slug}`}>
                   <X className="w-4 h-4" />
                 </button>
               </span>
@@ -954,7 +955,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                 <button
                   onClick={() => { setLegacyCategories(prev => prev.filter(id => id !== categoryId)); setPage(1); }}
                   className="hover:text-primary-900"
-                  aria-label="Usuń filtr"
+                  aria-label={`Usuń filtr ${legacyCategoryName(categoryId)}`}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -976,7 +977,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary-50 text-primary-700 rounded-full text-sm font-medium">
                 <Calendar className="w-3.5 h-3.5" />
                 {datePresets.find(p => p.value === datePreset)?.label}
-                <button onClick={clearDatePreset} className="hover:text-primary-900">
+                <button aria-label="Usuń filtr terminu" onClick={clearDatePreset} className="hover:text-primary-900">
                   <X className="w-4 h-4" />
                 </button>
               </span>
@@ -987,7 +988,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                 {dateFrom && `od ${format(new Date(dateFrom), 'd MMM', { locale: pl })}`}
                 {dateFrom && dateTo && ' – '}
                 {dateTo && `do ${format(new Date(dateTo), 'd MMM', { locale: pl })}`}
-                <button onClick={() => { setDateFrom(''); setDateTo(''); setPage(1); }} className="hover:text-primary-900">
+                <button aria-label="Usuń zakres dat" onClick={() => { setDateFrom(''); setDateTo(''); setPage(1); }} className="hover:text-primary-900">
                   <X className="w-4 h-4" />
                 </button>
               </span>
@@ -995,7 +996,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
             {eventType && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary-50 text-primary-700 rounded-full text-sm font-medium">
                 {eventTypeOptions.find(o => o.value === eventType)?.label}
-                <button onClick={() => { setEventType(''); setPage(1); }} className="hover:text-primary-900">
+                <button aria-label="Usuń filtr ceny" onClick={() => { setEventType(''); setPage(1); }} className="hover:text-primary-900">
                   <X className="w-4 h-4" />
                 </button>
               </span>
@@ -1004,7 +1005,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-full text-sm font-medium">
                 <Wifi className="w-3.5 h-3.5" />
                 Online, hybrydowe i transmisje
-                <button onClick={() => { setOnlineOnly(false); setPage(1); }} className="hover:text-emerald-900">
+                <button aria-label="Usuń filtr online" onClick={() => { setOnlineOnly(false); setPage(1); }} className="hover:text-emerald-900">
                   <X className="w-4 h-4" />
                 </button>
               </span>

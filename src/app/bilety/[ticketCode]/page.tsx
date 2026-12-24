@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Calendar, MapPin, QrCode } from 'lucide-react';
 import { ticketStartLabel } from '@/lib/ticketTime';
-import { ticketQrUrl } from '@/lib/ticketQr';
+import { TicketQrImage } from '@/app/bilety/TicketQrImage';
 import { DISPUTE_HOLD_MESSAGE, isRefundPending, ticketQrPayload, warsawTime, type RefundInfo } from '@/lib/ticketSales';
 import { apiClient } from '@/lib/api/client';
 import { entryEnded, entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
@@ -47,7 +47,6 @@ export default function TicketViewPage({ params }: Props) {
   const [redirected, setRedirected] = useState(false);
   const { isAuthenticated, user } = useAuthStore();
   const hydrated = useHydration();
-  const [qr, setQr] = useState<{ payload: string; url: string } | null>(null);
 
   // Redirect if not authenticated - but wait until user state is loaded
   useEffect(() => {
@@ -79,16 +78,6 @@ export default function TicketViewPage({ params }: Props) {
   useTicketDeadlines(data?.event.entry_closes_at);
   const expired = data && (data.status === 'expired' || entryEnded(data.event));
   const qrPayload = sync.current && !expired && !isRefundPending(data) ? ticketQrPayload(data) : null;
-
-  useEffect(() => {
-    setQr(null);
-    if (!hydrated || !isAuthenticated || !qrPayload) return;
-    let active = true;
-    ticketQrUrl(qrPayload)
-      .then(url => { if (active) setQr({ payload: qrPayload, url }); })
-      .catch(() => { if (active) setQr(null); });
-    return () => { active = false; };
-  }, [qrPayload, hydrated, isAuthenticated]);
 
   // Show loading while auth is being checked
   if (!hydrated) {
@@ -136,13 +125,7 @@ export default function TicketViewPage({ params }: Props) {
                 <p role="status">Wydarzenie się zakończyło. Bilet wygasł.</p>
               ) : qrPayload ? (
                 <div className="flex items-center justify-center">
-                  {qr?.payload === qrPayload ? (
-                    <img src={qr.url} alt="Kod QR biletu" width={276} height={276} className="h-auto max-w-full" />
-                  ) : (
-                    <div className="w-[276px] max-w-full aspect-square flex items-center justify-center bg-gray-100 rounded">
-                      <QrCode className="w-16 h-16 text-gray-400" />
-                    </div>
-                  )}
+                  <TicketQrImage payload={qrPayload} />
                 </div>
               ) : !sync.current ? null : data.status === 'valid' ? (
                 <p role="status">Kod QR jest chwilowo niedostępny.</p>

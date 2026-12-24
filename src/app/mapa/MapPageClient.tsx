@@ -1,16 +1,18 @@
 'use client';
 
+import { defaultArea } from '@/lib/areaFilters';
+
 import { useRef, useState, type FormEvent } from 'react';
 import { LocateFixed, MapPin, Search, X } from 'lucide-react';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import type { Point } from '@/lib/api/eventMap';
-import type { Radius, Scope } from '@/lib/api/homeDiscovery';
+import type { Radius } from '@/lib/api/homeDiscovery';
 import { EventScopes, RadiusPicker, ViewSwitch } from '@/components/initiative/AreaControls';
 import EventExplorer from '@/components/maps/events/EventExplorer';
 
 function SearchMap({ owner }: { owner?: number }) {
   const [map, setMap] = useState(true);
-  const [scope, setScope] = useState<Scope>('all');
+  const [scope, setScope] = useState(defaultArea);
   const [draft, setDraft] = useState('');
   const [city, setCity] = useState('');
   const [device, setDevice] = useState<Point | null>(null);
@@ -85,7 +87,7 @@ function SearchMap({ owner }: { owner?: number }) {
       {problem && <p role="alert" className="mt-2 text-sm text-rose-800">{problem}</p>}
       <EventScopes scope={scope} change={setScope} />
       <EventExplorer owner={owner} map={map} scope={scope} city={city} device={device} radius={radius}
-        changeRadius={setRadius} resetScope={() => setScope('all')} />
+        changeRadius={setRadius} resetScope={() => setScope(defaultArea)} />
       <p className="mt-4 text-xs leading-relaxed text-slate-500">
         Pokazujemy wydarzenia z podaną lokalizacją. Odległość mierzymy w linii prostej od centrum miejscowości lub wybranego położenia.
         {' '}Po kliknięciu „Moja lokalizacja” odległość obliczy Twoja przeglądarka. Położenia urządzenia nie zapisujemy na koncie.

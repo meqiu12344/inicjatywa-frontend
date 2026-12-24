@@ -11,9 +11,10 @@ import { LatePaymentNotice } from '../LatePaymentNotice';
 import { refundMessage } from '../RefundNotice';
 import { PendingOrderActions } from '../PendingOrderActions';
 import { useAuthStore, useHydration } from '@/stores/authStore';
+import { closeAttempt } from './selection';
 
 type Order = ExistingPayment & {
-  tickets?: { status: string }[];
+  tickets?: { status: string; ticket_code?: string; order_number?: string; order_status?: string; ticket_type?: { name: string } }[];
   event: { id: number; title: string };
 };
 
@@ -52,9 +53,16 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
   const refund = refundMessage(data);
   const held = hasDisputeHold(data);
   const paid = !held && !late && !order.isError && !refund && status === 'paid';
+  const available = paid ? data?.tickets?.filter(ticket => ticket.status === 'valid'
+    && (!ticket.order_number || ticket.order_number === number)
+    && (!ticket.order_status || ticket.order_status === 'paid')
+    && ticket.ticket_code && /^[a-zA-Z0-9_-]+$/.test(ticket.ticket_code)) ?? [] : [];
   const waiting = !late && isAwaitingPayment(status);
   const stopped = !late && !order.isError && (status === 'cancelled' || status === 'expired' || status === 'failed');
   const retryUrl = `/bilety/zakup/${cancelled ? 'anulowano' : 'sukces'}?order_number=${number}`;
+  useEffect(() => {
+    if (user?.id && data && !order.isFetching && order.isFetchedAfterMount) closeAttempt(user.id, data);
+  }, [user?.id, data, order.isFetching, order.isFetchedAfterMount]);
   useEffect(() => {
     if (!status || waiting) return;
     for (const key of ['my-tickets', 'my-pending-orders', 'ticket-catalog', 'order-detail']) {
@@ -95,14 +103,14 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
 
   const Icon = paid ? CheckCircle : waiting || refundPending || order.isLoading ? Clock : AlertCircle;
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 py-12 px-4 flex items-center justify-center">
-      <div className="min-w-0 max-w-lg bg-slate-800 border border-slate-700 rounded-2xl p-8 text-center text-slate-200">
-        <Icon className={`w-12 h-12 mx-auto mb-6 ${paid ? 'text-green-400' : 'text-amber-400'}`} />
+    <div className="flex min-h-[65vh] items-center justify-center bg-slate-50 px-4 py-10">
+      <div className="w-full min-w-0 max-w-lg break-words rounded-2xl border border-slate-200 bg-white p-5 text-center text-slate-700 shadow-sm sm:p-8">
+        <Icon aria-hidden className={`mx-auto mb-5 h-12 w-12 ${paid ? 'text-emerald-700' : 'text-amber-700'}`} />
         {late && data ? (
           <LatePaymentNotice order={data} variant="result" />
         ) : (
           <div role="status">
-            <h1 className="text-2xl font-bold text-white mb-3">{title}</h1>
+            <h1 className="mb-3 text-2xl font-bold text-slate-950">{title}</h1>
             <p>{message}</p>
             {data && <p className="mt-4 text-sm">{data.event.title} · {data.order_number}</p>}
             {paid && data?.delivery_email && (
@@ -111,9 +119,34 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
           </div>
         )}
         {cancelled && waiting && data && (!data.payment_review || data.can_cancel) && (
-          <PendingOrderActions order={data} dark />
+          <PendingOrderActions order={data} />
         )}
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-4">
+        {available.length === 1 ? (
+          <Link className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-sky-800 px-5 py-3 font-semibold text-white hover:bg-sky-900"
+            href={`/bilety/${available[0].ticket_code}`} prefetch={false}>
+            Pokaż kupione bilety · Kod QR
+          </Link>
+        ) : available.length > 1 ? (
+          <details className="mt-6">
+            <summary className="min-h-11 cursor-pointer rounded-xl bg-sky-800 px-4 py-3 font-semibold text-white hover:bg-sky-900">
+              Pokaż kupione bilety ({available.length})
+            </summary>
+            <ul className="mt-2 divide-y divide-slate-200 text-left">
+              {available.map(ticket => (
+                <li key={ticket.ticket_code}>
+                  <Link href={`/bilety/${ticket.ticket_code}`} prefetch={false}
+                    className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-3 hover:bg-sky-50">
+                    <span className="min-w-0 break-words font-medium">{ticket.ticket_type?.name || 'Bilet'}
+                      <span className="block break-all font-mono text-sm text-slate-600">{ticket.ticket_code}</span>
+                    </span>
+                    <span className="text-sm font-semibold text-sky-800 underline">Pokaż kod QR</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-sky-800">
           {hydrated && !authenticated && validNumber && (
             <Link href={`/logowanie?redirect=${encodeURIComponent(retryUrl)}`} className="btn-primary">Zaloguj się</Link>
           )}
@@ -124,7 +157,7 @@ function PaymentStatus({ cancelled }: { cancelled: boolean }) {
             <button type="button" className="underline" disabled={order.isFetching} onClick={() => order.refetch()}>Odśwież status</button>
           )}
           {data && <Link className="underline" href={`/bilety/zamowienie/${number}`}>Szczegóły zamówienia</Link>}
-          <Link className="btn bg-amber-400 text-slate-900 hover:bg-amber-300" href="/moje-bilety">Moje bilety</Link>
+          <Link className="inline-flex min-h-11 items-center rounded-xl border border-sky-200 bg-sky-50 px-4 font-semibold hover:bg-sky-100" href="/moje-bilety">Moje bilety</Link>
         </div>
       </div>
     </div>

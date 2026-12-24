@@ -1,4 +1,4 @@
-import { refundState, type RefundInfo } from '@/lib/ticketSales';
+import { canRefundOrder, hasDisputeHold, offsetTime, refundState, warsawTime, type RefundInfo, type RefundEligibility } from '@/lib/ticketSales';
 import { formatPln } from '@/lib/utils/polish';
 
 type Value = RefundInfo & { status: string; tickets?: { status: string }[] };
@@ -39,5 +39,43 @@ export function RefundNotice({ value, dark = false }: { value: Value; dark?: boo
         <a className="mt-2 inline-block break-all underline" href="mailto:media@inicjatywakatolicka.pl">media@inicjatywakatolicka.pl</a>
       )}
     </div>
+  );
+}
+
+type RefundOrder = Value & RefundEligibility & { order_number: string };
+
+function unavailableReason(order: RefundOrder) {
+  if (hasDisputeHold(order)) return 'Wejście na bilet z tego zamówienia jest wstrzymane.';
+  if (refundState(order) === 'review') return 'Trwa wyjaśnianie poprzedniego zwrotu.';
+  if (refundState(order) === 'partial') return 'Część kwoty z tego zamówienia została już zwrócona.';
+  if (order.status === 'pending' || order.status === 'processing') return 'Czekamy na potwierdzenie płatności.';
+  if (order.status === 'cancelled') return 'Zamówienie zostało anulowane.';
+  if (order.status === 'expired') return 'Rezerwacja wygasła.';
+  if (order.status === 'failed') return 'Płatność została odrzucona.';
+  if (order.status !== 'paid') return null;
+  if (order.tickets?.some(ticket => ticket.status === 'used')) {
+    return 'Co najmniej jeden bilet został wykorzystany. Zwrot online obejmuje całe zamówienie.';
+  }
+  if (offsetTime(order.refund_deadline) <= Date.now()) {
+    return 'Termin zwrotu minął ' + warsawTime(order.refund_deadline) + ' (czas polski).';
+  }
+  return null;
+}
+
+export function RefundUnavailable({ order }: { order: RefundOrder }) {
+  const state = refundState(order);
+  if (canRefundOrder(order) || state === 'processing' || state === 'completed') return null;
+  const reason = unavailableReason(order);
+  const subject = encodeURIComponent('Zwrot biletów · ' + order.order_number);
+  return (
+    <section className="my-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+      <h2 className="font-semibold text-slate-950">Zwrot online jest niedostępny.</h2>
+      {reason && <p>{reason}</p>}
+      <p>Masz pytania? Napisz do obsługi IK na{' '}
+        <a className="break-all font-semibold text-sky-800 underline" href={'mailto:media@inicjatywakatolicka.pl?subject=' + subject}>
+          media@inicjatywakatolicka.pl
+        </a> i podaj numer zamówienia <strong className="break-all">{order.order_number}</strong>.
+      </p>
+    </section>
   );
 }

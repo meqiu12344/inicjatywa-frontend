@@ -91,6 +91,20 @@ test('Na telefonie lista zachowuje filtr mapy, a lokalizacja jest używana dopie
   await expect(main.getByRole('heading', { name: gdansk.title })).toHaveCount(0);
 });
 
+test('Weekend, bezpłatny wstęp i kolejność pozostają po zmianie widoku', async ({ page }) => {
+  const { main, button, requests } = await openMap(page);
+  await button('W ten weekend').click();
+  await button('Bezpłatne').click();
+  await main.getByRole('combobox', { name: 'Sortuj' }).selectOption('new');
+  await button('Lista').click();
+  await expect(button('W ten weekend')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button('Bezpłatne')).toHaveAttribute('aria-pressed', 'true');
+  await expect(main.getByRole('combobox', { name: 'Sortuj' })).toHaveValue('new');
+  await expect(main.getByRole('heading', { name: gdansk.title })).toBeVisible();
+  expect(requests.some(p => p.get('scope') === 'weekend')).toBe(true);
+  expect(requests.some(p => p.get('scope') === 'new')).toBe(true);
+});
+
 test('Po zmianie filtra na mapie i liście nie ma poprzednich wyników', async ({ page }) => {
   const { main, map, button, requests } = await openMap(page);
   await button('Bezpłatne').click();

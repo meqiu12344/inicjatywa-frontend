@@ -81,7 +81,7 @@ function PolandMap({ owner }: { owner?: number }) {
   const host = useRef<HTMLDivElement>(null);
   const current = useRef<L.Map | null>(null);
   const [place, setPlace] = useState<Selection | null>(null);
-  const { data, isError, refetch } = useEventMap(owner, '', 25, 'all');
+  const { data, isError, refetch } = useEventMap(owner, '', 25);
   const events = data?.events;
 
   useEffect(() => {

@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
+import { HomeSearch } from '@/components/events/HomeSearch';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { ArrowRight, Clock, Map, MapPin, Search, Star, TrendingUp } from 'lucide-react';
+import { ArrowRight, Clock, Map, Star, TrendingUp } from 'lucide-react';
 import { CategoryGrid, EventSlider, GoldBanner } from '@/components/events';
 import AdBanner from '@/components/ads/AdBanner';
 import PopupAd from '@/components/ads/PopupAd';
@@ -56,14 +56,6 @@ function useHomePageData(data: HomePageData): HomePageData {
 }
 
 function HeroSection() {
-  const [cityInput, setCityInput] = useState('');
-  const router = useRouter();
-
-  const handleSearch = (event: React.FormEvent) => {
-    event.preventDefault();
-    router.push(cityInput.trim() ? `/szukaj?q=${encodeURIComponent(cityInput.trim())}` : '/szukaj');
-  };
-
   return (
     <section className="relative bg-[#050B14] text-white overflow-hidden min-h-[90vh] lg:min-h-[min(90vh,calc(100vh-80px))] 2xl:min-h-[88vh] flex items-center">
       <PopupAd />
@@ -82,18 +74,7 @@ function HeroSection() {
           <p className="text-lg sm:text-xl 2xl:text-2xl text-slate-300 mb-8 max-w-2xl drop-shadow-md">
             Rekolekcje, pielgrzymki, spotkania modlitewne, koncerty i wiele więcej. Znajdź wydarzenia w swojej okolicy lub online.
           </p>
-          <form onSubmit={handleSearch} className="pointer-events-auto flex flex-col sm:flex-row gap-3 max-w-xl">
-            <div className="relative flex-1">
-              <Search className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input value={cityInput} onChange={(event) => setCityInput(event.target.value)} placeholder="Szukaj wydarzeń..." className="w-full pl-12 pr-4 py-3 bg-white/10 border border-white/20 text-white placeholder-slate-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-400 backdrop-blur-md shadow-2xl" />
-            </div>
-            <button type="submit" className="flex items-center justify-center gap-2 px-6 py-3 bg-primary-500 text-white font-semibold rounded-xl hover:bg-primary-600 transition-colors shadow-xl">
-              Szukaj <ArrowRight className="w-5 h-5" />
-            </button>
-          </form>
-          <a href="#okolica" className="pointer-events-auto mt-4 inline-flex items-center gap-2 min-h-11 rounded-lg text-sm font-semibold text-primary-100 hover:text-white hover:underline underline-offset-4">
-            <MapPin className="h-4 w-4" aria-hidden /> Wydarzenia w okolicy
-          </a>
+          <HomeSearch />
         </div>
       </div>
     </section>

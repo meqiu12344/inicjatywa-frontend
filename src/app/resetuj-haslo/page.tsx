@@ -1,6 +1,7 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
+import { authHref, orderReturn, rememberedRecovery, rememberRecovery } from '@/lib/auth/returnPath';
 import Link from 'next/link';
 import { AuthShell, AuthLoading, PasswordRequirements, auth } from '@/components/account/AuthShell';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -34,6 +35,16 @@ function ResetPasswordConfirmInner() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [destination, setDestination] = useState('/');
+  const login = authHref('/logowanie', destination);
+  useEffect(() => {
+    setDestination(rememberedRecovery());
+  }, []);
+  useEffect(() => {
+    if (!success || destination !== '/') return;
+    const timeout = setTimeout(() => router.replace('/logowanie?reset=success'), 3000);
+    return () => clearTimeout(timeout);
+  }, [success, destination, router]);
 
   const {
     register,
@@ -61,10 +72,7 @@ function ResetPasswordConfirmInner() {
     onSuccess: () => {
       setSuccess(true);
       toast.success('Hasło zostało zmienione!');
-      // Redirect after 3s
-      setTimeout(() => {
-        router.push('/logowanie?reset=success');
-      }, 3000);
+      rememberRecovery('/');
     },
     onError: (error: any) => {
       const data = error?.response?.data;
@@ -102,7 +110,7 @@ function ResetPasswordConfirmInner() {
             <AlertCircle aria-hidden="true" />
             <p>Link do resetowania hasła jest nieprawidłowy lub niekompletny. Poproś o nowy link.</p>
           </div>
-          <Link href="/reset-hasla" className={auth.submit}>
+          <Link href={authHref('/reset-hasla', destination)} className={auth.submit}>
             <KeyRound className="w-5 h-5" />
             Poproś o nowy link
           </Link>
@@ -117,11 +125,14 @@ function ResetPasswordConfirmInner() {
         <div className={auth.form}>
           <div className={auth.success} role="status" aria-live="polite">
             <CheckCircle2 aria-hidden="true" />
-            <p>Twoje hasło zostało zmienione. Za chwilę przejdziesz do strony logowania.</p>
+            <p>{destination === '/' ? 'Twoje hasło zostało zmienione. Za chwilę przejdziesz do strony logowania.'
+              : orderReturn(destination) ? 'Zaloguj się na konto użyte do zakupu. Sprawdzimy stan zamówienia bez ponawiania płatności.'
+              : destination === '/moje-bilety' ? 'Zaloguj się na konto użyte do zakupu. Możesz też wrócić do karty, z której wysłano prośbę o zmianę hasła.'
+              : 'Zaloguj się nowym hasłem, aby kontynuować.'}</p>
           </div>
-          <Link href="/logowanie" className={auth.submit}>
+          <Link href={login} className={auth.submit}>
             <ArrowLeft className="w-4 h-4" />
-            Przejdź do logowania
+            {orderReturn(destination) ? 'Wróć do zamówienia' : destination === '/moje-bilety' ? 'Wróć do moich biletów' : 'Przejdź do logowania'}
           </Link>
         </div>
       </AuthShell>
@@ -240,7 +251,7 @@ function ResetPasswordConfirmInner() {
 
       <div className={auth.switch}>
         <Link
-          href="/logowanie"
+          href={login}
           className={auth.link}
         >
           <ArrowLeft className="w-4 h-4" />

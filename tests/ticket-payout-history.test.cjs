@@ -6,7 +6,10 @@ const ts = require('typescript');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 
-function render(live, data) {
+function render(live, data, { query = 'refresh=true', userId = 8, events = [], organizer = true, denied = false,
+    sessionStorage, navigate } = {}) {
+  let connect;
+  const auth = () => ({ user: { id: userId }, isAuthenticated: true, isOrganizer: () => organizer, profile: { email_verified: true } });
   const env = {
     NEXT_PUBLIC_APP_ENV: 'production',
     NEXT_PUBLIC_SITE_URL: 'https://inicjatywakatolicka.pl',
@@ -18,7 +21,7 @@ function render(live, data) {
       fileName: file, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
     }).outputText;
     const exports = {};
-    vm.runInNewContext(code, { exports, process: { env }, URL, require: id => imports[id] ?? require(id) });
+    vm.runInNewContext(code, { exports, process: { env }, URL, sessionStorage, window: { location: { assign: navigate, origin: env.NEXT_PUBLIC_SITE_URL } }, require: id => imports[id] ?? require(id) });
     return exports;
   }
   const api = load('lib/ticketSales.ts', { '@/lib/env': load('lib/env.ts') });
@@ -28,15 +31,22 @@ function render(live, data) {
       '@/lib/ticketSales': api, '@/lib/utils/polish': load('lib/utils/polish.ts'),
     }),
     'next/link': { default: props => React.createElement('a', { href: props.href }, props.children) },
-    'next/navigation': { useSearchParams: () => new URLSearchParams('refresh=true') },
-    '@/lib/api/client': {},
+    'next/navigation': { useSearchParams: () => new URLSearchParams(query) },
+    '@/lib/api/client': { apiClient: { post: async url => {
+      assert.equal(url, '/tickets/organizer/connect-stripe/');
+      return { data: { url: 'https://connect.stripe.com/setup' } };
+    } } }, '@/lib/api/events': {},
     '@/stores/authStore': {
       useHydration: () => true,
-      useAuthStore: () => ({ user: { id: 8 }, isAuthenticated: true, isOrganizer: () => true, profile: { email_verified: true } }),
+      useAuthStore: Object.assign(auth, { getState: auth }),
     },
-    '@tanstack/react-query': { useQuery: () => ({ data }), useMutation: () => ({}) },
+    '@tanstack/react-query': {
+      useQuery: config => config.queryKey[0] === 'my-events'
+        ? { data: events, isFetchedAfterMount: config.enabled, isError: denied } : { data },
+      useMutation: config => { connect = config.mutationFn; return {}; },
+    },
   });
-  return { api, html: renderToStaticMarkup(React.createElement(page.default)) };
+  return { api, html: renderToStaticMarkup(React.createElement(page.default)), connect };
 }
 
 const closed = {
@@ -79,4 +89,36 @@ test('brak połączenia, niepełna odpowiedź lub niewłaściwy tryb nie otwiera
     assert.doesNotMatch(html, /Rozliczenie sprzedaży|Połącz konto|Kontynuuj w Stripe/);
     assert.match(html, /Panel wypłat jest obecnie niedostępny/);
   }
+});
+
+test('powrót z wypłat i Stripe zachowuje drugie wydarzenie tylko po potwierdzeniu dostępu', async () => {
+  const values = new Map();
+  const sessionStorage = {
+    removeItem: key => values.delete(key), getItem: key => values.get(key), setItem: (key, value) => values.set(key, value),
+  };
+  const events = [{ id: 41, title: 'Pierwsze' }, { id: 42, title: 'Drugie' }];
+  const setup = { ...closed, checkout_mode: 'stripe_live', connect_mode: 'stripe_live', stripe_available: true, payout_account: null };
+  let target;
+  const show = (query, patch) => render(true, setup, { events, query, sessionStorage, navigate: url => { target = url; }, ...patch });
+  const first = show('event=42');
+  const expected = /href="\/bilety\/organizator\/centrum\?event=42"/;
+  assert.match(first.html, expected);
+  await first.connect(setup);
+  assert.equal(target, 'https://connect.stripe.com/setup');
+  assert.doesNotMatch([...values.values()].join(), /stripe|setup|Drugie/i);
+  for (const query of ['success=true', 'refresh=true']) {
+    assert.match(show(query).html, expected);
+    assert.match(show(query).html, /Wróć do sprzedaży · Drugie/);
+    for (const patch of [{userId: 9}, {events: [events[0]]}, {denied: true}]) {
+      const html = show(query, patch).html;
+      assert.match(html, /Wybierz wydarzenie ponownie/);
+      assert.doesNotMatch(html, /Drugie|Pierwsze|event=4[12]/);
+    }
+    assert.doesNotMatch(show(query, {organizer:false}).html, /Wróć do sprzedaży/);
+  }
+  for (const query of ['event=41&event=42', 'event=../42', 'event=1.5', 'event=']) {
+    assert.match(show(query).html, /Wybierz wydarzenie ponownie/);
+  }
+  for (const [key, json] of values) values.set(key, JSON.stringify({ ...JSON.parse(json), time: 0 }));
+  assert.match(show('success=true').html, /Wybierz wydarzenie ponownie/);
 });

@@ -49,8 +49,9 @@ function render(status,{login=true,number=nr,error=false,other=false,refund,tick
   let options;
   const data=status?{...sample,status,tickets,refund_summary:refund}:undefined;
   const {PaymentResult}=load('src/app/bilety/zakup/PaymentResult.tsx',{
+    './selection':load('src/app/bilety/zakup/selection.ts',{'@/lib/ticketSales':sales}),
     'next/navigation':{useSearchParams:()=>new URLSearchParams({order_number:number})},
-    'next/link':{__esModule:true,default:props=>React.createElement('a',props)},
+    'next/link':{__esModule:true,default:({prefetch,...props})=>React.createElement('a',props)},
     '@/lib/ticketSales':sales,
     '@/stores/authStore':{useAuthStore:()=>({isAuthenticated:login,user:login?{id:14}:null}),useHydration:()=>true},
     '@tanstack/react-query':{useQueryClient:()=>({}),useQuery:c=>{options=c;return {data,isError:error}}},
@@ -135,4 +136,45 @@ test('sprzedaż po zwrotach i przegranym sporze pokazuje faktyczne zero', () => 
   assert.match(html,/Przegrane spory<\/dt><dd[^>]*>150,00/);
   assert.match(html,/Saldo po zwrotach i sporach<\/dt><dd[^>]*>0,00/);
   assert.match(html,/Rozliczenia do sprawdzenia/);
+});
+
+test('sukces kieruje do jednego QR albo listy tylko ważnych biletów z tego zakupu', () => {
+  const a = { status: 'valid', ticket_code: 'AAA-111', order_number: nr, order_status: 'paid', ticket_type: { name: 'Ulgowy' } };
+  const b = { ...a, ticket_code: 'BBB-222', ticket_type: { name: 'Normalny' } };
+  const blocked = [
+    { ...a, order_number: 'TKT-OTHER', ticket_code: 'OTHER' }, { ...a, status: 'used', ticket_code: 'USED' },
+    { ...a, status: 'expired', ticket_code: 'EXPIRED' }, { ...a, ticket_code: '../OTHER' },
+    { ...a, order_status: 'pending', ticket_code: 'NOT-PAID' },
+  ];
+  const one = render('paid', {tickets: [a, ...blocked]}).html;
+  assert.match(one, /href="\/bilety\/AAA-111"/);
+  assert.match(one, /Pokaż kupione bilety/);
+  assert.doesNotMatch(one, /<details|OTHER|USED|EXPIRED|NOT-PAID/);
+  const two = render('paid', {tickets: [a, b, ...blocked]}).html;
+  assert.match(two, /Pokaż kupione bilety \(2\)/);
+  assert.match(two, /Ulgowy/);
+  assert.match(two, /Normalny/);
+  assert.match(two, /href="\/bilety\/BBB-222"/);
+  assert.doesNotMatch(two, /OTHER|USED|EXPIRED|NOT-PAID/);
+  for (const patch of [{error:true},{login:false},{refund:{status:'processing'}},{tickets:[{...a,status:'dispute_hold'}, b]}]) {
+    assert.doesNotMatch(render('paid',{tickets:[a,b], ...patch}).html, /Pokaż kupione bilety|AAA-111|BBB-222/);
+  }
+  assert.doesNotMatch(render('pending', {tickets:[a]}).html, /Pokaż kupione bilety|AAA-111/);
+});
+
+test('zwrot niedostępny podaje tylko potwierdzony powód i kontakt z numerem zamówienia', () => {
+  const { RefundUnavailable } = load('src/app/bilety/RefundNotice.tsx', {
+    '@/lib/ticketSales':sales, '@/lib/utils/polish':load('src/lib/utils/polish.ts'),
+  });
+  const info = patch => renderToStaticMarkup(React.createElement(RefundUnavailable, {order: {
+    ...sample, can_refund:false, refund_deadline:'2099-01-03T11:00:00+01:00', ...patch,
+  }}));
+  assert.match(info({}), /mailto:media@inicjatywakatolicka.pl\?subject=[^"]*TKT-20261221-X1234/);
+  assert.doesNotMatch(info({}), /minął|wykorzystany/);
+  assert.doesNotMatch(info({ refund_deadline:'niewiadoma' }), /minął|wykorzystany/);
+  assert.match(info({ refund_deadline:'2001-01-03T11:00:00+01:00' }), /Termin zwrotu minął/);
+  assert.match(info({ tickets:[{status:'used'}] }), /wykorzystany/);
+  assert.equal(info({can_refund:true}), '');
+  assert.equal(info({refund_summary:{status:'processing'}}), '');
+  assert.equal(info({status:'refunded'}), '');
 });

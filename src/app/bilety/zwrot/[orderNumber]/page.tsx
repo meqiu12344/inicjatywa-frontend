@@ -11,7 +11,7 @@ import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 import { canRefundOrder, DISPUTE_HOLD_MESSAGE, hasDisputeHold, isRefundPending, latePaymentState, refundState, warsawTime, type LatePayment, type RefundEligibility } from '@/lib/ticketSales';
 import { LatePaymentNotice } from '../../LatePaymentNotice';
-import { RefundNotice } from '../../RefundNotice';
+import { RefundNotice, RefundUnavailable } from '../../RefundNotice';
 import { useTicketDeadlines } from '../../useTicketDeadlines';
 import { formatPln, pluralPl, TICKET_FORMS } from '@/lib/utils/polish';
 
@@ -124,7 +124,10 @@ export default function RefundRequestPage({ params }: Props) {
           ) : latePaymentState(order) ? (
             <LatePaymentNotice order={order} />
           ) : hasDisputeHold(order) ? (
-            <p role="status" className="rounded-lg bg-amber-50 p-4 text-amber-950">{DISPUTE_HOLD_MESSAGE}</p>
+            <>
+              <p role="status" className="rounded-lg bg-amber-50 p-4 text-amber-950">{DISPUTE_HOLD_MESSAGE}</p>
+              <RefundUnavailable order={order} />
+            </>
           ) : (
             <>
               <RefundNotice value={order} />
@@ -143,9 +146,7 @@ export default function RefundRequestPage({ params }: Props) {
                 <p className="my-3">Termin zgłoszenia zwrotu upływa {warsawTime(order.refund_deadline)} (czas polski).</p>
               )}
               {!canRefundOrder(order) ? (
-                !refund || refund === 'failed' ? (
-                  <p>Zwrot online jest niedostępny. W razie wątpliwości skontaktuj się z obsługą IK i podaj numer zamówienia.</p>
-                ) : null
+                <RefundUnavailable order={order} />
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-5">
                   <label className="block">
