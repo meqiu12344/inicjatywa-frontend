@@ -118,7 +118,7 @@ for (const options of [{ online: true }, { online: false }, { online: true, orga
       Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, ' TICKET:' + otherGate + ' ');
       input.dispatchEvent(new window.Event('input', { bubbles: true }));
     });
-    await v.click('Sprawdź');
+    await v.click('Zarejestruj wejście');
     assert.match(v.main.textContent, /kod do połączenia bramki/);
     assert.ok(!v.main.innerHTML.includes(otherGate));
     assert.deepEqual(v.calls, []);

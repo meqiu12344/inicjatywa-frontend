@@ -100,7 +100,7 @@ export function Navbar() {
   return (
     <header className="sticky top-0 z-[1001] bg-white/95 min-[900px]:backdrop-blur-sm border-b border-slate-200">
       <nav className="max-w-7xl 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 2xl:px-12">
-        <div className="flex items-center justify-between h-[10vh] 2xl:h-[12vh] min-h-[80px]">
+        <div className="flex items-center justify-between h-[var(--ik-nav-height)]">
           {/* Logo */}
           <Link href="/" className="flex items-center shrink-0 transition-transform duration-200 hover:opacity-90 active:scale-95">
             <Image

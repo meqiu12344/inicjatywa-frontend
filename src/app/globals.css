@@ -30,8 +30,13 @@
 }
 
 :root {
+  --ik-nav-height: max(80px, 10vh);
   --foreground-rgb: 15, 23, 42;
   --background-rgb: 255, 255, 255;
+}
+
+@screen 2xl {
+  :root { --ik-nav-height: max(80px, 12vh); }
 }
 
 body {

@@ -22,6 +22,7 @@ const code = ts.transpileModule(fs.readFileSync(fileName, 'utf8'), { fileName, c
 
 async function scanner(t, organizer = false, overrides = {}) {
   const calls = [];
+  const timeouts = [];
   let camera, reply, reject;
   const send = (method, ticket) => {
     calls.push([method, ticket]);
@@ -33,7 +34,10 @@ async function scanner(t, organizer = false, overrides = {}) {
     '@/components/QRScanner': props => { camera = props; return null; },
     'next/link': props => React.createElement('a', props),
     '@/lib/auth/store': { useHydration: () => true, useAuthStore: () => organizer },
-    '@/lib/api/client': { apiClient: { post: (path, body) => send(path, body.code) } },
+    '@/lib/api/client': { apiClient: { post: (path, body, config) => {
+      timeouts.push(config?.timeout);
+      return send(path, body.code);
+    } } },
     '@/lib/gate/scanner': {
       getDeviceToken: () => organizer ? null : 'fixture',
       checkGateAccess: () => ({ expired: false, nextCheck: null }),
@@ -53,10 +57,11 @@ async function scanner(t, organizer = false, overrides = {}) {
   t.after(() => act(() => root.unmount()));
   await act(() => root.render(React.createElement(exports.default, { params: { eventId: '42' } })));
   return {
-    main, calls, get camera() { return camera; },
+    main, calls, timeouts, get camera() { return camera; },
     manual: main.querySelector('[title="Wpisz kod ręcznie"]'),
     settings: main.querySelector('[title="Ustawienia bramki"]'),
     reply: data => act(() => reply(data)),
+    disconnect: code => act(() => reject({ code })),
     fail: (status, message) => act(() => reject({ response: { status, data: { message } } })),
     next: () => act(() => [...main.querySelectorAll('button')].find(b => b.textContent.includes('Skanuj kolejny')).click()),
   };
@@ -261,6 +266,90 @@ function automaticTimers(t) {
     }
   }) };
 }
+
+for (const stage of ['verify', 'mark']) {
+  for (const problem of ['network', 'timeout', 408, 503, 'empty']) {
+    test(`organizator · ${stage} · ${problem} nie przesądza o ważności biletu i nie ponawia skanu`, async t => {
+      const view = await scanner(t, true);
+      const { timers, advance } = automaticTimers(t);
+      const expected = [['/tickets/verify/', 'QR-TEST']];
+      await act(() => { view.camera.onScan('QR-TEST'); });
+      if (stage === 'mark') {
+        expected.push(['/tickets/mark-used/', 'NORMALNY']);
+        await view.reply({ data: { valid: true, ticket_code: 'NORMALNY' } });
+      }
+      if (problem === 'empty') await view.reply({ data: {} });
+      else if (typeof problem === 'number') await view.fail(problem, 'Niepoprawny bilet');
+      else await view.disconnect(problem === 'timeout' ? 'ECONNABORTED' : 'ERR_NETWORK');
+
+      const alert = view.main.querySelector('[role=alert]').textContent;
+      const link = view.main.querySelector('a[href="/bilety/organizator/zarzadzaj/42/bramki/wejscia"]');
+      assert.doesNotMatch(view.main.textContent, /Niepoprawny bilet|SUKCES|QR-TEST|NORMALNY|Bilet oznaczony/);
+      if (stage === 'verify') {
+        assert.match(alert, /Nie udało się sprawdzić biletu.*połączenie/);
+        assert.equal(link, null);
+      } else {
+        assert.match(alert, /Wejście mogło zostać zapisane.*Nie wpuszczaj ponownie.*ostatnich wejść/);
+        assert.equal(link.textContent.trim(), 'Sprawdź ostatnie wejścia');
+      }
+      assert.equal(timers.size, 0);
+      await advance();
+      await act(() => { view.camera.onScan('kolejna-klatka'); });
+      assert.equal(view.camera.paused, true);
+      assert.deepEqual(view.calls, expected);
+      assert.deepEqual(view.timeouts, expected.map(() => 15000));
+    });
+  }
+}
+
+test('organizator ręcznie · utrata odpowiedzi po kontroli dokumentu zatrzymuje skaner bez powtórki', async t => {
+  const view = await scanner(t, true);
+  const { timers, advance } = automaticTimers(t);
+  await act(() => view.manual.click());
+  const input = view.main.querySelector('input');
+  assert.match(view.main.querySelector('#' + input.getAttribute('aria-describedby')).textContent, /zapisze wejście.*dokument/);
+  const submit = input.nextElementSibling;
+  assert.equal(submit.textContent.trim(), 'Zarejestruj wejście');
+  await act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, 'TEST');
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+  await act(() => submit.click());
+  const ticket = { data: { ticket_code: 'ULGOWY', ticket_type: 'Studencki', required_document: 'Legitymacja' } };
+  await view.reply(ticket);
+  assert.match(view.main.querySelector('[role=alertdialog]').textContent, /Legitymacja/);
+  assert.deepEqual(view.calls, [['/tickets/verify/', 'TEST']]);
+  const confirm = [...view.main.querySelectorAll('button')].find(btn => btn.textContent.includes('Potwierdź i wpuść'));
+  await act(() => confirm.click());
+  await view.reply(ticket);
+  await view.disconnect('ERR_NETWORK');
+  await advance();
+  assert.equal(timers.size, 0);
+  assert.equal(view.camera.paused, true);
+  assert.equal(view.main.querySelector('[role=alertdialog]'), null);
+  assert.match(view.main.querySelector('[role=alert]').textContent, /Niepewny zapis wejścia/);
+  assert.deepEqual(view.calls, [
+    ['/tickets/verify/', 'TEST'], ['/tickets/verify/', 'TEST'], ['/tickets/mark-used/', 'ULGOWY'],
+  ]);
+  await view.next();
+  assert.equal(view.camera.paused, false);
+  assert.equal(view.calls.length, 3);
+});
+
+test('organizator · prawidłowy skan automatyczny wznawia aparat dopiero po potwierdzonym zapisie', async t => {
+  const view = await scanner(t, true);
+  const { timers, advance } = automaticTimers(t);
+  await act(() => { view.camera.onScan('QR'); });
+  await view.reply({ data: { ticket_code: 'Zwykły' } });
+  assert.equal(timers.size, 0);
+  assert.equal(view.camera.paused, true);
+  await view.reply({ data: { success: true } });
+  assert.match(view.main.textContent, /SUKCES/);
+  assert.equal(timers.size, 1);
+  await advance();
+  assert.equal(view.camera.paused, false);
+  assert.equal(view.calls.length, 2);
+});
 
 test('tylko zatwierdzone wejście wznawia odczyt QR, błąd nadal wymaga kliknięcia', async t => {
   const view = await scanner(t);

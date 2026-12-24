@@ -71,7 +71,9 @@ function advice({ step, location, eventType, needsPoster, donation, trusted }: S
       return {
         tip: donation
           ? 'Darowizna jest dobrowolna. Wybierz kwotę lub odznacz „Tak, chcę wesprzeć Inicjatywę Katolicką”, aby dodać wydarzenie bez wpłaty.'
-          : 'Sprawdź tytuł, termin i miejsce w podsumowaniu. Jeśli wszystko się zgadza, wybierz „Opublikuj wydarzenie”.',
+          : trusted
+            ? 'Sprawdź tytuł, termin i miejsce. Jeśli wszystko się zgadza, wybierz „Opublikuj bez wpłaty”.'
+            : 'Sprawdź tytuł, termin i miejsce. Jeśli wszystko się zgadza, wybierz „Wyślij do sprawdzenia bez wpłaty”.',
         example: trusted
           ? 'Jako Zaufany Organizator możesz opublikować wydarzenie od razu. Sprawdź jego status na liście „Moje wydarzenia”.'
           : 'Na liście „Moje wydarzenia” status „Do moderacji” oznacza, że zgłoszenie czeka na sprawdzenie. Wyślij je tylko raz.',

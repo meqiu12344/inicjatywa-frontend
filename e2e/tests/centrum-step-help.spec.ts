@@ -47,11 +47,14 @@ test('Wejście z przewodnika rozwija pomoc tylko raz i pozwala ją zamknąć', a
   const tips = page.getByRole('region', { name: 'Wskazówki do formularza' });
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('textbox', { name: 'Nazwa wydarzenia' }).fill(title);
-  await page.getByRole('button', { name: 'Przejdź do sekcji: Wsparcie' }).click();
-  await expect(tips).toContainText('Darowizna jest dobrowolna');
+  await page.getByRole('button', { name: 'Przejdź do sekcji: Podsumowanie' }).click();
   const support = page.getByRole('checkbox', { name: 'Tak, chcę wesprzeć Inicjatywę Katolicką' });
+  await expect(support).not.toBeChecked();
+  await expect(tips).toContainText('Wyślij do sprawdzenia bez wpłaty');
+  await support.check();
+  await expect(tips).toContainText('Darowizna jest dobrowolna');
   await support.uncheck();
-  await expect(tips).toContainText('Opublikuj wydarzenie');
+  await expect(tips).toContainText('Wyślij do sprawdzenia bez wpłaty');
   await toggle.click();
   await page.getByRole('button', { name: 'Przejdź do sekcji: Podstawowe' }).click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');

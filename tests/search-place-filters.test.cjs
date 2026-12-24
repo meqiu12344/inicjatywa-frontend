@@ -106,7 +106,7 @@ function textOf(node) {
   return typeof node === 'string' || typeof node === 'number' ? String(node) : '';
 }
 
-function searchView(query = '', initialOverrides = {}, classificationState = {}) {
+function searchView(query = '', initialOverrides = {}, classificationState = {}, cities = {}) {
   const states = [];
   const nodes = [];
   const effects = [];
@@ -143,6 +143,9 @@ function searchView(query = '', initialOverrides = {}, classificationState = {})
       classificationApi: { getDimensions: async () => dimensions },
     },
     '@tanstack/react-query': { useQuery: config => {
+      if (config.queryKey[0] === 'event-cities') {
+        return { data: cities[config.queryKey[1]] ?? [], isFetching: false, isError: false };
+      }
       if (config.queryKey[0] === 'search') {
         searchOptions = config;
         return { data: config.initialData || emptyResults, isLoading: false, isFetching: false, refetch: () => {} };
@@ -170,6 +173,15 @@ function searchView(query = '', initialOverrides = {}, classificationState = {})
     click(label) {
       const button = nodes.find(node => node.type === 'button' && textOf(node.props.children).trim().startsWith(label));
       assert.ok(button, `Button ${label}`); button.props.onClick(); render();
+    },
+    editCity(value) {
+      nodes.find(node => node.type === 'input' && node.props['aria-label'] === 'Miasto').props.onChange({ target: { value } });
+      render();
+    },
+    submit() {
+      nodes.find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
+      render(); // Suggestions for the submitted text, even before debounce.
+      render(); // Selection applied after the query resolves.
     },
     selectRegion(region) {
       if (!nodes.some(node => node.type === 'select' && node.props.id === 'search-region')) this.click('Więcej filtrów');
@@ -379,4 +391,53 @@ test('event types can be selected, preserved on refresh and deselected independe
   assert.equal(refreshed.options.queryKey[1].categories[0], 7);
   assert.equal(new URL(refreshed.url, 'https://example.com').searchParams.has('rodzaj'), false);
   assert.equal(refreshed.options.queryKey[1].region, 'Pomorskie');
+});
+
+test('city submit applies the current text immediately and drops the former city, page and nationwide flag', () => {
+  const view = searchView('city=Kraków&page=3&nationwide=true&region=Pomorskie', {}, {}, {
+    '': ['Kraków'], 'gdańsk': ['Gdańsk Oliwa', 'Gdańsk'], 'Sopo': ['Sopot'],
+  });
+  view.editCity('  gdańsk ');
+  assert.equal(view.options.enabled, false);
+  assert.equal(view.options.queryKey[1].city, undefined);
+  assert.equal(new URL(view.url, 'https://example.com').searchParams.has('city'), false);
+  view.submit();
+  assert.equal(view.options.queryKey[1].city, 'Gdańsk');
+  assert.equal(view.options.queryKey[1].page, 1);
+  assert.equal(view.options.queryKey[1].region, 'Pomorskie');
+  assert.equal(view.options.queryKey[1].include_nationwide, undefined);
+  assert.equal(new URL(view.url, 'https://example.com').searchParams.get('city'), 'Gdańsk');
+  view.editCity('Sopo');
+  view.submit();
+  assert.equal(view.options.queryKey[1].city, 'Sopot');
+  view.editCity('');
+  assert.equal(view.options.queryKey[1].city, undefined);
+  assert.equal(view.options.enabled, true);
+});
+
+test('ambiguous and missing cities require a choice or correction and clear removes a draft', () => {
+  const view = searchView('', {}, {}, { Nowa: ['Nowa Sól', 'Nowa Ruda'] });
+  view.editCity('Nowa');
+  view.submit();
+  assert.equal(view.options.enabled, false);
+  assert.ok(view.html.includes('Wybierz miasto z listy.'));
+  view.click('Nowa Ruda');
+  assert.equal(view.options.queryKey[1].city, 'Nowa Ruda');
+  view.editCity('xyz');
+  view.submit();
+  assert.ok(view.html.includes('Nie znaleziono miasta'));
+  assert.equal(view.options.enabled, false);
+  view.click('Wyczyść filtry');
+  assert.equal(view.options.enabled, true);
+  assert.ok(!view.html.includes('xyz'));
+});
+
+test('filter toolbar exposes one sorting control and closes via the result count', () => {
+  const view = searchView('city=Gdańsk');
+  view.click('Więcej filtrów');
+  assert.equal(view.html.match(/aria-label="Sortowanie"/g)?.length, 1);
+  assert.ok(view.html.includes('aria-expanded="true"'));
+  view.click('Pokaż wyniki (0)');
+  assert.ok(!view.html.includes('id="event-filters"'));
+  assert.equal(view.options.queryKey[1].city, 'Gdańsk');
 });

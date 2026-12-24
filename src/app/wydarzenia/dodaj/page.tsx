@@ -34,6 +34,7 @@ import { documentError, TicketDocumentField } from '@/app/bilety/TicketDocument'
 import { RecurrenceFields } from '@/components/events/RecurrenceFields';
 import { DEFAULT_IK_CARD_VARIANT, EventGraphicPicker, IkCardPreview } from '@/components/events/EventGraphicPicker';
 import { getErrorMessage } from '@/lib/api/client';
+import { defaultDonation, eventSubmission } from './eventSubmission';
 import { EventStepHelp } from './EventStepHelp';
 
 // Dynamic import for CKEditor (uses window)
@@ -617,8 +618,7 @@ export default function CreateEventPage() {
       ik_card_variant: DEFAULT_IK_CARD_VARIANT,
       tags: [],
       ticket_types: [],
-      make_donation: true,
-      donation_amount: 0,
+      ...defaultDonation,
       ai_poster_amount: 10,
     },
   });
@@ -654,10 +654,7 @@ export default function CreateEventPage() {
   const watchTicketTypes = watch('ticket_types');
   const watchTags = watch('tags');
 
-  // Calculate amount to pay
-  const amountToPay = watchNeedsPoster 
-    ? watchAiPosterAmount 
-    : (watchMakeDonation ? watchDonationAmount : 0);
+  const submission = eventSubmission(watchAll, publishesWithoutModeration);
 
   // Tag autocomplete
   useEffect(() => {
@@ -1096,12 +1093,9 @@ export default function CreateEventPage() {
       return;
     }
 
-    // Determine if payment is required
-    const paymentAmount = data.needs_poster 
-      ? data.ai_poster_amount 
-      : (data.make_donation ? data.donation_amount : 0);
-
-    if (paymentAmount > 0) {
+    const choice = eventSubmission(data, publishesWithoutModeration);
+    if (choice.kind === 'choose_donation') return;
+    if (choice.amount > 0) {
       // Create event with payment - redirect to Stripe
       createWithPaymentMutation.mutate(data);
     } else {
@@ -1424,7 +1418,7 @@ export default function CreateEventPage() {
         clearErrors('description');
         return true;
       case 7:
-        if (watchMakeDonation && watchDonationAmount <= 0 && !watchNeedsPoster) {
+        if (submission.kind === 'choose_donation') {
           toast.error('Wybierz kwotę darowizny przed przejściem do płatności.');
           return false;
         }
@@ -1519,7 +1513,7 @@ export default function CreateEventPage() {
     { id: 4, name: 'Lokalizacja', icon: MapPin },
     { id: 5, name: 'Uczestnicy', icon: Users },
     { id: 6, name: 'Opis', icon: FileText },
-    { id: 7, name: 'Wsparcie', icon: Heart },
+    { id: 7, name: 'Podsumowanie', icon: Check },
   ];
 
   const progressPercent = (currentStep / TOTAL_STEPS) * 100;
@@ -1714,6 +1708,7 @@ export default function CreateEventPage() {
                             key={amount}
                             type="button"
                             onClick={() => setValue('ai_poster_amount', amount)}
+                            aria-pressed={watchAiPosterAmount === amount}
                             className={`ai-image-price-btn px-6 py-3 rounded-xl border-2 ${
                               watchAiPosterAmount === amount ? 'selected' : ''
                             }`}
@@ -2788,13 +2783,12 @@ export default function CreateEventPage() {
                   <div className="space-y-6">
                     <h3 className="form-step-header text-amber-600" style={{ borderColor: '#ffc107' }}>
                       <Sparkles className="w-6 h-6" />
-                      Podsumowanie zapłaty za stworzenie plakatu
+                      Płatny projekt plakatu
                     </h3>
 
                     <p className="text-gray-600 text-center">
-                      Wybrałeś/aś opcję stworzenia plakatu wydarzenia przez naszych specjalistów. 
-                      Zostanie ona zrealizowana w ciągu 1 dnia roboczego. 
-                      Po dokonaniu płatności Twoje wydarzenie otrzyma status <strong>Oczekującego</strong>.
+                      Zespół IK przygotuje plakat w ciągu jednego dnia roboczego od wpłaty.
+                      Żeby dodać wydarzenie bez opłat, wróć do pierwszego kroku, odznacz projekt i wybierz Kartę IK lub własny plakat.
                     </p>
 
                     <div className="p-8 bg-gradient-to-br from-amber-50 to-white border-2 border-amber-300 rounded-2xl text-center">
@@ -2805,7 +2799,7 @@ export default function CreateEventPage() {
                     <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
                       <p className="text-sm text-blue-800">
                         <Info className="w-4 h-4 inline mr-1" />
-                        Po kliknięciu &quot;Przejdź do płatności&quot; formularz zostanie zapisany i zostaniesz przeniesiony/a do systemu płatności.
+                        Po zapisaniu formularza przejdziesz do płatności za projekt plakatu.
                       </p>
                     </div>
                   </div>
@@ -2813,16 +2807,16 @@ export default function CreateEventPage() {
                   <div className="space-y-6">
                     <h3 className="form-step-header">
                       <Heart className="w-6 h-6 text-red-500" />
-                      Wesprzyj Inicjatywę Katolicką
+                      Dobrowolne wsparcie
                     </h3>
 
                     <div className="p-6 bg-gradient-to-br from-red-50 to-white border border-red-200 rounded-2xl text-center">
                       <Heart className="w-12 h-12 text-red-500 mx-auto mb-4" />
                       <p className="text-gray-700 mb-2">
-                        Dziękujemy za dodanie wydarzenia! Twoje zaangażowanie pomaga budować społeczność wierzących.
+                        Dodanie wydarzenia z Kartą IK lub własnym plakatem jest bezpłatne.
                       </p>
                       <p className="text-gray-600">
-                        Możesz wesprzeć dalszy rozwój naszej platformy poprzez dobrowolną darowiznę.
+                        Jeśli chcesz, możesz wesprzeć rozwój portalu darowizną.
                       </p>
                     </div>
 
@@ -2839,23 +2833,24 @@ export default function CreateEventPage() {
 
                     {/* Donation Amounts */}
                     {watchMakeDonation && (
-                      <div className="space-y-4">
-                        <label className="block text-sm font-semibold text-gray-700 text-center">
-                          Wybierz kwotę darowizny:
-                        </label>
+                      <fieldset className="space-y-4">
+                        <legend className="w-full text-center text-sm font-semibold text-gray-700">
+                          Wybierz kwotę darowizny lub odznacz wsparcie, aby kontynuować bez wpłaty.
+                        </legend>
                         <div className="donation-options">
                           {DONATION_AMOUNTS.map((amount) => (
                             <button
                               key={amount}
                               type="button"
                               onClick={() => setValue('donation_amount', amount)}
+                              aria-pressed={watchDonationAmount === amount}
                               className={`donation-btn ${watchDonationAmount === amount ? 'selected' : ''}`}
                             >
                               {amount} zł
                             </button>
                           ))}
                         </div>
-                      </div>
+                      </fieldset>
                     )}
                   </div>
                 )}
@@ -2908,7 +2903,7 @@ export default function CreateEventPage() {
                   <div className="rounded-lg border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
                     {watchEventType === 'platform'
                       ? <p>Po zapisaniu wydarzenia poproś IK o zatwierdzenie sprzedawcy w Centrum sprzedaży biletów. Do Centrum wrócisz też z „Moich wydarzeń”.</p>
-                      : amountToPay > 0
+                      : submission.amount > 0
                       ? <p>Chcesz sprzedawać bilety przez IK? Po powrocie z płatności otwórz Centrum sprzedaży biletów w „Moich wydarzeniach”.</p>
                       : <label className="flex items-start gap-2 font-semibold">
                           <input type="checkbox" className="mt-1" checked={openTicketCenter}
@@ -2922,11 +2917,13 @@ export default function CreateEventPage() {
                 <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-lg flex gap-3">
                   <AlertCircle className="w-5 h-5 text-yellow-500 flex-shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-medium text-yellow-800">Przed opublikowaniem</p>
+                    <p className="font-medium text-yellow-800">Co dalej?</p>
                     <p className="text-sm text-yellow-700 mt-1">
-                      {publishesWithoutModeration
-                        ? 'Jako Zaufany Organizator publikujesz bez moderacji — wydarzenie pojawi się na portalu od razu po utworzeniu. Wydarzenia z zamówionym plakatem AI nadal sprawdza moderator.'
-                        : 'Po utworzeniu wydarzenie zostanie przesłane do weryfikacji. Otrzymasz powiadomienie gdy zostanie zaakceptowane.'}
+                      {watchNeedsPoster
+                        ? 'Po opłaceniu projektu plakatu wydarzenie trafi do sprawdzenia przed publikacją.'
+                        : publishesWithoutModeration
+                          ? 'Jako Zaufany Organizator publikujesz bez moderacji. Wydarzenie będzie widoczne od razu po utworzeniu.'
+                          : 'Zespół IK sprawdzi wydarzenie przed publikacją. Otrzymasz powiadomienie po akceptacji.'}
                     </p>
                   </div>
                 </div>
@@ -2934,11 +2931,11 @@ export default function CreateEventPage() {
             )}
 
             {/* Navigation Buttons */}
-            <div className="flex justify-between items-center mt-8 pt-6 border-t border-gray-200">
+            <div className={`flex justify-between mt-8 pt-6 border-t border-gray-200 ${currentStep === TOTAL_STEPS ? 'flex-col gap-3 sm:flex-row' : 'items-center'}`}>
               <button
                 type="button"
                 onClick={prevStep}
-                className={`nav-button prev-button ${currentStep === 1 ? 'invisible' : ''}`}
+                className={`nav-button prev-button justify-center ${currentStep === 1 ? 'invisible' : ''}`}
               >
                 <ChevronLeft className="w-5 h-5" />
                 Poprzedni krok
@@ -2953,23 +2950,16 @@ export default function CreateEventPage() {
                   Następny krok
                   <ChevronRight className="w-5 h-5" />
                 </button>
-              ) : amountToPay > 0 ? (
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="nav-button pay-button"
-                >
-                  <CreditCard className="w-5 h-5" />
-                  {isSubmitting ? 'Przetwarzanie...' : `Zapłać ${amountToPay} zł i dodaj wydarzenie`}
-                </button>
               ) : (
                 <button
                   type="submit"
-                  disabled={isSubmitting}
-                  className="nav-button submit-button"
+                  disabled={isSubmitting || submission.kind === 'choose_donation'}
+                  className={`nav-button justify-center disabled:opacity-60 ${submission.kind === 'free' ? 'submit-button' : 'pay-button'}`}
                 >
-                  <Check className="w-5 h-5" />
-                  {isSubmitting ? 'Tworzenie...' : 'Opublikuj wydarzenie'}
+                  {submission.kind === 'free'
+                    ? <Check className="w-5 h-5 shrink-0" aria-hidden />
+                    : <CreditCard className="w-5 h-5 shrink-0" aria-hidden />}
+                  {isSubmitting ? 'Przetwarzanie...' : submission.label}
                 </button>
               )}
             </div>
