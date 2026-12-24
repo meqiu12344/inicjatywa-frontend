@@ -47,7 +47,7 @@ test.describe('Strony publiczne @smoke', () => {
   test('nieistniejący adres zwraca stronę 404', async ({ page }) => {
     const response = await page.goto('/ta-strona-nie-istnieje-e2e');
     expect(response?.status()).toBe(404);
-    await expect(page.getByRole('heading', { name: 'Strona nie znaleziona' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Nie znaleziono strony' })).toBeVisible();
     await page.getByRole('link', { name: 'Strona główna' }).click();
     await expect(page).toHaveURL(`${E2E.baseURL}/`);
   });
@@ -55,7 +55,7 @@ test.describe('Strony publiczne @smoke', () => {
   test('nieistniejące wydarzenie zwraca 404', async ({ page }) => {
     const response = await page.goto('/wydarzenia/to-wydarzenie-nie-istnieje-e2e');
     expect(response?.status()).toBe(404);
-    await expect(page.getByRole('heading', { name: 'Strona nie znaleziona' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Nie znaleziono strony' })).toBeVisible();
   });
 
   test('pierwsze wydarzenie z wyszukiwarki otwiera stronę szczegółów', async ({ page }) => {

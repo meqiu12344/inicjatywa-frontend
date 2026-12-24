@@ -3,7 +3,8 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Heart, Loader2, AlertCircle, Clock } from 'lucide-react';
+import { LightPage, account, light } from '@/components/account/LightPage';
+import { ArrowLeft, Heart, Loader2, AlertCircle, Clock, RefreshCw } from 'lucide-react';
 import { getErrorMessage } from '@/lib/api/client';
 import { paymentsApi, type DonationConfirmation } from '@/lib/api/payments';
 
@@ -23,7 +24,7 @@ function DonationThanksContent() {
 
   const confirm = useCallback(async () => {
     if (!donationId || !sessionId) {
-      setState({ kind: 'error', message: 'Brakuje danych potwierdzenia — otwórz link, na który przekierował Cię Stripe.' });
+      setState({ kind: 'error', message: 'Brakuje danych potwierdzenia. Otwórz pełny link, na który przekierował Cię Stripe.' });
       return;
     }
     setState({ kind: 'loading' });
@@ -38,65 +39,61 @@ function DonationThanksContent() {
     void confirm();
   }, [confirm]);
 
+  const paid = state.kind === 'done' && state.donation.status === 'paid';
+  const heading = state.kind === 'error'
+    ? 'Nie udało się potwierdzić darowizny'
+    : state.kind === 'loading'
+      ? 'Potwierdzamy płatność…'
+      : paid ? 'Dziękujemy za wsparcie!' : 'Płatność jeszcze się przetwarza';
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 flex items-center justify-center px-4 py-16">
-      <div className="max-w-lg w-full bg-gray-800/60 border border-gray-700/50 rounded-2xl p-8 text-center">
+    <LightPage title={heading} art={state.kind === 'error' ? 'error' : paid ? 'donation' : 'waiting'} width="compact">
+      <div className={`${light.panel} ${light.stack}`}>
         {state.kind === 'loading' && (
-          <>
-            <Loader2 className="w-12 h-12 text-rose-400 mx-auto mb-4 animate-spin" />
-            <h1 className="text-2xl font-bold text-white">Potwierdzamy płatność…</h1>
-          </>
+          <p className={light.info} role="status">
+            <Loader2 className="animate-spin" size={20} aria-hidden="true" />
+            Sprawdzamy status wpłaty w Stripe.
+          </p>
         )}
-
-        {state.kind === 'done' && state.donation.status === 'paid' && (
-          <>
-            <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-gradient-to-br from-rose-500 to-pink-600 mb-6">
-              <Heart className="w-10 h-10 text-white" fill="currentColor" />
-            </div>
-            <h1 className="text-3xl font-bold text-white mb-3">Dziękujemy za wsparcie!</h1>
-            <p className="text-gray-300 mb-2">
-              Otrzymaliśmy Twoją darowiznę w wysokości{' '}
-              <strong className="text-white">{formatAmount(state.donation.amount)}</strong>.
+        {state.kind === 'done' && (paid ? (
+          <div className={light.stack} role="status">
+            <p className={light.success}>
+              <Heart size={20} className="mt-0.5" aria-hidden="true" />
+              <span>Otrzymaliśmy Twoją darowiznę w wysokości <strong>{formatAmount(state.donation.amount)}</strong>.</span>
             </p>
-            <p className="text-gray-400 text-sm">Pomagasz utrzymać portal bezpłatnym dla parafii i organizatorów.</p>
-          </>
-        )}
-
-        {state.kind === 'done' && state.donation.status !== 'paid' && (
-          <>
-            <Clock className="w-12 h-12 text-amber-400 mx-auto mb-4" />
-            <h1 className="text-2xl font-bold text-white mb-3">Płatność jeszcze się przetwarza</h1>
-            <p className="text-gray-300 mb-6">
-              Operator nie potwierdził jeszcze wpłaty {formatAmount(state.donation.amount)}. Zwykle trwa to chwilę.
-            </p>
-            <button type="button" onClick={() => void confirm()} className="text-rose-300 hover:underline">
-              Sprawdź ponownie
-            </button>
-          </>
-        )}
-
+            <p className={light.muted}>Pomagasz utrzymać bezpłatny dostęp do portalu dla parafii i organizatorów.</p>
+          </div>
+        ) : (
+          <p className={light.info} role="status">
+            <Clock size={20} className="mt-0.5" aria-hidden="true" />
+            Operator nie potwierdził jeszcze wpłaty {formatAmount(state.donation.amount)}. Zwykle trwa to chwilę.
+          </p>
+        ))}
         {state.kind === 'error' && (
-          <>
-            <AlertCircle className="w-12 h-12 text-red-400 mx-auto mb-4" />
-            <h1 className="text-2xl font-bold text-white mb-3">Nie udało się potwierdzić darowizny</h1>
-            <p className="text-gray-300 mb-6">{state.message}</p>
-            <button type="button" onClick={() => void confirm()} className="text-rose-300 hover:underline">
-              Spróbuj ponownie
-            </button>
-          </>
+          <div className={light.error} role="alert">
+            <AlertCircle size={20} className="mt-0.5" aria-hidden="true" />
+            <p>{state.message}</p>
+          </div>
         )}
-
-        <div className="mt-8">
-          <Link href="/" className="text-gray-400 hover:text-rose-400">← Wróć na stronę główną</Link>
+        <div className={light.actions}>
+          {donationId && sessionId && state.kind !== 'loading' && !paid && (
+            <button type="button" onClick={() => void confirm()} className={account.primary}>
+              <RefreshCw size={17} aria-hidden="true" />
+              {state.kind === 'error' ? 'Spróbuj ponownie' : 'Sprawdź ponownie'}
+            </button>
+          )}
+          <Link href="/" className={paid ? account.primary : account.secondary}>
+            <ArrowLeft size={17} aria-hidden="true" />Wróć na stronę główną
+          </Link>
         </div>
       </div>
-    </div>
+    </LightPage>
   );
 }
 
 export default function DonationThanksPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-gray-900" />}>
+    <Suspense fallback={<div className={light.loading} role="status"><Loader2 className="animate-spin" />Ładowanie…</div>}>
       <DonationThanksContent />
     </Suspense>
   );

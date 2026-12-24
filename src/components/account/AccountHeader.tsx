@@ -12,7 +12,12 @@ const sections = {
 
 type Section = keyof typeof sections;
 
-export function Illustration({ section, className = account.art }: { section: Section | 'password'; className?: string }) {
+type IllustrationProps = { className?: string } & (
+  | { section: Section | 'password'; children?: never }
+  | { section: 'custom'; children: ReactNode }
+);
+
+export function Illustration({ section, className = account.art, children }: IllustrationProps) {
   return (
     <svg aria-hidden="true" className={className} viewBox="0 0 480 174" fill="none">
       <circle cx="349" cy="85" r="52" fill="#ffda94" />
@@ -60,8 +65,12 @@ export function Illustration({ section, className = account.art }: { section: Se
             <path d="M321 79v40m8-40v40m7-40v40" />
           </g>
         )}
-        <circle cx="343" cy="122" r="24" fill="#ffcf70" />
-        <path d="m332 122 8 8 15-17" strokeWidth="4" />
+        {section === 'custom' ? children : (
+          <>
+            <circle cx="343" cy="122" r="24" fill="#ffcf70" />
+            <path d="m332 122 8 8 15-17" strokeWidth="4" />
+          </>
+        )}
       </g>
       <path d="M174 162q8-53 24-19 5-72 27 3m161-3q3-63 23-22 17-28 15 18" fill="#236d8b" />
       <path d="M88 174Q224 136 302 151T480 113V174" fill="#205d7d" />
