@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useState } from 'react';
-import { Menu, X, User, Calendar, Plus, LogIn, Facebook, Instagram, Youtube } from 'lucide-react';
+import { Menu, X, User, UserRound, CalendarDays, Ticket, Plus, LogIn, Facebook, Instagram, Youtube, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useAdminNotifications } from '@/hooks/useAdminNotifications';
 import { usePendingEventsNotifications } from '@/hooks/usePendingEventsNotifications';
@@ -17,6 +18,39 @@ const navigation = [
   { name: 'Kalendarz', href: '/kalendarz' },
   { name: 'Newsletter', href: '/newsletter' },
 ];
+
+function AccountLink({ href, icon: Icon, children, onClick }: {
+  href: string;
+  icon: LucideIcon;
+  children: string;
+  onClick?: () => void;
+}) {
+  const pathname = usePathname();
+  return (
+    <Link
+      href={href}
+      aria-current={pathname === href ? 'page' : undefined}
+      onClick={onClick}
+      className={clsx(
+        'flex items-center gap-2 px-4 font-medium text-primary-700 hover:bg-primary-50 aria-[current=page]:bg-primary-50',
+        onClick ? 'py-3 text-base rounded-lg' : 'py-2 text-sm',
+      )}
+    >
+      <Icon className="h-4 w-4 shrink-0" aria-hidden />
+      {children}
+    </Link>
+  );
+}
+
+function AccountLinks({ onClick }: { onClick?: () => void }) {
+  return (
+    <>
+      <AccountLink href="/profil" icon={UserRound} onClick={onClick}>Mój profil</AccountLink>
+      <AccountLink href="/moje-wydarzenia" icon={CalendarDays} onClick={onClick}>Moje wydarzenia</AccountLink>
+      <AccountLink href="/moje-bilety" icon={Ticket} onClick={onClick}>Moje bilety</AccountLink>
+    </>
+  );
+}
 
 export function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -131,24 +165,7 @@ export function Navbar() {
 
                   {/* Dropdown */}
                   <div className="absolute right-0 top-full mt-1 w-48 bg-white rounded-lg shadow-lg border border-slate-200 py-1 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
-                    <Link
-                      href="/profil"
-                      className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
-                    >
-                      Mój profil
-                    </Link>
-                    <Link
-                      href="/moje-wydarzenia"
-                      className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
-                    >
-                      Moje wydarzenia
-                    </Link>
-                    <Link
-                      href="/moje-bilety"
-                      className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
-                    >
-                      Moje bilety
-                    </Link>
+                    <AccountLinks />
                     {isOrganizer && (
                       <Link
                         href="/spolecznosc-organizatorow"
@@ -264,27 +281,7 @@ export function Navbar() {
                   Dodaj wydarzenie
                 </Link>
               )}
-              <Link
-                href="/profil"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block px-4 py-3 text-base text-slate-700 hover:bg-slate-50 rounded-lg"
-              >
-                Mój profil
-              </Link>
-              <Link
-                href="/moje-wydarzenia"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block px-4 py-3 text-base text-slate-700 hover:bg-slate-50 rounded-lg"
-              >
-                Moje wydarzenia
-              </Link>
-              <Link
-                href="/moje-bilety"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block px-4 py-3 text-base text-slate-700 hover:bg-slate-50 rounded-lg"
-              >
-                Moje bilety
-              </Link>
+              <AccountLinks onClick={() => setMobileMenuOpen(false)} />
               {isOrganizer && (
                 <Link
                   href="/spolecznosc-organizatorow"

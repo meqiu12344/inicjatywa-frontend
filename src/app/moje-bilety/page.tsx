@@ -1,5 +1,7 @@
 'use client';
 
+import { AccountHeader, account } from '@/components/account/AccountHeader';
+
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { entryEnded, entryWindowLabel, type EntryWindow } from '@/lib/gate/entryWindow';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -354,58 +356,58 @@ export default function MyTicketsPage() {
   const getOrderStatusConfig = (status: PendingOrder['status']) => {
     switch (status) {
       case 'pending':
-        return { text: 'Oczekuje na płatność', className: 'bg-amber-500/20 text-amber-300 border border-amber-500/30' };
+        return { text: 'Oczekuje na płatność', className: 'bg-amber-50 text-amber-800 border border-amber-200' };
       case 'processing':
-        return { text: 'Przetwarzanie', className: 'bg-blue-500/20 text-blue-300 border border-blue-500/30' };
+        return { text: 'Przetwarzanie', className: 'bg-blue-50 text-blue-800 border border-blue-200' };
       case 'failed':
-        return { text: 'Nieudane', className: 'bg-red-500/20 text-red-300 border border-red-500/30' };
+        return { text: 'Nieudane', className: 'bg-red-50 text-red-800 border border-red-200' };
       case 'cancelled':
-        return { text: 'Anulowane', className: 'bg-gray-500/20 text-gray-400 border border-gray-500/30' };
+        return { text: 'Anulowane', className: 'bg-slate-50 text-slate-600 border border-slate-200' };
       default:
-        return { text: status, className: 'bg-gray-500/20 text-gray-400 border border-gray-500/30' };
+        return { text: status, className: 'bg-slate-50 text-slate-600 border border-slate-200' };
     }
   };
 
   const getStatusConfig = (status: UserTicket['status']) => {
     switch (status) {
       case 'expired':
-        return { text: 'Wygasły', className: 'bg-gray-500/20 text-gray-400 border border-gray-500/30', icon: Clock };
+        return { text: 'Wygasły', className: 'bg-slate-50 text-slate-600 border border-slate-200', icon: Clock };
       case 'valid':
         return {
           text: 'Aktywny',
-          className: 'bg-green-500/20 text-green-400 border border-green-500/30',
+          className: 'bg-green-50 text-green-800 border border-green-200',
           icon: CheckCircle,
         };
       case 'used':
         return {
           text: 'Wykorzystany',
-          className: 'bg-gray-500/20 text-gray-400 border border-gray-500/30',
+          className: 'bg-slate-50 text-slate-600 border border-slate-200',
           icon: CheckCircle,
         };
       case 'cancelled':
         return {
           text: 'Anulowany',
-          className: 'bg-red-500/20 text-red-400 border border-red-500/30',
+          className: 'bg-red-50 text-red-800 border border-red-200',
           icon: XCircle,
         };
       case 'dispute_hold':
-        return { text: 'Wejście wstrzymane', className: 'bg-amber-500/20 text-amber-300 border border-amber-500/30', icon: AlertCircle };
+        return { text: 'Wejście wstrzymane', className: 'bg-amber-50 text-amber-800 border border-amber-200', icon: AlertCircle };
       case 'refund_pending':
         return {
           text: 'Bilet zablokowany',
-          className: 'bg-amber-500/20 text-amber-300 border border-amber-500/30',
+          className: 'bg-amber-50 text-amber-800 border border-amber-200',
           icon: Clock,
         };
       case 'refunded':
         return {
           text: 'Unieważniony',
-          className: 'bg-amber-500/20 text-amber-400 border border-amber-500/30',
+          className: 'bg-amber-50 text-amber-800 border border-amber-200',
           icon: AlertCircle,
         };
       default:
         return {
           text: 'Nieznany',
-          className: 'bg-gray-500/20 text-gray-400 border border-gray-500/30',
+          className: 'bg-slate-50 text-slate-600 border border-slate-200',
           icon: AlertCircle,
         };
     }
@@ -422,22 +424,11 @@ export default function MyTicketsPage() {
     });
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-gray-900 via-gray-900 to-gray-950 py-8 md:py-12">
-      <div className="container mx-auto px-4 max-w-6xl">
-        {/* Header */}
-        <div className="mb-8">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="p-2 bg-amber-500/20 rounded-lg">
-              <Ticket className="w-6 h-6 text-amber-500" />
-            </div>
-            <h1 className="text-3xl md:text-4xl font-bold text-white">Moje bilety</h1>
-          </div>
-          <p className="text-gray-400 ml-14">
-            Zarządzaj swoimi biletami na wydarzenia
-          </p>
-        </div>
+    <div className={account.page}>
+      <div className={account.wrap}>
+        <AccountHeader section="tickets" />
 
-        {activeTab !== 'pending' && <TicketSync sync={sync} dark />}
+        {activeTab !== 'pending' && <TicketSync sync={sync} />}
         {activeTab !== 'pending' && latePayments.length > 0 && (
           <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
             {latePayments.map(order => (
@@ -446,37 +437,21 @@ export default function MyTicketsPage() {
           </div>
         )}
 
-        {/* Tabs */}
-        <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 mb-6 overflow-hidden">
-          <nav aria-label="Widok biletów" className="grid grid-cols-2 md:grid-cols-4">
+        <div className={[account.panel, 'mb-5'].join(' ')}>
+          <nav aria-label="Widok biletów" className={account.tabs}>
             {[
               { id: 'upcoming', label: 'Nadchodzące i trwające', count: counts.upcoming },
               { id: 'pending', label: 'Oczekujące', count: counts.pending },
               { id: 'past', label: 'Historia', count: counts.past },
               { id: 'all', label: 'Wszystkie', count: counts.all },
-            ].map((tab, index) => (
+            ].map((tab) => (
               <button
                 key={tab.id}
                 aria-pressed={activeTab === tab.id}
                 onClick={() => setActiveTab(tab.id as FullTabType)}
-                className={`
-                  px-1 md:px-3 py-4 text-sm md:text-base font-medium transition-all duration-200
-                  ${index !== 0 ? 'border-l border-gray-700/50' : ''}
-                  ${
-                    activeTab === tab.id
-                      ? 'bg-amber-500/20 text-amber-400 border-b-2 border-amber-500'
-                      : 'text-gray-400 hover:text-white hover:bg-gray-700/30'
-                  }
-                `}
               >
-                <span>{tab.label}</span>{' '}
-                <span
-                  className={`ml-2 px-2 py-0.5 rounded-full text-xs font-semibold ${
-                    activeTab === tab.id
-                      ? 'bg-amber-500/30 text-amber-300'
-                      : 'bg-gray-700 text-gray-400'
-                  }`}
-                >
+                <span>{tab.label}</span>
+                <span className={account.count}>
                   {(tab.id === 'pending' ? pendingError : isError || (pendingError && tab.id !== 'upcoming')) ? '—' : tab.count}
                 </span>
               </button>
@@ -485,14 +460,14 @@ export default function MyTicketsPage() {
         </div>
 
         {showHistory && pendingError && (
-          <div className="mb-6 rounded-2xl border border-red-400/40 p-5 text-red-100" role="alert">
+          <div className="mb-6 rounded-2xl border border-red-200 bg-red-50 p-5 text-red-800" role="alert">
             Nie udało się sprawdzić historii wpłat bez biletu.{' '}
             <button type="button" className="underline" onClick={() => refetchPending()}>Spróbuj ponownie</button>
           </div>
         )}
         {showHistory && closedPayments.length > 0 && (
           <section aria-label="Wpłaty bez biletu" className="mb-6 space-y-3">
-            <h2 className="text-lg font-semibold text-slate-100">Wpłaty bez biletu</h2>
+            <h2 className="text-lg font-semibold text-slate-700">Wpłaty bez biletu</h2>
             <div className="grid gap-4 lg:grid-cols-2">
               {closedPayments.map(order => <LatePaymentNotice key={order.order_number} order={order} variant="card" />)}
             </div>
@@ -501,9 +476,9 @@ export default function MyTicketsPage() {
 
         {/* Tickets List */}
         {sync.offline && (activeTab === 'pending' || !tickets) ? (
-          <p role="status" className="text-slate-300">Połącz się z internetem, aby sprawdzić aktualną listę.</p>
+          <p role="status" className="text-slate-700">Połącz się z internetem, aby sprawdzić aktualną listę.</p>
         ) : (activeTab === 'pending' ? pendingError : isError) ? (
-          <div role="alert" className="rounded-2xl border border-red-400/40 p-6 text-red-100">
+          <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-800">
             <p>{activeTab === 'pending' ? 'Nie udało się pobrać oczekujących zamówień.' : 'Nie udało się pobrać biletów.'}</p>
             <button type="button" className="mt-3 font-semibold underline"
               onClick={() => activeTab === 'pending' ? refetchPending() : refetch()}>Spróbuj ponownie</button>
@@ -514,14 +489,14 @@ export default function MyTicketsPage() {
               {[...Array(3)].map((_, i) => (
                 <div
                   key={i}
-                  className="bg-gray-800/50 rounded-2xl p-5 animate-pulse border border-gray-700/50"
+                  className="bg-white rounded-2xl p-5 animate-pulse border border-slate-200"
                 >
-                  <div className="flex gap-4">
-                    <div className="w-24 h-24 bg-gray-700 rounded-xl" />
+                  <div className="flex gap-3 sm:gap-4">
+                    <div className="w-24 h-24 bg-slate-100 rounded-xl" />
                     <div className="flex-1">
-                      <div className="h-5 bg-gray-700 rounded w-3/4 mb-3" />
-                      <div className="h-4 bg-gray-700 rounded w-1/2 mb-2" />
-                      <div className="h-4 bg-gray-700 rounded w-1/3" />
+                      <div className="h-5 bg-slate-100 rounded w-3/4 mb-3" />
+                      <div className="h-4 bg-slate-100 rounded w-1/2 mb-2" />
+                      <div className="h-4 bg-slate-100 rounded w-1/3" />
                     </div>
                   </div>
                 </div>
@@ -542,48 +517,48 @@ export default function MyTicketsPage() {
                 return (
                   <div
                     key={order.order_number}
-                    className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 overflow-hidden"
+                    className={account.panel}
                   >
-                    <div className="p-5">
-                      <div className="flex gap-4">
-                        <div className="w-24 h-24 rounded-xl overflow-hidden bg-gray-700 flex-shrink-0 relative">
+                    <div className="flex flex-col flex-1 p-4 sm:p-5">
+                      <div className="flex gap-3 sm:gap-4">
+                        <div className="w-16 h-24 sm:w-24 sm:h-28 rounded-xl overflow-hidden bg-slate-100 flex-shrink-0 relative">
                           {order.event.image_url ? (
                             <img
                               src={order.event.image_url}
                               alt={order.event.title}
-                              className="w-full h-full object-cover"
+                              className="w-full h-full object-contain"
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-gray-700 to-gray-800">
-                              <Ticket className="w-8 h-8 text-gray-500" />
+                            <div className="w-full h-full flex items-center justify-center bg-sky-50">
+                              <Ticket className="w-8 h-8 text-sky-700" />
                             </div>
                           )}
                         </div>
 
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2 mb-2">
-                            <h3 className="font-semibold text-white line-clamp-2 leading-tight">
+                            <h3 className="text-lg font-semibold text-slate-900 line-clamp-2 leading-tight">
                               {order.event.title}
                             </h3>
                           </div>
 
                           <div className="space-y-1.5">
-                            <div className="flex items-center gap-2 text-sm text-gray-400">
-                              <Calendar className="w-4 h-4 text-amber-500/70" />
+                            <div className="flex items-center gap-2 text-sm text-slate-600">
+                              <Calendar className="w-4 h-4 text-sky-700" />
                               <span>
                                 {ticketStartLabel(order.event)}
                               </span>
                             </div>
                             {order.event.location && (
-                              <div className="flex items-center gap-2 text-sm text-gray-400">
-                                <MapPin className="w-4 h-4 text-amber-500/70" />
+                              <div className="flex items-center gap-2 text-sm text-slate-600">
+                                <MapPin className="w-4 h-4 text-sky-700" />
                                 <span className="line-clamp-1">
                                   {order.event.location.name}, {order.event.location.city}
                                 </span>
                               </div>
                             )}
-                            <div className="flex items-center gap-2 text-sm text-gray-400">
-                              <Ticket className="w-4 h-4 text-amber-500/70" />
+                            <div className="flex items-center gap-2 text-sm text-slate-600">
+                              <Ticket className="w-4 h-4 text-sky-700" />
                               <span>
                                 {Object.entries(ticketCounts)
                                   .map(([name, count]) => `${name} × ${count}`)
@@ -594,9 +569,9 @@ export default function MyTicketsPage() {
                         </div>
                       </div>
 
-                      <p className="mt-3 break-words text-sm text-gray-300">{order.order_number} · {formatPln(order.total)}</p>
-                      <PendingOrderActions order={order} dark />
-                      <div className="mt-4 pt-4 border-t border-gray-700/50 flex flex-wrap items-center justify-between gap-3">
+                      <p className="mt-3 break-words text-sm text-slate-700">{order.order_number} · {formatPln(order.total)}</p>
+                      <div className="mt-3"><PendingOrderActions order={order} /></div>
+                      <div className="mt-4 pt-4 border-t border-dashed border-slate-300 flex flex-wrap items-center justify-between gap-3">
                         <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ${statusConfig.className}`}>
                           <Clock className="w-3.5 h-3.5" />
                           {statusConfig.text}
@@ -604,7 +579,7 @@ export default function MyTicketsPage() {
                         <div className="flex items-center gap-2">
                           <Link
                             href={`/bilety/zamowienie/${order.order_number}`}
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-700/50 hover:bg-gray-700 text-gray-300 rounded-lg text-sm font-medium transition-colors"
+                            className={account.secondary}
                           >
                             <Eye className="w-4 h-4" />
                             Szczegóły
@@ -617,12 +592,12 @@ export default function MyTicketsPage() {
               })}
             </div>
           ) : (
-            <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 p-12 text-center">
-              <div className="w-20 h-20 mx-auto mb-6 rounded-full bg-gray-700/50 flex items-center justify-center">
-                <Clock className="w-10 h-10 text-gray-500" />
+            <div className={[account.panel, account.empty].join(' ')}>
+              <div>
+                <Clock className="w-8 h-8" />
               </div>
-              <h3 className="text-xl font-semibold text-white mb-2">Brak oczekujących zamówień</h3>
-              <p className="text-gray-400 max-w-md mx-auto">
+              <h3>Brak oczekujących zamówień</h3>
+              <p className="text-slate-600 max-w-md mx-auto">
                 Nie masz aktualnie zamówień oczekujących na płatność.
               </p>
             </div>
@@ -632,14 +607,14 @@ export default function MyTicketsPage() {
             {[...Array(4)].map((_, i) => (
               <div
                 key={i}
-                className="bg-gray-800/50 rounded-2xl p-5 animate-pulse border border-gray-700/50"
+                className="bg-white rounded-2xl p-5 animate-pulse border border-slate-200"
               >
-                <div className="flex gap-4">
-                  <div className="w-24 h-24 bg-gray-700 rounded-xl" />
+                <div className="flex gap-3 sm:gap-4">
+                  <div className="w-24 h-24 bg-slate-100 rounded-xl" />
                   <div className="flex-1">
-                    <div className="h-5 bg-gray-700 rounded w-3/4 mb-3" />
-                    <div className="h-4 bg-gray-700 rounded w-1/2 mb-2" />
-                    <div className="h-4 bg-gray-700 rounded w-1/3" />
+                    <div className="h-5 bg-slate-100 rounded w-3/4 mb-3" />
+                    <div className="h-4 bg-slate-100 rounded w-1/2 mb-2" />
+                    <div className="h-4 bg-slate-100 rounded w-1/3" />
                   </div>
                 </div>
               </div>
@@ -647,7 +622,7 @@ export default function MyTicketsPage() {
           </div>
         ) : paginatedTickets.length > 0 ? (
           <>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className={account.wallet}>
               {paginatedTickets.map((ticket) => {
                 const isUpcoming = belongsInUpcoming(ticket);
                 const statusConfig = getStatusConfig(ticket.status === 'valid' && entryEnded(ticket.event) ? 'expired' : ticket.status);
@@ -656,61 +631,54 @@ export default function MyTicketsPage() {
                 return (
                   <div
                     key={ticket.id}
-                    className={`
-                      bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 
-                      overflow-hidden transition-all duration-300
-                      ${isUpcoming ? 'hover:border-amber-500/50 hover:shadow-lg hover:shadow-amber-500/10' : 'opacity-70'}
-                    `}
+                    className={[account.panel, 'overflow-hidden flex flex-col'].join(' ')}
                   >
-                    <div className="p-5">
-                      <div className="flex gap-4">
+                    <div className="flex flex-col flex-1 p-4 sm:p-5">
+                      <div className="flex gap-3 sm:gap-4">
                         {/* Event Image */}
-                        <div className="w-24 h-24 rounded-xl overflow-hidden bg-gray-700 flex-shrink-0 relative">
+                        <div className="w-16 h-24 sm:w-24 sm:h-28 rounded-xl overflow-hidden bg-slate-100 flex-shrink-0 relative">
                           {ticket.event.image_url ? (
                             <img
                               src={ticket.event.image_url}
                               alt={ticket.event.title}
-                              className="w-full h-full object-cover"
+                              className="w-full h-full object-contain"
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-gray-700 to-gray-800">
-                              <Ticket className="w-8 h-8 text-gray-500" />
+                            <div className="w-full h-full flex items-center justify-center bg-sky-50">
+                              <Ticket className="w-8 h-8 text-sky-700" />
                             </div>
-                          )}
-                          {isUpcoming && (
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
                           )}
                         </div>
 
                         {/* Ticket Info */}
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2 mb-2">
-                            <h3 className="font-semibold text-white line-clamp-2 leading-tight">
+                            <h3 className="text-lg font-semibold text-slate-900 line-clamp-2 leading-tight">
                               {ticket.event.title}
                             </h3>
                           </div>
 
                           <div className="space-y-1.5">
-                            <div className="flex items-center gap-2 text-sm text-gray-400">
-                              <Calendar className="w-4 h-4 text-amber-500/70" />
+                            <div className="flex items-center gap-2 text-sm text-slate-600">
+                              <Calendar className="w-4 h-4 text-sky-700" />
                               <span>
                                 {ticketStartLabel(ticket.event)}
                               </span>
                             </div>
                             {ticket.event.location && (
-                              <div className="flex items-center gap-2 text-sm text-gray-400">
-                                <MapPin className="w-4 h-4 text-amber-500/70" />
+                              <div className="flex items-center gap-2 text-sm text-slate-600">
+                                <MapPin className="w-4 h-4 text-sky-700" />
                                 <span className="line-clamp-1">
                                   {ticket.event.location.name}, {ticket.event.location.city}
                                 </span>
                               </div>
                             )}
-                            <div className="flex items-center gap-2 text-sm text-gray-400">
-                              <Ticket className="w-4 h-4 text-amber-500/70" />
+                            <div className="flex items-center gap-2 text-sm text-slate-600">
+                              <Ticket className="w-4 h-4 text-sky-700" />
                               <span>
                                 {ticket.ticket_type.name}
                                 {ticket.quantity && ticket.quantity > 1 && (
-                                  <span className="ml-1 text-amber-400">× {ticket.quantity}</span>
+                                  <span className="ml-1 text-amber-800">× {ticket.quantity}</span>
                                 )}
                               </span>
                             </div>
@@ -719,23 +687,23 @@ export default function MyTicketsPage() {
                       </div>
 
                       {ticket.status === 'dispute_hold' ? (
-                        <p role="status" className="mt-3 text-sm text-amber-200">{DISPUTE_HOLD_MESSAGE}</p>
+                        <p role="status" className="mt-3 text-sm text-amber-900">{DISPUTE_HOLD_MESSAGE}</p>
                       ) : (
                         <>
-                          <TicketDocumentNotice name={ticket.ticket_type.required_document} dark />
-                          <RefundNotice value={ticket} dark />
+                          <TicketDocumentNotice name={ticket.ticket_type.required_document} />
+                          <RefundNotice value={ticket} />
                         </>
                       )}
-                      <div className="mt-3 flex flex-wrap gap-3 text-sm text-amber-300">
+                      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-medium text-sky-800">
                         <Link className="hover:underline" href={`/bilety/${ticket.ticket_code}`}>Szczegóły biletu</Link>
                         <Link className="hover:underline" href={`/bilety/zamowienie/${ticket.order_number}`}>Szczegóły zamówienia</Link>
                       </div>
-                      {isUpcoming && ticket.status !== 'dispute_hold' && <p className="text-sm text-slate-300">{entryWindowLabel(ticket.event)}</p>}
+                      {isUpcoming && ticket.status !== 'dispute_hold' && <p className="mt-1 text-sm text-slate-700">{entryWindowLabel(ticket.event)}</p>}
                       {ticket.status === 'used' && warsawTime(ticket.used_at) && (
-                        <p className="mt-2 text-sm text-gray-300">Wejście {warsawTime(ticket.used_at)} (czas polski)</p>
+                        <p className="mt-2 text-sm text-slate-700">Wejście {warsawTime(ticket.used_at)} (czas polski)</p>
                       )}
                       {/* Status and Actions */}
-                      <div className="mt-4 pt-4 border-t border-gray-700/50 flex flex-wrap items-center justify-between gap-3">
+                      <div className="mt-4 pt-4 border-t border-dashed border-slate-300 flex flex-wrap items-center justify-between gap-3">
                         <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ${statusConfig.className}`}>
                           <StatusIcon className="w-3.5 h-3.5" />
                           {sync.offline && ticket.status === 'valid' ? 'Do sprawdzenia' : statusConfig.text}
@@ -750,10 +718,10 @@ export default function MyTicketsPage() {
                                   e.stopPropagation();
                                   if (await checkQr(ticket)) setSelectedCode(ticket.ticket_code);
                                 }}
-                                className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 rounded-lg text-sm font-medium transition-colors"
+                                className={account.primary}
                               >
                                 <QrCode className="w-4 h-4" />
-                                <span className="hidden sm:inline">Kod QR</span>
+                                <span>Kod QR</span>
                               </button>
                               <button
                                 aria-label="Pobierz bilet"
@@ -761,10 +729,10 @@ export default function MyTicketsPage() {
                                   e.stopPropagation();
                                   handleDownloadTicket(ticket);
                                 }}
-                                className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-700/50 hover:bg-gray-700 text-gray-300 rounded-lg text-sm font-medium transition-colors"
+                                className={account.secondary}
                               >
                                 <Download className="w-4 h-4" />
-                                <span className="hidden sm:inline">Pobierz bilet</span>
+                                <span>Pobierz bilet</span>
                               </button>
                             </>
                           )}
@@ -773,21 +741,14 @@ export default function MyTicketsPage() {
                               href={`/bilety/zwrot/${ticket.order_number}`}
                               onClick={e => e.stopPropagation()}
                               aria-label="Zwróć zamówienie"
-                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-red-500/20 hover:bg-red-500/30 text-red-300"
+                              className={account.danger}
                             >
                               <RotateCcw className="w-4 h-4" />
-                              <span className="hidden sm:inline">Zwróć zamówienie</span>
+                              <span>Zwróć zamówienie</span>
                             </Link>
                           )}
                         </div>
                       </div>
-                    </div>
-
-                    {/* Ticket Perforation Effect */}
-                    <div className="relative h-5 bg-gray-900/50">
-                      <div className="absolute inset-x-0 top-0 h-px bg-gray-700/50 border-t border-dashed border-gray-600/50" />
-                      <div className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 bg-gray-900 rounded-full" />
-                      <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-5 h-5 bg-gray-900 rounded-full" />
                     </div>
                   </div>
                 );
@@ -796,11 +757,11 @@ export default function MyTicketsPage() {
 
             {/* Pagination */}
             {totalPages > 1 && (
-              <div className="mt-8 flex items-center justify-center gap-2">
+              <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
                 <button
                   onClick={() => setCurrentPage(visiblePage - 1)}
                   disabled={visiblePage === 1}
-                  className="p-2 rounded-lg bg-gray-800/50 border border-gray-700/50 text-gray-400 hover:text-white hover:bg-gray-700/50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-sky-800 hover:bg-sky-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </button>
@@ -814,8 +775,8 @@ export default function MyTicketsPage() {
                         w-10 h-10 rounded-lg font-medium transition-colors
                         ${
                           visiblePage === page
-                            ? 'bg-amber-500 text-gray-900'
-                            : 'bg-gray-800/50 border border-gray-700/50 text-gray-400 hover:text-white hover:bg-gray-700/50'
+                            ? 'bg-sky-700 text-white'
+                            : 'bg-white border border-slate-200 text-slate-600 hover:text-sky-800 hover:bg-sky-100'
                         }
                       `}
                     >
@@ -827,7 +788,7 @@ export default function MyTicketsPage() {
                 <button
                   onClick={() => setCurrentPage(visiblePage + 1)}
                   disabled={visiblePage === totalPages}
-                  className="p-2 rounded-lg bg-gray-800/50 border border-gray-700/50 text-gray-400 hover:text-white hover:bg-gray-700/50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-sky-800 hover:bg-sky-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   <ChevronRight className="w-5 h-5" />
                 </button>
@@ -835,15 +796,15 @@ export default function MyTicketsPage() {
             )}
           </>
         ) : showHistory && isPendingLoading ? (
-          <p role="status" className="text-slate-300">Sprawdzamy historię wpłat…</p>
+          <p role="status" className="text-slate-700">Sprawdzamy historię wpłat…</p>
         ) : (latePayments.length > 0 && activeTab !== 'past') || (showHistory && (closedPayments.length > 0 || pendingError)) ? null : (
           /* Empty State */
-          <div className="bg-gray-800/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 p-12 text-center">
-            <div className="w-20 h-20 mx-auto mb-6 rounded-full bg-gray-700/50 flex items-center justify-center">
-              <Ticket className="w-10 h-10 text-gray-500" />
+          <div className={[account.panel, account.empty].join(' ')}>
+            <div>
+              <Ticket className="w-8 h-8" />
             </div>
-            <h3 className="text-xl font-semibold text-white mb-2">Brak biletów</h3>
-            <p className="text-gray-400 mb-8 max-w-md mx-auto">
+            <h3>Brak biletów</h3>
+            <p className="text-slate-600 mb-8 max-w-md mx-auto">
               {activeTab === 'upcoming'
                 ? 'Nie masz biletów na nadchodzące wydarzenia. Wykorzystane i zwrócone bilety znajdziesz w historii.'
                 : activeTab === 'past'
@@ -852,7 +813,7 @@ export default function MyTicketsPage() {
             </p>
             <Link
               href="/"
-              className="inline-flex items-center gap-2 px-6 py-3 bg-amber-500 hover:bg-amber-600 text-gray-900 font-semibold rounded-xl transition-colors"
+              className={account.primary}
             >
               <Eye className="w-5 h-5" />
               Przeglądaj wydarzenia
@@ -863,28 +824,28 @@ export default function MyTicketsPage() {
         {/* QR Code Modal */}
         {selectedTicket && (
           <div
-            className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50"
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4 z-50"
             onClick={() => setSelectedCode(null)}
           >
             <div
-              className="bg-gray-800 rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto border border-gray-700"
+              className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto border border-slate-200"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Modal Header */}
-              <div className="sticky top-0 bg-gray-800 border-b border-gray-700 px-6 py-4 flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-white">Kod QR biletu</h2>
+              <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+                <h2 className="text-lg font-semibold text-slate-900">Kod QR biletu</h2>
                 <button
                   onClick={() => setSelectedCode(null)}
                   aria-label="Zamknij podgląd biletu"
-                  className="p-2 hover:bg-gray-700 rounded-full text-gray-400 hover:text-white transition-colors"
+                  className="p-2 hover:bg-sky-100 rounded-full text-slate-600 hover:text-sky-800 transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
               {/* QR Code Section */}
-              <div className="px-3 py-6 sm:px-6 bg-gradient-to-b from-amber-500/10 to-transparent flex flex-col items-center">
-                <TicketSync sync={sync} dark />
+              <div className="px-3 py-6 sm:px-6 bg-gradient-to-b from-sky-50 to-transparent flex flex-col items-center">
+                <TicketSync sync={sync} />
                 {qrPayload ? (
                   <>
                     <div className="max-w-full bg-white p-1 rounded-xl shadow-xl">
@@ -892,22 +853,22 @@ export default function MyTicketsPage() {
                         <img src={qr.url} alt="Kod QR biletu" width={276} height={276} className="h-auto max-w-full" />
                       ) : (
                         <div className="w-[276px] max-w-full aspect-square flex flex-col items-center justify-center bg-gray-100 rounded-xl text-center px-4">
-                          <QrCode className="w-16 h-16 text-gray-400 mb-3" />
-                          <div className="text-xs text-gray-500">Generowanie kodu...</div>
+                          <QrCode className="w-16 h-16 text-slate-600 mb-3" />
+                          <div className="text-xs text-slate-500">Generowanie kodu...</div>
                         </div>
                       )}
                     </div>
                     <div className="mt-4 text-center">
-                      <p className="text-gray-400 text-sm mb-1">Kod biletu</p>
-                      <p className="text-amber-400 font-mono font-bold text-lg tracking-wider">
+                      <p className="text-slate-600 text-sm mb-1">Kod biletu</p>
+                      <p className="text-sky-900 break-all font-mono font-bold text-lg tracking-wider">
                         {selectedTicket.ticket_code}
                       </p>
                     </div>
-                    <p className="text-slate-300 text-sm mt-4 text-center">Pokaż ten kod przy wejściu na wydarzenie</p>
+                    <p className="text-slate-700 text-sm mt-4 text-center">Pokaż ten kod przy wejściu na wydarzenie</p>
                   </>
                 ) : sync.current ? (
-                  <div className="text-center text-slate-200" role="status">
-                    {selectedTicket.status !== 'dispute_hold' && <RefundNotice value={selectedTicket} dark />}
+                  <div className="text-center text-slate-700" role="status">
+                    {selectedTicket.status !== 'dispute_hold' && <RefundNotice value={selectedTicket} />}
                     {selectedTicket.status === 'dispute_hold' ? DISPUTE_HOLD_MESSAGE :
                       selectedTicket.status === 'used' ? 'Bilet wykorzystany' :
                       entryEnded(selectedTicket.event) ? 'Bilet wygasł' : 'Kod QR jest niedostępny.'}
@@ -918,23 +879,23 @@ export default function MyTicketsPage() {
               {/* Event Info */}
               <div className="p-6 space-y-4">
                 <div>
-                  <h3 className="font-semibold text-white text-lg leading-tight">
+                  <h3 className="font-semibold text-slate-900 text-lg leading-tight">
                     {selectedTicket.event.title}
                   </h3>
                 </div>
 
                 <div className="space-y-3">
-                  <div className="flex items-center gap-3 text-gray-300">
-                    <div className="p-2 bg-amber-500/20 rounded-lg">
-                      <Calendar className="w-4 h-4 text-amber-500" />
+                  <div className="flex items-center gap-3 text-slate-700">
+                    <div className="p-2 bg-sky-50 rounded-lg">
+                      <Calendar className="w-4 h-4 text-sky-700" />
                     </div>
                     <span>{ticketStartLabel(selectedTicket.event)}</span>
                   </div>
-                  {selectedTicket.status !== 'dispute_hold' && <p className="text-sm text-slate-300">{entryWindowLabel(selectedTicket.event)}</p>}
+                  {selectedTicket.status !== 'dispute_hold' && <p className="text-sm text-slate-700">{entryWindowLabel(selectedTicket.event)}</p>}
                   {selectedTicket.event.location && (
-                    <div className="flex items-center gap-3 text-gray-300">
-                      <div className="p-2 bg-amber-500/20 rounded-lg">
-                        <MapPin className="w-4 h-4 text-amber-500" />
+                    <div className="flex items-center gap-3 text-slate-700">
+                      <div className="p-2 bg-sky-50 rounded-lg">
+                        <MapPin className="w-4 h-4 text-sky-700" />
                       </div>
                       <span>
                         {selectedTicket.event.location.name}, {selectedTicket.event.location.city}
@@ -943,26 +904,26 @@ export default function MyTicketsPage() {
                   )}
                 </div>
 
-                <div className="border-t border-gray-700 pt-4 space-y-2">
+                <div className="border-t border-slate-200 pt-4 space-y-2">
                   <div className="flex justify-between text-sm">
-                    <span className="text-gray-400">Typ biletu</span>
-                    <span className="text-white font-medium">{selectedTicket.ticket_type.name}</span>
+                    <span className="text-slate-600">Typ biletu</span>
+                    <span className="text-slate-900 font-medium">{selectedTicket.ticket_type.name}</span>
                   </div>
-                  {selectedTicket.status !== 'dispute_hold' && <TicketDocumentNotice name={selectedTicket.ticket_type.required_document} dark />}
+                  {selectedTicket.status !== 'dispute_hold' && <TicketDocumentNotice name={selectedTicket.ticket_type.required_document} />}
                   {selectedTicket.quantity && selectedTicket.quantity > 1 && (
                     <div className="flex justify-between text-sm">
-                      <span className="text-gray-400">Ilość</span>
-                      <span className="text-white font-medium">{selectedTicket.quantity}</span>
+                      <span className="text-slate-600">Ilość</span>
+                      <span className="text-slate-900 font-medium">{selectedTicket.quantity}</span>
                     </div>
                   )}
                   <div className="flex justify-between text-sm">
-                    <span className="text-gray-400">Data zakupu</span>
-                    <span className="text-right text-white font-medium">
+                    <span className="text-slate-600">Data zakupu</span>
+                    <span className="text-right text-slate-900 font-medium">
                       {warsawTime(selectedTicket.purchase_date) && `${warsawTime(selectedTicket.purchase_date)} (czas polski)`}
                     </span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span className="text-gray-400">Status</span>
+                    <span className="text-slate-600">Status</span>
                     <span className={`font-medium ${getStatusConfig(selectedTicket.status).className} px-2 py-0.5 rounded-full text-xs`}>
                       {!sync.current ? 'Do sprawdzenia' : entryEnded(selectedTicket.event) && selectedTicket.status === 'valid'
                         ? 'Wygasły' : getStatusConfig(selectedTicket.status).text}
@@ -971,10 +932,10 @@ export default function MyTicketsPage() {
                 </div>
 
                 {/* Action Buttons */}
-                <div className="flex flex-col sm:flex-row gap-3 pt-4">
+                <div className="flex flex-col gap-3 pt-4">
                   {qrPayload && <button
                     onClick={() => handleDownloadTicket(selectedTicket)}
-                    className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-amber-500 hover:bg-amber-600 text-gray-900 font-semibold rounded-xl transition-colors"
+                    className={account.primary}
                   >
                     <Download className="w-5 h-5" />
                     Pobierz bilet
@@ -982,7 +943,7 @@ export default function MyTicketsPage() {
                   {canRefund(selectedTicket) && (
                     <Link
                       href={`/bilety/zwrot/${selectedTicket.order_number}`}
-                      className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-red-500/20 hover:bg-red-500/30 text-red-200 font-semibold rounded-xl transition-colors"
+                      className={account.danger}
                     >
                       <RotateCcw className="w-5 h-5" />
                       Zwróć zamówienie
@@ -990,7 +951,7 @@ export default function MyTicketsPage() {
                   )}
                   <button
                     onClick={() => setSelectedCode(null)}
-                    className="px-4 py-3 bg-gray-700 hover:bg-gray-600 text-white font-medium rounded-xl transition-colors"
+                    className={account.secondary}
                   >
                     Zamknij
                   </button>

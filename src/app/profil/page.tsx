@@ -1,11 +1,13 @@
 'use client';
+
+import { AccountHeader, account } from '@/components/account/AccountHeader';
 import { isPayoutPilot, payoutHistoryOnly, TICKET_PILOT_ORIGIN, TICKET_SALES_ENABLED, type OrganizerPayouts } from '@/lib/ticketSales';
 
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
-import { 
-  User, Mail, Camera, LogOut, Trash2, Eye, EyeOff, Key, 
+import {
+  User, Mail, Camera, LogOut, Trash2, Eye, EyeOff, Key,
   Check, Building2, Ticket, History, ShoppingBag, Settings,
   ChartLine, CreditCard, ExternalLink, Edit, Clock, XCircle,
   CheckCircle, AlertCircle, Calendar
@@ -73,7 +75,7 @@ export default function ProfilePage() {
   const { user, isAuthenticated, logout, updateProfile } = useAuthStore();
   const hydrated = useHydration();
   const queryClient = useQueryClient();
-  
+
   const [activeTab, setActiveTab] = useState<TabType>('profile');
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -85,11 +87,11 @@ export default function ProfilePage() {
   const [showDeletePassword, setShowDeletePassword] = useState(false);
 
   const purchaseStatusMap: Record<PromotionPurchase['status'], { label: string; className: string }> = {
-    active: { label: 'Aktywna', className: 'bg-emerald-500/20 text-emerald-400' },
-    expired: { label: 'Wygasła', className: 'bg-slate-600 text-slate-300' },
-    pending: { label: 'Oczekuje na płatność', className: 'bg-amber-500/20 text-amber-400' },
-    failed: { label: 'Płatność nieudana', className: 'bg-red-500/20 text-red-400' },
-    refunded: { label: 'Zwrócona', className: 'bg-blue-500/20 text-blue-400' },
+    active: { label: 'Aktywna', className: 'bg-emerald-50 text-emerald-800' },
+    expired: { label: 'Wygasła', className: 'bg-slate-100 text-slate-600' },
+    pending: { label: 'Oczekuje na płatność', className: 'bg-amber-50 text-amber-800' },
+    failed: { label: 'Płatność nieudana', className: 'bg-red-50 text-red-800' },
+    refunded: { label: 'Zwrócona', className: 'bg-blue-50 text-blue-800' },
   };
 
   // Redirect if not authenticated (wait for hydration first)
@@ -324,18 +326,18 @@ export default function ProfilePage() {
 
   const getRoleBadge = (role: string) => {
     const roleMap: Record<string, { label: string; className: string }> = {
-      user: { label: 'Użytkownik', className: 'bg-gray-600' },
-      organizer: { label: 'Organizator', className: 'bg-amber-600' },
-      admin: { label: 'Administrator', className: 'bg-red-600' },
+      user: { label: 'Użytkownik', className: 'bg-slate-600' },
+      organizer: { label: 'Organizator', className: 'bg-sky-700' },
+      admin: { label: 'Administrator', className: 'bg-red-700' },
     };
     return roleMap[role] || roleMap.user;
   };
 
   const getStatusBadge = (status: string) => {
     const statusMap: Record<string, { label: string; icon: typeof CheckCircle; className: string }> = {
-      approved: { label: 'Zweryfikowany', icon: CheckCircle, className: 'bg-emerald-500' },
-      pending: { label: 'Oczekuje na weryfikację', icon: Clock, className: 'bg-amber-500' },
-      rejected: { label: 'Odrzucony', icon: XCircle, className: 'bg-red-500' },
+      approved: { label: 'Zweryfikowany', icon: CheckCircle, className: 'bg-emerald-700' },
+      pending: { label: 'Oczekuje na weryfikację', icon: Clock, className: 'bg-amber-700' },
+      rejected: { label: 'Odrzucony', icon: XCircle, className: 'bg-red-700' },
     };
     return statusMap[status] || statusMap.pending;
   };
@@ -346,16 +348,16 @@ export default function ProfilePage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 py-8">
-        <div className="container mx-auto px-4 max-w-5xl">
+      <div className={account.page}>
+        <div className={account.wrap}>
           <div className="animate-pulse">
-            <div className="h-8 bg-slate-700 rounded w-1/4 mb-8" />
-            <div className="bg-slate-800/50 rounded-2xl p-8 border border-slate-700">
+            <div className="h-8 bg-slate-100 rounded w-1/4 mb-8" />
+            <div className="bg-white rounded-2xl p-8 border border-slate-200">
               <div className="flex flex-col items-center gap-6">
-                <div className="w-28 h-28 bg-slate-700 rounded-full" />
+                <div className="w-28 h-28 bg-slate-100 rounded-full" />
                 <div className="space-y-3 w-full max-w-xs">
-                  <div className="h-6 bg-slate-700 rounded w-2/3 mx-auto" />
-                  <div className="h-4 bg-slate-700 rounded w-1/2 mx-auto" />
+                  <div className="h-6 bg-slate-100 rounded w-2/3 mx-auto" />
+                  <div className="h-4 bg-slate-100 rounded w-1/2 mx-auto" />
                 </div>
               </div>
             </div>
@@ -368,16 +370,13 @@ export default function ProfilePage() {
   const roleBadge = getRoleBadge(profile?.role || 'user');
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 py-8">
-      <div className="container mx-auto px-4 max-w-5xl">
-        {/* Profile Header Card */}
-        <div className="bg-slate-800/50 backdrop-blur-sm rounded-2xl border border-slate-700 p-6 mb-6">
-          <h1 className="text-2xl font-bold text-white mb-6 text-center">Profil użytkownika</h1>
-          
-          {/* Avatar & User Info */}
-          <div className="flex flex-col items-center text-center">
-            <div className="relative mb-4">
-              <div className="w-28 h-28 rounded-full overflow-hidden bg-slate-700 ring-4 ring-amber-500/30">
+    <div className={account.page}>
+      <div className={account.wrap}>
+        <AccountHeader section="profile" />
+        <section className={[account.panel, 'p-4 sm:p-6 mb-5'].join(' ')}>
+          <div className="flex flex-wrap items-center gap-5">
+            <div className="relative shrink-0">
+              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden bg-sky-50 ring-4 ring-sky-100">
                 {avatarPreview || profile?.profile?.avatar ? (
                   <Image
                     src={avatarPreview || profile?.profile?.avatar}
@@ -387,21 +386,22 @@ export default function ProfilePage() {
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-slate-400">
-                    <User className="w-14 h-14" />
+                  <div className="w-full h-full flex items-center justify-center text-slate-600">
+                    <User className="w-10 h-10 text-sky-700" />
                   </div>
                 )}
                 {uploadAvatarMutation.isPending && (
                   <div className="absolute inset-0 flex items-center justify-center bg-slate-900/60 rounded-full">
-                    <div className="w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
+                    <div className="w-8 h-8 border-2 border-sky-200 border-t-transparent rounded-full animate-spin" />
                   </div>
                 )}
               </div>
-              <label className={`absolute bottom-0 right-0 p-2.5 bg-amber-500 text-slate-900 rounded-full transition-colors shadow-lg ${uploadAvatarMutation.isPending ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:bg-amber-400'}`}>
+              <label className={`absolute bottom-0 right-0 p-2.5 bg-sky-700 text-white rounded-full transition-colors shadow-sm focus-within:ring-4 focus-within:ring-sky-300 ${uploadAvatarMutation.isPending ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:bg-sky-800'}`}>
                 <Camera className="w-4 h-4" />
                 <input
                   type="file"
-                  className="hidden"
+                  aria-label="Zmień zdjęcie profilowe"
+                  className="sr-only"
                   accept="image/*"
                   disabled={uploadAvatarMutation.isPending}
                   onChange={handleAvatarChange}
@@ -409,67 +409,32 @@ export default function ProfilePage() {
               </label>
             </div>
 
-            <h2 className="text-xl font-semibold text-white">{profile?.username}</h2>
-            <div className="flex items-center gap-2 mt-1">
-              <p className="text-slate-400 text-sm">{profile?.email}</p>
-              {profile?.email_verified ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                  <CheckCircle className="w-3 h-3" />
-                  Zweryfikowany
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                  <AlertCircle className="w-3 h-3" />
-                  Niezweryfikowany
-                </span>
-              )}
-            </div>
-            
-            <div className="mt-3">
-              <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium text-white ${roleBadge.className}`}>
-                {roleBadge.label}
-              </span>
-            </div>
-
-            {/* Zostań organizatorem */}
-            {profile?.role === 'user' && !profile?.organizer_request_pending && (
-              <div className="mt-4 p-4 bg-slate-700/50 rounded-xl w-full max-w-md">
-                <p className="text-sm text-slate-300 mb-3">
-                  Chcesz dodawać własne wydarzenia na platformie?
-                </p>
-                <Link
-                  href="/zostan-organizatorem"
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-900 font-medium rounded-lg transition-colors"
-                >
-                  <Building2 className="w-4 h-4" />
-                  Złóż wniosek o rolę organizatora
-                </Link>
+            <div className="min-w-0 flex-1 basis-40">
+              <h2 className="text-xl font-semibold text-slate-900">{profile?.username}</h2>
+              <div className="flex flex-wrap items-center gap-2 mt-1">
+                <p className="text-slate-600 text-sm">{profile?.email}</p>
+                {profile?.email_verified ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    <CheckCircle className="w-3 h-3" />
+                    Zweryfikowany
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
+                    <AlertCircle className="w-3 h-3" />
+                    Niezweryfikowany
+                  </span>
+                )}
               </div>
-            )}
 
-            {/* Oczekuje na weryfikację */}
-            {profile?.organizer_request_pending && (
-              <div className="mt-4 p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl w-full max-w-md">
-                <div className="flex items-start gap-3">
-                  <AlertCircle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
-                  <div className="text-left">
-                    <p className="text-amber-500 font-medium text-sm">Twój wniosek o rolę organizatora jest w trakcie rozpatrywania.</p>
-                    <p className="text-slate-400 text-xs mt-1">Powiadomimy Cię mailowo o decyzji.</p>
-                  </div>
-                </div>
+              <div className="mt-3">
+                <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium text-white ${roleBadge.className}`}>
+                  {roleBadge.label}
+                </span>
               </div>
-            )}
-
+            </div>
             {/* Quick Actions */}
-            <div className="flex flex-wrap justify-center gap-2 mt-6">
-              <button
-                onClick={handleLogout}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 rounded-lg transition-colors text-sm"
-              >
-                <LogOut className="w-4 h-4" />
-                Wyloguj się
-              </button>
-              
+            <div className={account.profileLinks}>
+
               {croppingImage && (
                 <ImageCropper
                   src={croppingImage}
@@ -480,20 +445,55 @@ export default function ProfilePage() {
               )}
               <Link
                 href="/moje-bilety"
-                className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg transition-colors text-sm"
+                className={account.secondary}
               >
                 <Ticket className="w-4 h-4" />
                 Moje bilety
               </Link>
+              <button
+                onClick={handleLogout}
+                className={account.danger}
+              >
+                <LogOut className="w-4 h-4" />
+                Wyloguj się
+              </button>
             </div>
           </div>
-        </div>
+          {/* Zostań organizatorem */}
+          {profile?.role === 'user' && !profile?.organizer_request_pending && (
+            <div className="flex flex-wrap items-center gap-3 justify-between mt-5 border-t border-slate-200 pt-4">
+              <p className="text-sm text-slate-700">
+                Chcesz dodawać własne wydarzenia na platformie?
+              </p>
+              <Link
+                href="/zostan-organizatorem"
+                className={account.primary}
+              >
+                <Building2 className="w-4 h-4" />
+                Złóż wniosek o rolę organizatora
+              </Link>
+            </div>
+          )}
+
+          {/* Oczekuje na weryfikację */}
+          {profile?.organizer_request_pending && (
+            <div className="mt-4 p-4 bg-amber-50 border border-amber-200 rounded-xl w-full">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-sky-700 flex-shrink-0 mt-0.5" />
+                <div className="text-left">
+                  <p className="text-amber-900 font-medium text-sm">Twój wniosek o rolę organizatora jest w trakcie rozpatrywania.</p>
+                  <p className="text-slate-600 text-xs mt-1">Powiadomimy Cię mailowo o decyzji.</p>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
 
         {/* Organizer Banner */}
         {profile?.role === 'organizer' && organizerData && (
-          <div className="mb-6 rounded-2xl overflow-hidden" style={{ background: 'linear-gradient(135deg, #043f6b 0%, #0a5a96 100%)' }}>
-            <div className="p-6">
-              <div className="flex flex-wrap items-center gap-5">
+          <div className={[account.panel, 'mb-5'].join(' ')}>
+            <div className="p-4 sm:p-6">
+              <div className="flex flex-wrap items-center gap-4">
                 {/* Logo */}
                 <div className="flex-shrink-0">
                   {organizerData.organization_logo ? (
@@ -502,19 +502,19 @@ export default function ProfilePage() {
                       alt={organizerData.organization_name}
                       width={80}
                       height={80}
-                      className="rounded-xl object-cover border-2 border-white/30 shadow-lg"
+                      className="rounded-xl object-contain border border-slate-200"
                     />
                   ) : (
-                    <div className="w-20 h-20 rounded-xl bg-white/20 flex items-center justify-center">
-                      <Building2 className="w-8 h-8 text-white/80" />
+                    <div className="w-20 h-20 rounded-xl bg-sky-50 flex items-center justify-center">
+                      <Building2 className="w-8 h-8 text-sky-700" />
                     </div>
                   )}
                 </div>
 
                 {/* Info */}
-                <div className="flex-1 min-w-[200px]">
+                <div className="flex-1 min-w-0 basis-40">
                   <div className="flex flex-wrap items-center gap-3 mb-2">
-                    <h5 className="text-white font-semibold text-lg">{organizerData.organization_name}</h5>
+                    <h2 className="font-semibold text-lg">{organizerData.organization_name}</h2>
                     {(() => {
                       const statusBadge = getStatusBadge(organizerData.status);
                       const StatusIcon = statusBadge.icon;
@@ -526,19 +526,19 @@ export default function ProfilePage() {
                       );
                     })()}
                   </div>
-                  <p className="text-white/80 text-sm flex items-center gap-2">
+                  <p className="text-slate-600 text-sm flex items-center gap-2">
                     <Building2 className="w-4 h-4" />
                     Panel organizatora wydarzeń
                   </p>
                 </div>
 
                 {/* Actions */}
-                <div className="flex flex-wrap gap-2">
+                <div className={account.organizerLinks}>
                   {organizerData.status === 'approved' && organizerData.slug && organizerData.is_public && (
                     <Link
                       href={`/organizatorzy/${organizerData.slug}`}
                       target="_blank"
-                      className="inline-flex items-center gap-2 px-3 py-2 bg-white text-slate-800 rounded-lg text-sm font-medium hover:bg-slate-100 transition-colors"
+                      className={account.secondary}
                     >
                       <ExternalLink className="w-4 h-4" />
                       Zobacz profil
@@ -546,14 +546,14 @@ export default function ProfilePage() {
                   )}
                   <Link
                     href={`/organizatorzy/${organizerData.slug}/edytuj`}
-                    className="inline-flex items-center gap-2 px-3 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/30 rounded-lg text-sm font-medium transition-colors"
+                    className={account.secondary}
                   >
                     <Edit className="w-4 h-4" />
                     Edytuj profil
                   </Link>
                   <Link
                     href="/moje-wydarzenia"
-                    className="inline-flex items-center gap-2 px-3 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/30 rounded-lg text-sm font-medium transition-colors"
+                    className={account.secondary}
                   >
                     <ChartLine className="w-4 h-4" />
                     Moje wydarzenia
@@ -561,7 +561,7 @@ export default function ProfilePage() {
                   <Link
                     href="/bilety/organizator/centrum"
                     prefetch={false}
-                    className="inline-flex items-center gap-2 px-3 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/30 rounded-lg text-sm font-medium transition-colors"
+                    className={account.secondary}
                   >
                     <Ticket className="w-4 h-4 shrink-0" aria-hidden />
                     Centrum sprzedaży biletów
@@ -569,7 +569,7 @@ export default function ProfilePage() {
                   {(TICKET_SALES_ENABLED || showPilot || showHistory) && organizerData.status === 'approved' && (
                     <Link
                       href="/bilety/organizator/wyplaty"
-                      className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 text-white border border-emerald-500/30 rounded-lg text-sm font-medium transition-colors"
+                      className={account.secondary}
                     >
                       <CreditCard className="w-4 h-4" />
                       {showPilot ? 'Pilotaż wypłat Stripe' : showHistory ? 'Historia rozliczeń' : 'Wypłaty i bilety'}
@@ -579,7 +579,7 @@ export default function ProfilePage() {
               </div>
 
               {organizerData.status === 'approved' && !organizerData.slug && (
-                <div className="mt-4 p-3 bg-white/15 rounded-lg text-sm text-white">
+                <div className="mt-4 p-3 bg-amber-50 rounded-lg text-sm text-amber-900">
                   <AlertCircle className="w-4 h-4 inline mr-2" />
                   <strong>Uzupełnij profil publiczny</strong> - dodaj opis, social media i inne informacje, aby być widocznym na liście organizatorów.
                 </div>
@@ -589,8 +589,8 @@ export default function ProfilePage() {
         )}
 
         {/* Tabs Navigation */}
-        <div className="bg-slate-800/50 backdrop-blur-sm rounded-2xl border border-slate-700 overflow-hidden">
-          <div className="flex border-b border-slate-700 overflow-x-auto">
+        <div className={account.panel}>
+          <nav aria-label="Sekcje profilu" className={account.tabs}>
             {[
               { id: 'profile', label: 'Dane profilu', icon: User },
               { id: 'history', label: 'Historia wydarzeń', icon: History },
@@ -602,71 +602,68 @@ export default function ProfilePage() {
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id as TabType)}
-                  className={`
-                    flex items-center gap-2 px-5 py-4 font-medium text-sm transition-colors whitespace-nowrap
-                    ${activeTab === tab.id 
-                      ? 'text-amber-500 border-b-2 border-amber-500 bg-slate-700/30' 
-                      : 'text-slate-400 hover:text-white hover:bg-slate-700/20'
-                    }
-                  `}
+                  aria-pressed={activeTab === tab.id}
                 >
                   <TabIcon className="w-4 h-4" />
                   {tab.label}
                 </button>
               );
             })}
-          </div>
+          </nav>
 
-          <div className="p-6">
+          <div className="border-t border-slate-100 p-4 sm:p-6">
             {/* Profile Tab */}
             {activeTab === 'profile' && (
               <form onSubmit={handleSubmitProfile(onSubmitProfile)} className="space-y-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-2">
+                    <label htmlFor="profile-username" className="block text-sm font-medium text-slate-700 mb-2">
                       Nazwa użytkownika
                     </label>
                     <input
+                      id="profile-username"
                       {...registerProfile('username', { required: 'Pole wymagane' })}
-                      className="w-full px-4 py-3 bg-slate-700/50 border border-slate-600 rounded-lg text-white placeholder-slate-400 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-colors"
+                      className={account.field}
                     />
                     {profileErrors.username && (
-                      <p className="text-sm text-red-400 mt-1">{profileErrors.username.message}</p>
+                      <p className="text-sm text-red-700 mt-1">{profileErrors.username.message}</p>
                     )}
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-2">
+                    <label htmlFor="profile-email" className="block text-sm font-medium text-slate-700 mb-2">
                       Email
                       {profile?.email_verified ? (
-                        <span className="ml-2 inline-flex items-center gap-1 text-xs text-emerald-400">
+                        <span className="ml-2 inline-flex items-center gap-1 text-xs text-emerald-800">
                           <CheckCircle className="w-3 h-3" /> Zweryfikowany
                         </span>
                       ) : (
-                        <span className="ml-2 inline-flex items-center gap-1 text-xs text-amber-400">
+                        <span className="ml-2 inline-flex items-center gap-1 text-xs text-amber-800">
                           <AlertCircle className="w-3 h-3" /> Niezweryfikowany
                         </span>
                       )}
                     </label>
                     <input
-                      {...registerProfile('email', { 
+                      id="profile-email"
+                      {...registerProfile('email', {
                         required: 'Pole wymagane',
                         pattern: { value: /^\S+@\S+$/i, message: 'Nieprawidłowy email' }
                       })}
                       type="email"
-                      className="w-full px-4 py-3 bg-slate-700/50 border border-slate-600 rounded-lg text-white placeholder-slate-400 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-colors"
+                      className={account.field}
                     />
                     {profileErrors.email && (
-                      <p className="text-sm text-red-400 mt-1">{profileErrors.email.message}</p>
+                      <p className="text-sm text-red-700 mt-1">{profileErrors.email.message}</p>
                     )}
                   </div>
                   <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-slate-300 mb-2">
+                    <label htmlFor="profile-bio" className="block text-sm font-medium text-slate-700 mb-2">
                       Bio
                     </label>
                     <textarea
+                      id="profile-bio"
                       {...registerProfile('bio')}
                       rows={4}
-                      className="w-full px-4 py-3 bg-slate-700/50 border border-slate-600 rounded-lg text-white placeholder-slate-400 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-colors resize-none"
+                      className={account.field}
                       placeholder="Opowiedz coś o sobie..."
                     />
                   </div>
@@ -676,7 +673,7 @@ export default function ProfilePage() {
                   <button
                     type="submit"
                     disabled={updateProfileMutation.isPending || !isDirty}
-                    className="inline-flex items-center gap-2 px-6 py-3 bg-amber-500 hover:bg-amber-400 disabled:bg-slate-600 disabled:cursor-not-allowed text-slate-900 font-medium rounded-lg transition-colors"
+                    className={account.primary}
                   >
                     {updateProfileMutation.isPending ? 'Zapisywanie...' : 'Zapisz zmiany'}
                   </button>
@@ -687,19 +684,19 @@ export default function ProfilePage() {
             {/* Event History Tab */}
             {activeTab === 'history' && (
               <div>
-                <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-                  <History className="w-5 h-5 text-amber-500" />
+                <h3 className="text-lg font-semibold text-slate-900 mb-4 flex items-center gap-2">
+                  <History className="w-5 h-5 text-sky-700" />
                   Moja historia wydarzeń
                 </h3>
-                
+
                 {eventHistory && eventHistory.length > 0 ? (
                   <div className="space-y-4">
                     {eventHistory.map((registration) => (
                       <div
                         key={registration.id}
-                        className="flex items-center gap-4 p-4 bg-slate-700/30 rounded-xl border border-slate-600 hover:border-slate-500 transition-colors"
+                        className="flex flex-wrap items-center gap-4 p-4 bg-slate-100 rounded-xl border border-slate-200 hover:border-sky-400 transition-colors"
                       >
-                        <div className="w-16 h-16 rounded-lg overflow-hidden bg-slate-700 flex-shrink-0">
+                        <div className="w-16 h-16 rounded-lg overflow-hidden bg-slate-100 flex-shrink-0">
                           {registration.event.image ? (
                             <Image
                               src={registration.event.image}
@@ -717,23 +714,23 @@ export default function ProfilePage() {
                         <div className="flex-1 min-w-0">
                           <Link
                             href={`/wydarzenia/${registration.event.slug}`}
-                            className="text-white font-medium hover:text-amber-500 transition-colors truncate block"
+                            className="text-slate-900 font-medium hover:text-sky-700 transition-colors truncate block"
                           >
                             {registration.event.title}
                           </Link>
-                          <p className="text-slate-400 text-sm mt-1">
+                          <p className="text-slate-600 text-sm mt-1">
                             {format(new Date(registration.event.start_date), 'd MMMM yyyy', { locale: pl })}
                           </p>
                         </div>
                         {registration.event.event_type === 'platform' ? (
-                          <Link href="/moje-bilety" className="text-sm font-medium text-sky-300 underline underline-offset-4">
+                          <Link href="/moje-bilety" className="text-sm font-medium text-sky-800 underline underline-offset-4">
                             Moje bilety
                           </Link>
                         ) : <div className="text-right">
                           <span className={`inline-flex items-center px-2 py-1 rounded text-xs font-medium ${
                             registration.attended
-                              ? 'bg-emerald-500/20 text-emerald-400'
-                              : 'bg-slate-600 text-slate-300'
+                              ? 'bg-emerald-50 text-emerald-800'
+                              : 'bg-slate-100 text-slate-600'
                           }`}>
                             {registration.attended ? 'Obecność potwierdzona' : 'Niepotwierdzona'}
                           </span>
@@ -747,10 +744,10 @@ export default function ProfilePage() {
                 ) : (
                   <div className="text-center py-12">
                     <History className="w-12 h-12 text-slate-600 mx-auto mb-4" />
-                    <p className="text-slate-400">Nie masz jeszcze żadnych wydarzeń w historii</p>
+                    <p className="text-slate-600">Nie masz jeszcze żadnych wydarzeń w historii</p>
                     <Link
                       href="/szukaj"
-                      className="inline-flex items-center gap-2 mt-4 px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-900 font-medium rounded-lg transition-colors"
+                      className={[account.primary, 'mt-4'].join(' ')}
                     >
                       Przeglądaj wydarzenia
                     </Link>
@@ -762,40 +759,40 @@ export default function ProfilePage() {
             {/* Purchase History Tab */}
             {activeTab === 'purchases' && (
               <div>
-                <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-                  <ShoppingBag className="w-5 h-5 text-amber-500" />
+                <h3 className="text-lg font-semibold text-slate-900 mb-4 flex items-center gap-2">
+                  <ShoppingBag className="w-5 h-5 text-sky-700" />
                   Moja historia zakupów subskrypcji
                 </h3>
-                
+
                 {purchaseHistory && purchaseHistory.length > 0 ? (
                   <div className="overflow-x-auto">
                     <table className="w-full">
                       <thead>
-                        <tr className="border-b border-slate-700">
-                          <th className="text-left py-3 px-4 text-sm font-medium text-slate-400">Wydarzenie</th>
-                          <th className="text-left py-3 px-4 text-sm font-medium text-slate-400">Typ promocji</th>
-                          <th className="text-left py-3 px-4 text-sm font-medium text-slate-400">Kwota</th>
-                          <th className="text-left py-3 px-4 text-sm font-medium text-slate-400">Data zakupu</th>
-                          <th className="text-left py-3 px-4 text-sm font-medium text-slate-400">Wygasa</th>
-                          <th className="text-left py-3 px-4 text-sm font-medium text-slate-400">Status</th>
+                        <tr className="border-b border-slate-200">
+                          <th className="text-left py-3 px-4 text-sm font-medium text-slate-600">Wydarzenie</th>
+                          <th className="text-left py-3 px-4 text-sm font-medium text-slate-600">Typ promocji</th>
+                          <th className="text-left py-3 px-4 text-sm font-medium text-slate-600">Kwota</th>
+                          <th className="text-left py-3 px-4 text-sm font-medium text-slate-600">Data zakupu</th>
+                          <th className="text-left py-3 px-4 text-sm font-medium text-slate-600">Wygasa</th>
+                          <th className="text-left py-3 px-4 text-sm font-medium text-slate-600">Status</th>
                         </tr>
                       </thead>
                       <tbody>
                         {purchaseHistory.map((purchase) => (
-                          <tr key={purchase.id} className="border-b border-slate-700/50">
-                            <td className="py-3 px-4 text-white">{purchase.event_title}</td>
-                            <td className="py-3 px-4 text-slate-300">{purchase.promotion_type}</td>
-                            <td className="py-3 px-4 text-amber-500 font-medium">{purchase.amount} PLN</td>
-                            <td className="py-3 px-4 text-slate-400 text-sm">
+                          <tr key={purchase.id} className="border-b border-slate-200">
+                            <td className="py-3 px-4 text-slate-900">{purchase.event_title}</td>
+                            <td className="py-3 px-4 text-slate-700">{purchase.promotion_type}</td>
+                            <td className="py-3 px-4 text-sky-700 font-medium">{purchase.amount} PLN</td>
+                            <td className="py-3 px-4 text-slate-600 text-sm">
                               {format(new Date(purchase.purchased_at), 'd.MM.yyyy', { locale: pl })}
                             </td>
-                            <td className="py-3 px-4 text-slate-400 text-sm">
+                            <td className="py-3 px-4 text-slate-600 text-sm">
                               {format(new Date(purchase.expires_at), 'd.MM.yyyy', { locale: pl })}
                             </td>
                             <td className="py-3 px-4">
                               <span
                                 className={`inline-flex items-center px-2 py-1 rounded text-xs font-medium ${
-                                  purchaseStatusMap[purchase.status]?.className || 'bg-slate-600 text-slate-300'
+                                  purchaseStatusMap[purchase.status]?.className || 'bg-slate-100 text-slate-600'
                                 }`}
                               >
                                 {purchaseStatusMap[purchase.status]?.label || 'Wygasła'}
@@ -809,7 +806,7 @@ export default function ProfilePage() {
                 ) : (
                   <div className="text-center py-12">
                     <ShoppingBag className="w-12 h-12 text-slate-600 mx-auto mb-4" />
-                    <p className="text-slate-400">Nie masz jeszcze żadnych zakupów promocji</p>
+                    <p className="text-slate-600">Nie masz jeszcze żadnych zakupów promocji</p>
                   </div>
                 )}
               </div>
@@ -819,18 +816,18 @@ export default function ProfilePage() {
             {activeTab === 'settings' && (
               <div className="space-y-8">
                 {/* Change Password */}
-                <div className="bg-slate-700/30 rounded-xl p-6 border border-slate-600">
-                  <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-                    <Key className="w-5 h-5 text-amber-500" />
+                <div className="bg-slate-50 rounded-xl p-4 sm:p-6 border border-slate-200">
+                  <h3 className="text-lg font-semibold text-slate-900 mb-4 flex items-center gap-2">
+                    <Key className="w-5 h-5 text-sky-700" />
                     Zmień hasło
                   </h3>
-                  <p className="text-slate-400 text-sm mb-4">
+                  <p className="text-slate-600 text-sm mb-4">
                     Twoje bezpieczeństwo jest dla nas ważne. Regularna zmiana hasła to kluczowy krok w ochronie Twoich danych.
                   </p>
 
                   <form onSubmit={handleSubmitPassword(onSubmitPassword)} className="space-y-4">
                     <div>
-                      <label htmlFor="profile-current-password" className="block text-sm font-medium text-slate-300 mb-2">
+                      <label htmlFor="profile-current-password" className="block text-sm font-medium text-slate-700 mb-2">
                         Aktualne hasło
                       </label>
                       <div className="relative">
@@ -839,24 +836,24 @@ export default function ProfilePage() {
                           autoComplete="current-password"
                           type={showCurrentPassword ? 'text' : 'password'}
                           {...registerPassword('current_password', { required: 'Pole wymagane' })}
-                          className="w-full px-4 py-3 pr-12 bg-slate-700/50 border border-slate-600 rounded-lg text-white placeholder-slate-400 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-colors"
+                          className={[account.field, account.password].join(' ')}
                         />
                         <button
                           type="button"
                           onClick={() => setShowCurrentPassword(!showCurrentPassword)}
                           aria-label={showCurrentPassword ? 'Ukryj hasło' : 'Pokaż hasło'}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 hover:text-sky-800"
                         >
                           {showCurrentPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                         </button>
                       </div>
                       {passwordErrors.current_password && (
-                        <p className="text-sm text-red-400 mt-1">{passwordErrors.current_password.message}</p>
+                        <p className="text-sm text-red-700 mt-1">{passwordErrors.current_password.message}</p>
                       )}
                     </div>
 
                     <div>
-                      <label htmlFor="profile-new-password" className="block text-sm font-medium text-slate-300 mb-2">
+                      <label htmlFor="profile-new-password" className="block text-sm font-medium text-slate-700 mb-2">
                         Nowe hasło
                       </label>
                       <div className="relative">
@@ -864,25 +861,25 @@ export default function ProfilePage() {
                           id="profile-new-password"
                           autoComplete="new-password"
                           type={showNewPassword ? 'text' : 'password'}
-                          {...registerPassword('new_password', { 
+                          {...registerPassword('new_password', {
                             required: 'Pole wymagane',
                             minLength: { value: 8, message: 'Minimum 8 znaków' }
                           })}
-                          className="w-full px-4 py-3 pr-12 bg-slate-700/50 border border-slate-600 rounded-lg text-white placeholder-slate-400 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-colors"
+                          className={[account.field, account.password].join(' ')}
                         />
                         <button
                           type="button"
                           onClick={() => setShowNewPassword(!showNewPassword)}
                           aria-label={showNewPassword ? 'Ukryj hasło' : 'Pokaż hasło'}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 hover:text-sky-800"
                         >
                           {showNewPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                         </button>
                       </div>
                       {passwordErrors.new_password && (
-                        <p className="text-sm text-red-400 mt-1">{passwordErrors.new_password.message}</p>
+                        <p className="text-sm text-red-700 mt-1">{passwordErrors.new_password.message}</p>
                       )}
-                      
+
                       {/* Password Strength */}
                       {newPassword && (
                         <div className="mt-2">
@@ -891,12 +888,12 @@ export default function ProfilePage() {
                               <div
                                 key={i}
                                 className={`h-1.5 flex-1 rounded-full ${
-                                  i < passwordStrength ? strengthColors[passwordStrength - 1] : 'bg-slate-600'
+                                  i < passwordStrength ? strengthColors[passwordStrength - 1] : 'bg-slate-200'
                                 }`}
                               />
                             ))}
                           </div>
-                          <p className="text-xs text-slate-400">
+                          <p className="text-xs text-slate-600">
                             Siła hasła: {strengthLabels[Math.max(0, passwordStrength - 1)]}
                           </p>
                         </div>
@@ -904,7 +901,7 @@ export default function ProfilePage() {
                     </div>
 
                     <div>
-                      <label htmlFor="profile-confirm-password" className="block text-sm font-medium text-slate-300 mb-2">
+                      <label htmlFor="profile-confirm-password" className="block text-sm font-medium text-slate-700 mb-2">
                         Potwierdź nowe hasło
                       </label>
                       <input
@@ -915,17 +912,17 @@ export default function ProfilePage() {
                           required: 'Pole wymagane',
                           validate: value => value === newPassword || 'Hasła nie są identyczne'
                         })}
-                        className="w-full px-4 py-3 bg-slate-700/50 border border-slate-600 rounded-lg text-white placeholder-slate-400 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-colors"
+                        className={account.field}
                       />
                       {passwordErrors.confirm_password && (
-                        <p className="text-sm text-red-400 mt-1">{passwordErrors.confirm_password.message}</p>
+                        <p className="text-sm text-red-700 mt-1">{passwordErrors.confirm_password.message}</p>
                       )}
                     </div>
 
                     <button
                       type="submit"
                       disabled={changePasswordMutation.isPending}
-                      className="inline-flex items-center gap-2 px-6 py-3 bg-amber-500 hover:bg-amber-400 disabled:bg-slate-600 disabled:cursor-not-allowed text-slate-900 font-medium rounded-lg transition-colors"
+                      className={account.primary}
                     >
                       {changePasswordMutation.isPending ? 'Zapisywanie...' : 'Zmień hasło'}
                     </button>
@@ -933,11 +930,11 @@ export default function ProfilePage() {
                 </div>
 
                 {/* Connected Accounts */}
-                <div className="bg-slate-700/30 rounded-xl p-6 border border-slate-600">
-                  <h3 className="text-lg font-semibold text-white mb-4">Połączone konta</h3>
-                  
+                <div className="bg-slate-50 rounded-xl p-4 sm:p-6 border border-slate-200">
+                  <h3 className="text-lg font-semibold text-slate-900 mb-4">Połączone konta</h3>
+
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between p-4 bg-slate-700/50 rounded-lg">
+                    <div className="flex items-center justify-between flex-wrap gap-3 p-4 bg-white rounded-lg">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center shadow-sm">
                           <svg className="w-5 h-5" viewBox="0 0 24 24">
@@ -948,11 +945,11 @@ export default function ProfilePage() {
                           </svg>
                         </div>
                         <div>
-                          <p className="font-medium text-white">Google</p>
-                          <p className="text-sm text-slate-400">Logowanie przez Google</p>
+                          <p className="font-medium text-slate-900">Google</p>
+                          <p className="text-sm text-slate-600">Logowanie przez Google</p>
                         </div>
                       </div>
-                      <button className="inline-flex items-center gap-2 px-4 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 rounded-lg transition-colors text-sm">
+                      <button className="inline-flex items-center gap-2 px-4 py-2 bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 rounded-lg transition-colors text-sm">
                         Połącz z Google
                       </button>
                     </div>
@@ -969,29 +966,29 @@ export default function ProfilePage() {
                 </div>
 
                 {/* Delete Account */}
-                <div className="bg-red-500/10 rounded-xl p-6 border border-red-500/30">
-                  <h3 className="text-lg font-semibold text-red-400 mb-2 flex items-center gap-2">
+                <div className="bg-red-50 rounded-xl p-4 sm:p-6 border border-red-200">
+                  <h3 className="text-lg font-semibold text-red-800 mb-2 flex items-center gap-2">
                     <Trash2 className="w-5 h-5" />
                     Usunięcie konta
                   </h3>
-                  <p className="text-slate-300 text-sm mb-4">
-                    <strong className="text-red-400">Uwaga:</strong> usunięcie konta jest nieodwracalne. 
+                  <p className="text-slate-700 text-sm mb-4">
+                    <strong className="text-red-800">Uwaga:</strong> usunięcie konta jest nieodwracalne.
                     Wszystkie Twoje dane, wydarzenia i pliki zostaną trwale usunięte z systemu.
                   </p>
-                  
+
                   {!showDeleteConfirm ? (
                     <button
                       onClick={() => setShowDeleteConfirm(true)}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-red-500 hover:bg-red-600 text-white font-medium rounded-lg transition-colors"
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-red-700 hover:bg-red-800 text-white font-medium rounded-lg transition-colors"
                     >
                       <Trash2 className="w-4 h-4" />
                       Usuń konto
                     </button>
                   ) : (
-                    <div className="bg-slate-800/50 rounded-lg p-4">
-                      <p className="text-white font-medium mb-3">Czy na pewno chcesz usunąć konto?</p>
+                    <div className="bg-white rounded-lg p-4">
+                      <p className="text-slate-900 font-medium mb-3">Czy na pewno chcesz usunąć konto?</p>
                       <div className="mb-4">
-                        <label htmlFor="profile-delete-password" className="block text-sm font-medium text-slate-300 mb-2">
+                        <label htmlFor="profile-delete-password" className="block text-sm font-medium text-slate-700 mb-2">
                           Potwierdź hasłem
                         </label>
                         <div className="relative">
@@ -1002,13 +999,13 @@ export default function ProfilePage() {
                             value={deletePassword}
                             onChange={(e) => setDeletePassword(e.target.value)}
                             placeholder="Wpisz aktualne hasło"
-                            className="w-full px-4 py-3 pr-12 bg-slate-700/50 border border-slate-600 rounded-lg text-white placeholder-slate-400 focus:border-red-400 focus:ring-1 focus:ring-red-400 transition-colors"
+                            className={[account.field, account.password].join(' ')}
                           />
                           <button
                             type="button"
                             onClick={() => setShowDeletePassword((v) => !v)}
                             aria-label={showDeletePassword ? 'Ukryj hasło' : 'Pokaż hasło'}
-                            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 hover:text-sky-800"
                           >
                             {showDeletePassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                           </button>
@@ -1024,7 +1021,7 @@ export default function ProfilePage() {
                             deleteAccountMutation.mutate(deletePassword);
                           }}
                           disabled={deleteAccountMutation.isPending}
-                          className="inline-flex items-center gap-2 px-4 py-2 bg-red-500 hover:bg-red-600 text-white font-medium rounded-lg transition-colors"
+                          className="inline-flex items-center gap-2 px-4 py-2 bg-red-700 hover:bg-red-800 text-white font-medium rounded-lg transition-colors"
                         >
                           {deleteAccountMutation.isPending ? 'Usuwanie...' : 'Tak, usuń konto'}
                         </button>
@@ -1033,7 +1030,7 @@ export default function ProfilePage() {
                             setShowDeleteConfirm(false);
                             setDeletePassword('');
                           }}
-                          className="px-4 py-2 bg-slate-600 hover:bg-slate-500 text-white font-medium rounded-lg transition-colors"
+                          className={account.secondary}
                         >
                           Anuluj
                         </button>
