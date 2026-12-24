@@ -113,9 +113,9 @@ function searchView(query = '', initialOverrides = {}, classificationState = {},
   let stateIndex = 0;
   let searchOptions;
   let classificationOptions;
-  let lastUrl;
   const urlParams = new URLSearchParams(query);
-  const router = { replace: url => { lastUrl = url; } };
+  const location = new URL('/szukaj' + (query ? '?' + query : ''), 'https://example.com');
+  const history = { replaceState: (_state, _unused, url) => { location.href = new URL(url, location).href; } };
   const apiCalls = [];
   const overrides = {
     react: { ...React,
@@ -132,7 +132,7 @@ function searchView(query = '', initialOverrides = {}, classificationState = {},
       jsx: (...args) => { const node = jsx.jsx(...args); nodes.push(node); return node; },
       jsxs: (...args) => { const node = jsx.jsxs(...args); nodes.push(node); return node; },
     },
-    'next/navigation': { useRouter: () => router, usePathname: () => '/szukaj', useSearchParams: () => urlParams },
+    'next/navigation': { usePathname: () => '/szukaj', useSearchParams: () => urlParams },
     'next/link': { __esModule: true, default: ({ children, ...rest }) => React.createElement('a', rest, children) },
     'next/image': { __esModule: true, default: () => null },
     '@/components/initiative/WatchButtons': { WatchableEventLink: ({ event, children, ...rest }) => React.createElement('a', rest, children) },
@@ -158,7 +158,7 @@ function searchView(query = '', initialOverrides = {}, classificationState = {},
       return { data: [] };
     } },
   };
-  const Page = loader(overrides)('app/szukaj/SearchPageClient.tsx').default;
+  const Page = loader(overrides, { window: { location, history } })('app/szukaj/SearchPageClient.tsx').default;
   const props = { initialResults: emptyResults, initialResultsKey: apiQuery(query).toString(), initialClassification: [], ...initialOverrides };
   let html;
   function render() {
@@ -169,7 +169,7 @@ function searchView(query = '', initialOverrides = {}, classificationState = {},
   }
   render();
   return {
-    get html() { return html; }, get options() { return searchOptions; }, get classificationOptions() { return classificationOptions; }, get url() { return lastUrl; }, apiCalls,
+    get html() { return html; }, get options() { return searchOptions; }, get classificationOptions() { return classificationOptions; }, get url() { return location.pathname + location.search; }, apiCalls,
     click(label) {
       const button = nodes.find(node => node.type === 'button' && textOf(node.props.children).trim().startsWith(label));
       assert.ok(button, `Button ${label}`); button.props.onClick(); render();
@@ -440,4 +440,21 @@ test('filter toolbar exposes one sorting control and closes via the result count
   view.click('Pokaż wyniki (0)');
   assert.ok(!view.html.includes('id="event-filters"'));
   assert.equal(view.options.queryKey[1].city, 'Gdańsk');
+});
+
+test('cities without a name never crash the search when the full list arrives after submit', () => {
+  const view = searchView('', {}, {}, {
+    '': [null, '', '   ', 0, 'Kraków'],
+    'Krak': [null, 'Kraków', ' Kraków ', ''],
+    'Xyz': [null, ' '],
+  });
+  view.editCity('');
+  view.editCity('Krak');
+  view.submit();
+  assert.equal(view.options.queryKey[1].city, 'Kraków');
+  assert.equal(view.options.enabled, true);
+  view.editCity('Xyz');
+  view.submit();
+  assert.ok(view.html.includes('Nie znaleziono miasta'));
+  assert.equal(view.options.queryKey[1].city, undefined);
 });

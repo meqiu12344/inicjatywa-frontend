@@ -3,7 +3,7 @@
 import { WatchableEventLink } from '@/components/initiative/WatchButtons';
 
 import { Fragment, useState, useEffect, useMemo, useCallback, Suspense, useRef } from 'react';
-import { useSearchParams, useRouter, usePathname } from 'next/navigation';
+import { useSearchParams, usePathname } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { format, addDays, startOfWeek, endOfMonth } from 'date-fns';
 import { pl } from 'date-fns/locale';
@@ -99,7 +99,6 @@ interface SearchPageContentProps {
 }
 
 function SearchPageContent({ initialResults, initialResultsKey, initialClassification }: SearchPageContentProps) {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const initialLocation = readSearchLocation(searchParams);
@@ -259,8 +258,12 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     if (viewMode === 'list') params.set('view', 'list');
 
     const newUrl = params.toString() ? `${pathname}?${params.toString()}` : pathname;
-    router.replace(newUrl, { scroll: false });
-  }, [query, promotedOnly, locationFilters, classification, legacyCategories, participation, dateFrom, dateTo, datePreset, eventType, ordering, page, viewMode, pathname, router]);
+    // Wyniki pobiera już React Query. Zapis filtra nie powinien uruchamiać
+    // kolejnej nawigacji, która może zakończyć się po zmianie miasta.
+    if (window.location.pathname === pathname && window.location.pathname + window.location.search !== newUrl) {
+      window.history.replaceState(null, '', newUrl + window.location.hash);
+    }
+  }, [query, promotedOnly, locationFilters, classification, legacyCategories, participation, dateFrom, dateTo, datePreset, eventType, ordering, page, viewMode, pathname]);
 
   const toggleNationwideOnly = () => {
     setNationwideOnly(!nationwideOnly);
@@ -341,8 +344,15 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
   ].filter(Boolean).length;
   const hasActiveFilters = activeFilterCount > 0;
   const citiesPending = cityTerm !== debouncedCitySearch || fetchingCities;
-  const filteredCities = citiesPending || citiesError ? [] : citiesData || [];
-  const matchingCity = filteredCities.find(city => city.toLocaleLowerCase('pl') === cityTerm.toLocaleLowerCase('pl'))
+  // Wydarzenia bez przypisanego miasta mogą dodać null do listy podpowiedzi.
+  const filteredCities = useMemo(() => {
+    if (!showCityDropdown || citiesPending || citiesError || !Array.isArray(citiesData)) return [];
+    return Array.from(new Set(citiesData
+      .filter((city): city is string => typeof city === 'string' && city.trim().length > 0)
+      .map(city => city.trim())));
+  }, [showCityDropdown, citiesPending, citiesError, citiesData]);
+  const normalizedTerm = cityTerm.toLocaleLowerCase('pl');
+  const matchingCity = filteredCities.find(city => city.toLocaleLowerCase('pl') === normalizedTerm)
     ?? (filteredCities.length === 1 ? filteredCities[0] : undefined);
 
   const chooseCity = useCallback((city: string) => {
