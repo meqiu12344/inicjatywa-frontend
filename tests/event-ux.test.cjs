@@ -42,3 +42,22 @@ test('Do not promote arbitrary, ambiguous or unsafe links as a registration butt
   }
   assert.equal(signupLink('<a href="javascript:alert(1)">Zapisy</a>'), '');
 });
+
+test('The event header, recurring dates and sidebar show Polish time, independent of the browser zone', () => {
+  const { eventStamp } = load('eventCalendar');
+  const { warsawDate } = load('ticketTime');
+  const source = fs.readFileSync(path.join(__dirname, '../src/app/wydarzenia/[slug]/EventPageClient.tsx'), 'utf8');
+  assert.match(source, /eventStamp\(value\)\.time/);
+  assert.match(source, /eventDate\(term.start, 'weekday'\)/);
+  assert.doesNotMatch(source, /format\(date, 'HH:mm'\)/);
+  for (const [value, date, time] of [
+    ['2027-01-09T08:00:00Z', '9 stycznia 2027', '09:00'],
+    ['2027-01-09T09:00:00', '9 stycznia 2027', '09:00'],
+    ['2027-07-01T22:30:00Z', '2 lipca 2027', '00:30'],
+    ['2027-03-28T01:15:00Z', '28 marca 2027', '03:15'],
+  ]) {
+    const stamp = eventStamp(value);
+    assert.equal(stamp.time, time);
+    assert.equal(warsawDate(new Date(stamp.day + 'T12:00:00Z')), date);
+  }
+});
