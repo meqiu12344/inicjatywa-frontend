@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { Check, Loader2, Mail, Save, XCircle } from 'lucide-react';
+import { ArrowLeft, Loader2, Mail, MailX, Save } from 'lucide-react';
+import { LightPage, light, account } from '@/components/account/LightPage';
 import { get, put, post, getErrorMessage } from '@/lib/api/client';
 import { useClassification } from '@/hooks/useEvents';
 import { ClassificationPicker } from '@/components/events/ClassificationPicker';
@@ -43,7 +44,7 @@ export default function ManageNewsletterPage() {
         setIsActive(response.is_active);
         setSavedIds(response);
         setStatus('ready');
-      } catch (error: any) {
+      } catch (error) {
         setStatus('error');
         setErrorMessage(getErrorMessage(error, 'Nie udało się pobrać ustawień subskrypcji. Spróbuj otworzyć link ponownie.'));
       }
@@ -72,7 +73,7 @@ export default function ManageNewsletterPage() {
         topics: choice.topics,
       });
       toast.success('Zmiany zostały zapisane');
-    } catch (error: any) {
+    } catch (error) {
       toast.error(getErrorMessage(error, 'Nie udało się zapisać zmian'));
     } finally {
       setIsSaving(false);
@@ -85,7 +86,7 @@ export default function ManageNewsletterPage() {
       const response = await post<{ message: string }>(`/newsletter/unsubscribe/${token}/`, {});
       setIsActive(false);
       toast.success(response.message || 'Wypisano z newslettera');
-    } catch (error: any) {
+    } catch (error) {
       toast.error(getErrorMessage(error, 'Nie udało się wypisać z newslettera'));
     } finally {
       setIsUnsubscribing(false);
@@ -94,111 +95,112 @@ export default function ManageNewsletterPage() {
 
   if (status === 'loading') {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <Loader2 className="h-12 w-12 text-indigo-600 animate-spin mx-auto mb-4" />
-          <p className="text-gray-600">Ladowanie preferencji...</p>
-        </div>
-      </div>
+      <LightPage title="Ustawienia newslettera" art="waiting" width="compact">
+        <p role="status" className={light.info}>
+          <Loader2 aria-hidden="true" size={20} className="motion-safe:animate-spin" />
+          Wczytujemy Twoje preferencje…
+        </p>
+      </LightPage>
     );
   }
 
   if (status === 'error') {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="max-w-md mx-auto px-4 text-center">
-          <div className="bg-white rounded-2xl shadow-xl p-8">
-            <div className="w-20 h-20 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-6">
-              <XCircle className="h-10 w-10 text-red-600" />
-            </div>
-            <h1 className="text-2xl font-bold text-gray-900 mb-4">Nie można otworzyć ustawień</h1>
-            <p className="text-gray-600 mb-6">{errorMessage}</p>
-            <Link
-              href="/newsletter"
-              className="inline-block bg-indigo-600 text-white px-6 py-3 rounded-lg hover:bg-indigo-700 transition-colors"
-            >
-              Wróć do newslettera
-            </Link>
-          </div>
+      <LightPage
+        title="Nie można otworzyć ustawień"
+        description={<span role="alert">{errorMessage}</span>}
+        art="error"
+        width="compact"
+      >
+        <div className={light.actions}>
+          <Link href="/newsletter" className={account.primary}>
+            <ArrowLeft aria-hidden="true" size={18} />
+            Wróć do newslettera
+          </Link>
         </div>
-      </div>
+      </LightPage>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-primary-50 to-white py-12">
-      <div className="max-w-3xl mx-auto px-4">
-        <div className="bg-white rounded-2xl shadow-xl p-8">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-lg bg-primary-100 flex items-center justify-center">
-              <Mail className="h-5 w-5 text-primary-700" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900">Zarządzaj subskrypcją</h1>
-              <p className="text-sm text-gray-600">{email}</p>
-            </div>
-          </div>
+    <LightPage
+      title="Zarządzaj subskrypcją"
+      description={
+        <span className="flex items-center gap-2">
+          <Mail aria-hidden="true" size={17} />
+          <span className="min-w-0">{email}</span>
+        </span>
+      }
+      art="newsletter"
+      width="form"
+    >
+      <div className={`${light.panel} ${light.stack}`}>
+        <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors ${
+          isActive ? 'border-sky-200 bg-sky-50' : 'border-[color:var(--line)] bg-slate-50'
+        }`}>
+          <input
+            type="checkbox"
+            checked={isActive}
+            onChange={(e) => setIsActive(e.target.checked)}
+            aria-labelledby="subscription-label"
+            aria-describedby="subscription-hint"
+            className="mt-0.5 h-5 w-5 shrink-0 rounded accent-[#036d9e]"
+          />
+          <span>
+            <span id="subscription-label" className="block font-semibold">Aktywna subskrypcja</span>
+            <span id="subscription-hint" className={`${light.muted} mt-1 block`}>
+              Odznacz tę opcję i zapisz preferencje, aby wstrzymać wysyłkę. Zachowamy Twoje wybory.
+            </span>
+          </span>
+        </label>
 
-          <div className="mb-6 rounded-lg border border-gray-200 p-4">
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isActive}
-                onChange={(e) => setIsActive(e.target.checked)}
-                className="mt-1"
-              />
-              <div>
-                <p className="font-medium text-gray-900">Aktywna subskrypcja</p>
-                <p className="text-sm text-gray-600">
-                  Wyłączenie opcji zatrzymuje wysyłkę newslettera, ale zachowuje Twoje wybory.
-                </p>
-              </div>
-            </label>
-          </div>
+        <section aria-labelledby="newsletter-preferences">
+          <h2 id="newsletter-preferences" className="mb-1 text-xl font-bold">Co Cię interesuje?</h2>
+          <p aria-live="polite" className={`${light.muted} mb-5`}>
+            {selectedCount === 0
+              ? 'Bez zaznaczonych opcji newsletter obejmuje wszystkie wydarzenia.'
+              : 'W newsletterze znajdziesz wydarzenia pasujące do co najmniej jednej zaznaczonej opcji.'}
+          </p>
+          <ClassificationPicker
+            dimensions={classificationQuery.data}
+            loading={classificationQuery.isFetching}
+            error={classificationQuery.isError}
+            onRetry={() => void classificationQuery.refetch()}
+            value={choice}
+            onChange={setChoice}
+            fields={NEWSLETTER_FIELDS}
+            mode="preferences"
+            className="space-y-5 [&_button]:min-h-10"
+          />
+        </section>
 
-          <div className="mb-8">
-            <h2 className="text-lg font-semibold text-gray-900 mb-1">Co Cię interesuje?</h2>
-            <p className="text-sm text-gray-600 mb-4">
-              {selectedCount === 0
-                ? 'Nic nie wybrano — wysyłamy wszystkie wydarzenia.'
-                : 'Wysyłamy wydarzenia, które mają którąkolwiek z zaznaczonych wartości.'}
-            </p>
-            <ClassificationPicker
-              dimensions={classificationQuery.data}
-              loading={classificationQuery.isFetching}
-              error={classificationQuery.isError}
-              onRetry={() => void classificationQuery.refetch()}
-              value={choice}
-              onChange={setChoice}
-              fields={NEWSLETTER_FIELDS}
-              mode="preferences"
-              className="space-y-5"
-            />
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-3">
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={isSaving}
-              className="inline-flex items-center justify-center gap-2 bg-primary-600 text-white px-5 py-3 rounded-lg hover:bg-primary-700 disabled:opacity-50"
-            >
-              {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Zapisz preferencje
-            </button>
-
-            <button
-              type="button"
-              onClick={handleUnsubscribe}
-              disabled={isUnsubscribing}
-              className="inline-flex items-center justify-center gap-2 bg-red-600 text-white px-5 py-3 rounded-lg hover:bg-red-700 disabled:opacity-50"
-            >
-              {isUnsubscribing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              Wypisz mnie z newslettera
-            </button>
-          </div>
+        <div className={`${light.actions} border-t border-[color:var(--line)] pt-5`}>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={isSaving}
+            aria-busy={isSaving}
+            className={account.primary}
+          >
+            {isSaving
+              ? <Loader2 aria-hidden="true" size={18} className="motion-safe:animate-spin" />
+              : <Save aria-hidden="true" size={18} />}
+            Zapisz preferencje
+          </button>
+          <button
+            type="button"
+            onClick={handleUnsubscribe}
+            disabled={isUnsubscribing}
+            aria-busy={isUnsubscribing}
+            className={account.danger}
+          >
+            {isUnsubscribing
+              ? <Loader2 aria-hidden="true" size={18} className="motion-safe:animate-spin" />
+              : <MailX aria-hidden="true" size={18} />}
+            Wypisz mnie z newslettera
+          </button>
         </div>
       </div>
-    </div>
+    </LightPage>
   );
 }

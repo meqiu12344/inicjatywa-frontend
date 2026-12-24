@@ -20,7 +20,7 @@ test.describe('Zostań organizatorem', () => {
     await loginViaUi(page, account);
     await page.goto('/wydarzenia/dodaj');
     await expect(page).toHaveURL(/\/zostan-organizatorem/);
-    await page.getByPlaceholder('np. Parafia św. Jana Pawła II, Fundacja Miłosierdzia').fill(organization);
+    await page.getByRole('textbox', { name: /Nazwa organizacji/ }).fill(organization);
     await page.getByPlaceholder(/Opisz czym zajmuje się/).fill('Organizujemy spotkania modlitewne i rekolekcje dla młodzieży w naszej parafii.');
     await page.getByPlaceholder(/Opisz jakie wydarzenia chcesz/).fill('Chcemy publikować nasze rekolekcje i koncerty, aby dotrzeć do większej liczby osób.');
     await page.getByRole('button', { name: 'Złóż wniosek' }).click();

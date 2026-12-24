@@ -6,7 +6,7 @@ import { Mailbox } from '../support/mailbox';
 async function subscribe(page: Page, mailbox: Mailbox): Promise<{ email: string; token: string }> {
   const email = `subskrybent.${uniqueSuffix()}@e2e.test`;
   await page.goto('/newsletter');
-  await page.getByRole('main').getByRole('textbox', { name: 'twoj@email.pl' }).fill(email);
+  await page.getByRole('main').getByRole('textbox', { name: 'Adres e-mail' }).fill(email);
   await page.getByRole('main').getByRole('button', { name: 'Zapisz się' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Prawie gotowe!' })).toBeVisible();
   await expect(page.getByRole('main').getByText(email)).toBeVisible();

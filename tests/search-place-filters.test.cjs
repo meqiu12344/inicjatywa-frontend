@@ -23,6 +23,10 @@ function loader(overrides = {}, globals = {}) {
     vm.runInNewContext(code, { module, exports: module.exports, Date, Intl, URLSearchParams, setTimeout, clearTimeout, ...globals,
       require: name => {
         if (name in overrides) return overrides[name];
+        if (name === '@/lib/classification') return load('lib/classification.ts');
+        if (name === '@/components/events/ClassificationPicker') return load('components/events/ClassificationPicker.tsx');
+        if (name === '@/components/events/EventPoster') return load('components/events/EventPoster.tsx');
+        if (name === '@/lib/utils/polish') return load('lib/utils/polish.ts');
         if (name === '@/lib/searchFilters') return load('lib/searchFilters.ts');
         if (name === '@/lib/eventUtils') return load('lib/eventUtils.ts');
         if (name === '@/lib/eventWhen') return load('lib/eventWhen.ts');
@@ -102,13 +106,13 @@ function textOf(node) {
   return typeof node === 'string' || typeof node === 'number' ? String(node) : '';
 }
 
-function searchView(query = '', initialOverrides = {}, categoryState = {}) {
+function searchView(query = '', initialOverrides = {}, classificationState = {}) {
   const states = [];
   const nodes = [];
   const effects = [];
   let stateIndex = 0;
   let searchOptions;
-  let categoryOptions;
+  let classificationOptions;
   let lastUrl;
   const urlParams = new URLSearchParams(query);
   const router = { replace: url => { lastUrl = url; } };
@@ -133,21 +137,26 @@ function searchView(query = '', initialOverrides = {}, categoryState = {}) {
     'next/image': { __esModule: true, default: () => null },
     '@/components/events/TrackedEventLink': { TrackedEventLink: ({ event, children, ...rest }) => React.createElement('a', rest, children) },
     '@/components/events/EventCard': { EventCard: ({ event }) => React.createElement('p', null, event.title), EventCardSkeleton: () => null },
-    '@/lib/api/events': { eventsApi: { getEvents: async filters => { apiCalls.push(filters); return emptyResults; } }, categoriesApi: {} },
+    '@/lib/api/events': {
+      eventsApi: { getEvents: async filters => { apiCalls.push(filters); return emptyResults; } },
+      categoriesApi: { getCategories: async () => categoryList },
+      classificationApi: { getDimensions: async () => dimensions },
+    },
     '@tanstack/react-query': { useQuery: config => {
       if (config.queryKey[0] === 'search') {
         searchOptions = config;
         return { data: config.initialData || emptyResults, isLoading: false, isFetching: false, refetch: () => {} };
       }
-      if (config.queryKey[0] === 'categories') {
-        categoryOptions = config;
-        return { data: config.initialData, isFetching: false, isError: false, refetch: () => {}, ...categoryState };
+      if (config.queryKey[0] === 'classification') {
+        classificationOptions = config;
+        return { data: config.initialData, isFetching: false, isError: false, refetch: () => {}, ...classificationState };
       }
+      if (config.queryKey[0] === 'categories') return { data: config.enabled ? categoryList : undefined };
       return { data: [] };
     } },
   };
   const Page = loader(overrides)('app/szukaj/SearchPageClient.tsx').default;
-  const props = { initialResults: emptyResults, initialResultsKey: apiQuery(query).toString(), initialCategories: [], ...initialOverrides };
+  const props = { initialResults: emptyResults, initialResultsKey: apiQuery(query).toString(), initialClassification: [], ...initialOverrides };
   let html;
   function render() {
     stateIndex = 0; nodes.length = 0; effects.length = 0;
@@ -157,7 +166,7 @@ function searchView(query = '', initialOverrides = {}, categoryState = {}) {
   }
   render();
   return {
-    get html() { return html; }, get options() { return searchOptions; }, get categoryOptions() { return categoryOptions; }, get url() { return lastUrl; }, apiCalls,
+    get html() { return html; }, get options() { return searchOptions; }, get classificationOptions() { return classificationOptions; }, get url() { return lastUrl; }, apiCalls,
     click(label) {
       const button = nodes.find(node => node.type === 'button' && textOf(node.props.children).trim().startsWith(label));
       assert.ok(button, `Button ${label}`); button.props.onClick(); render();
@@ -255,23 +264,28 @@ test('resources without a date get their own section only when results are sorte
 });
 
 const categoryList = [{ id: 4, name: 'rekolekcje' }, { id: 7, name: 'koncerty' }];
+const dimensions = [{
+  field: 'event_types', label: 'Rodzaj',
+  values: categoryList.map(item => ({ ...item, slug: item.name, event_count: 2 })),
+}];
 
-test('categories are fetched immediately when server rendering supplied an empty fallback', async () => {
+test('classification is fetched immediately when server rendering supplied an empty fallback', async () => {
   const { QueryClient, QueryObserver } = require('@tanstack/react-query');
   for (const cachedEmpty of [false, true]) {
     const view = searchView();
     const client = new QueryClient();
-    if (cachedEmpty) client.setQueryData(['categories'], []);
+    if (cachedEmpty) client.setQueryData(['classification'], []);
     let calls = 0;
     const observer = new QueryObserver(client, {
-      ...view.categoryOptions, retry: false,
-      queryFn: async () => { calls++; return categoryList; },
+      ...view.classificationOptions, retry: false,
+      queryFn: async () => { calls++; return view.classificationOptions.queryFn(); },
     });
     const unsubscribe = observer.subscribe(() => {});
     try {
       await new Promise(resolve => setImmediate(resolve));
-      assert.equal(calls, 1, `categories fetch with cachedEmpty=${cachedEmpty}`);
-      assert.equal(observer.getCurrentResult().data.length, 2);
+      assert.equal(calls, 1, `classification fetch with cachedEmpty=${cachedEmpty}`);
+      assert.deepEqual(observer.getCurrentResult().data, dimensions);
+      assert.equal(observer.getCurrentResult().data[0].values.length, 2);
     } finally {
       unsubscribe();
       client.clear();
@@ -279,13 +293,13 @@ test('categories are fetched immediately when server rendering supplied an empty
   }
 });
 
-test('valid server categories remain visible without an unnecessary initial request', async () => {
+test('valid server classification remains visible without an unnecessary initial request', async () => {
   const { QueryClient, QueryObserver } = require('@tanstack/react-query');
-  const view = searchView('', { initialCategories: categoryList });
+  const view = searchView('', { initialClassification: dimensions });
   const client = new QueryClient();
   let calls = 0;
   const observer = new QueryObserver(client, {
-    ...view.categoryOptions, queryFn: async () => { calls++; return categoryList; },
+    ...view.classificationOptions, queryFn: async () => { calls++; return view.classificationOptions.queryFn(); },
   });
   const unsubscribe = observer.subscribe(() => {});
   try {
@@ -300,30 +314,34 @@ test('valid server categories remain visible without an unnecessary initial requ
   }
 });
 
-test('category loading and failures are explained and a failed request can be retried', () => {
+test('classification loading and failures are explained and a failed request can be retried', () => {
   const loading = searchView('', {}, { isFetching: true });
   loading.click('Więcej filtrów');
-  assert.ok(loading.html.includes('Ładowanie kategorii'));
+  assert.ok(loading.html.includes('Ładowanie listy wartości'));
   let retries = 0;
   const failure = searchView('categories=4', {}, { isError: true, refetch: () => { retries++; } });
   failure.click('Więcej filtrów');
-  assert.ok(failure.html.includes('Nie udało się pobrać kategorii'));
-  failure.click('Ponów pobieranie kategorii');
+  assert.ok(failure.html.includes('Nie udało się pobrać listy wartości'));
+  failure.click('Spróbuj ponownie');
   assert.equal(retries, 1);
   assert.equal(failure.options.queryKey[1].categories[0], 4);
 });
 
-test('categories can be selected, preserved on refresh and deselected independently of other filters', () => {
-  const view = searchView('region=Pomorskie', { initialCategories: categoryList });
+test('event types can be selected, preserved on refresh and deselected independently of region and legacy categories', () => {
+  const view = searchView('region=Pomorskie&categories=7', { initialClassification: dimensions });
   view.click('Więcej filtrów');
   view.click('rekolekcje');
-  assert.equal(view.options.queryKey[1].categories[0], 4);
-  assert.equal(new URL(view.url, 'https://example.com').searchParams.get('categories'), '4');
-  const refreshed = searchView(new URL(view.url, 'https://example.com').search.slice(1), { initialCategories: categoryList });
+  assert.equal(view.options.queryKey[1].event_types[0], 'rekolekcje');
+  const url = new URL(view.url, 'https://example.com');
+  assert.equal(url.searchParams.get('rodzaj'), 'rekolekcje');
+  assert.equal(url.searchParams.get('categories'), '7');
+  const refreshed = searchView(url.search.slice(1), { initialClassification: dimensions });
   refreshed.click('Więcej filtrów');
   assert.ok(refreshed.html.includes('aria-pressed="true"'));
-  assert.equal(refreshed.options.queryKey[1].categories[0], 4);
+  assert.equal(refreshed.options.queryKey[1].event_types[0], 'rekolekcje');
   refreshed.click('rekolekcje');
-  assert.equal(refreshed.options.queryKey[1].categories, undefined);
+  assert.equal(refreshed.options.queryKey[1].event_types, undefined);
+  assert.equal(refreshed.options.queryKey[1].categories[0], 7);
+  assert.equal(new URL(refreshed.url, 'https://example.com').searchParams.has('rodzaj'), false);
   assert.equal(refreshed.options.queryKey[1].region, 'Pomorskie');
 });

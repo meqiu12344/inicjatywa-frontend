@@ -31,10 +31,15 @@ function loader({ fetch = async () => json(archive), overrides = {}, browser = f
       module, exports: module.exports, Intl, Date, fetch,
       require: name => {
         if (name in overrides) return overrides[name];
+        if (name === '@/components/account/LightPage') return load('components/account/LightPage.tsx');
+        if (name === './AccountHeader') return load('components/account/AccountHeader.tsx');
+        if (name.endsWith('.module.css')) return { __esModule: true, default: {} };
         if (name === 'next/link') return { __esModule: true, default: Link };
         if (name === 'next/navigation') return navigation;
         if (name === '@/lib/env') return { getBackendUrl: () => 'https://backend.example', getPublicApiBaseUrl: () => 'https://public-api.example' };
         if (name === '@/lib/api/newsletter') return load('lib/api/newsletter.ts');
+        if (name === '@/lib/classification') return load('lib/classification.ts');
+        if (name === '@/components/events/ClassificationPicker') return load('components/events/ClassificationPicker.tsx');
         if (name === '@/components/newsletter/NewsletterArchiveList') return load('components/newsletter/NewsletterArchiveList.tsx');
         return require(name);
       },
@@ -183,14 +188,20 @@ test('confirmation failure does not claim success or hide the public archive', a
 test('signup page always exposes the archive, including while loading and on errors', () => {
   for (const query of [{ isPending: true }, { isError: true }, { data: { ...archive, newsletters: [] } }, { data: archive }]) {
     const load = loader({ overrides: {
-      '@/lib/api/client': {},
+      '@/hooks/useEvents': { useClassification: () => ({ data: [], isFetching: false, isError: false }) },
       '@tanstack/react-query': {
-        useQuery: config => config.queryKey[0] === 'categories' ? { data: [] } : query,
+        useQuery: config => {
+          assert.equal(config.queryKey[0], 'newsletter-archive');
+          return query;
+        },
         useMutation: () => ({ isPending: false }),
       },
     } });
     const Page = load('app/newsletter/page.tsx').default;
     const html = renderToStaticMarkup(React.createElement(Page));
+    assert.ok(html.includes('data-portal-view="newsletter"'));
+    assert.ok(html.includes('for="newsletter-email"'));
+    assert.ok(html.includes('id="newsletter-email"'));
     assert.ok(html.includes('Zobacz całe archiwum'));
     assert.ok(html.includes('href="/newsletter/archiwum"'));
     if (query.data?.newsletters.length) assert.ok(html.includes('href="/newsletter/archiwum/42"'));
