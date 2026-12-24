@@ -4,7 +4,8 @@ import light from './LightPage.module.css';
 
 export { account, light };
 
-type Artwork = 'participants' | 'report' | 'success' | 'donation' | 'error' | 'missing' | 'waiting';
+type Artwork = 'participants' | 'report' | 'success' | 'donation' | 'error' | 'missing' | 'waiting'
+  | 'newsletter' | 'interests' | 'community' | 'promotion';
 
 function PageArtwork({ art }: { art: Artwork }) {
   if (art === 'success') return <Illustration section="calendar" />;
@@ -21,13 +22,44 @@ function PageArtwork({ art }: { art: Artwork }) {
           <circle cx="285" cy="80" r="17" fill="#ffda94" />
         </g>
       )}
-      {art === 'donation' && (
+      {(art === 'donation' || art === 'newsletter') && (
         <g transform="rotate(-8 285 94)">
           <path d="M209 82l72-53q6-4 12 0l72 53v56H209z" fill="#8cd3e6" />
           <rect x="231" y="41" width="111" height="95" rx="9" fill="#f8fdff" />
-          <path d="M287 96c-7-6-27-18-27-30 0-15 18-21 27-9 9-12 27-6 27 9 0 12-20 24-27 30z" fill="#f47772" />
+          {art === 'newsletter' ? (
+            <g>
+              <path d="M250 59h42" strokeWidth="6" />
+              <path d="M250 74h73m-62 13h51" stroke="#4397b8" strokeWidth="4" />
+            </g>
+          ) : (
+            <path d="M287 96c-7-6-27-18-27-30 0-15 18-21 27-9 9-12 27-6 27 9 0 12-20 24-27 30z" fill="#f47772" />
+          )}
           <path d="M209 81l77 36 79-36v57a8 8 0 0 1-8 8H217a8 8 0 0 1-8-8z" fill="#ffcf70" />
           <path d="M212 144l69-38a12 12 0 0 1 11 0l70 38" fill="#ffe4ab" />
+        </g>
+      )}
+      {art === 'community' && (
+        <g>
+          <path d="M285 75h62a22 22 0 0 1 22 22v13a22 22 0 0 1-20 22l6 17-28-17h-42a22 22 0 0 1-22-22V97a22 22 0 0 1 22-22Z" fill="#ffcf70" />
+          <path d="M292 96h57m-44 15h34" />
+          <path d="M229 40h68a23 23 0 0 1 23 23v20a23 23 0 0 1-23 23h-45l-32 19 7-19a23 23 0 0 1-21-23V63a23 23 0 0 1 23-23Z" fill="#f8fdff" />
+          <path d="M242 74h1m19 0h1m19 0h1" stroke="#328aaa" strokeWidth="10" />
+        </g>
+      )}
+      {art === 'promotion' && (
+        <g transform="rotate(-15 286 94)">
+          <path d="M237 100h27v36a6 6 0 0 1-6 6h-13z" fill="#ffcf70" />
+          <circle cx="326" cy="84" r="20" fill="#ffda94" />
+          <rect x="209" y="61" width="72" height="46" rx="14" fill="#51acc4" />
+          <path d="M266 61q32-6 55-24a4 4 0 0 1 7 3v88a4 4 0 0 1-7 3q-23-18-55-24z" fill="#f8fdff" />
+          <path d="M238 62v44m120-22h17m-23-22 14-9m-14 53 14 9" strokeWidth="5" />
+        </g>
+      )}
+      {art === 'interests' && (
+        <g transform="rotate(-7 285 92)">
+          <rect x="231" y="40" width="119" height="103" rx="13" transform="rotate(18 290 92)" fill="#ffcf70" />
+          <rect x="215" y="35" width="119" height="103" rx="13" fill="#f8fdff" />
+          <path d="M275 117c-10-9-39-26-39-44 0-21 27-29 39-12 12-17 39-9 39 12 0 18-29 35-39 44z" fill="#f47772" />
         </g>
       )}
       {art === 'report' && (

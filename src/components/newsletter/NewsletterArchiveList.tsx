@@ -13,15 +13,18 @@ export function NewsletterDate({ value }: { value: string | null }) {
 
 export function NewsletterArchiveList({ newsletters }: { newsletters: NewsletterSummary[] }) {
   return (
-    <ul className="divide-y divide-gray-200">
+    <ul className="divide-y divide-slate-200 border-y border-slate-200">
       {newsletters.map(newsletter => (
         <li key={newsletter.id}>
-          <Link href={`${NEWSLETTER_ARCHIVE_PATH}/${newsletter.id}`} className="flex items-center justify-between gap-4 rounded-lg px-2 py-4 hover:bg-primary-50 focus-visible:outline-primary-600">
+          <Link
+            href={`${NEWSLETTER_ARCHIVE_PATH}/${newsletter.id}`}
+            className="group flex items-center justify-between gap-3 rounded-lg px-2 py-4 transition-colors hover:bg-sky-50"
+          >
             <div className="min-w-0">
-              <h3 className="font-semibold text-gray-900 break-words">{newsletter.title}</h3>
-              <p className="mt-1 text-sm text-gray-500"><NewsletterDate value={newsletter.sent_at} /></p>
+              <p className="mb-1 text-sm text-slate-600"><NewsletterDate value={newsletter.sent_at} /></p>
+              <h3 className="font-semibold leading-snug text-sky-800 group-hover:underline">{newsletter.title}</h3>
             </div>
-            <ChevronRight className="h-5 w-5 shrink-0 text-primary-600" aria-hidden="true" />
+            <ChevronRight className="text-sky-700" size={20} aria-hidden="true" />
           </Link>
         </li>
       ))}

@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { CheckCircle, XCircle, Loader2 } from 'lucide-react';
+import { BookOpen, Loader2, Mail } from 'lucide-react';
+import { LightPage, light, account } from '@/components/account/LightPage';
 import { newsletterApi, NewsletterApiError, NEWSLETTER_ARCHIVE_PATH } from '@/lib/api/newsletter';
 
 export default function ConfirmNewsletterPage() {
@@ -45,75 +46,56 @@ export default function ConfirmNewsletterPage() {
 
   if (status === 'loading') {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <Loader2 className="h-12 w-12 text-indigo-600 animate-spin mx-auto mb-4" />
-          <p className="text-gray-600">Potwierdzanie subskrypcji...</p>
-        </div>
-      </div>
+      <LightPage title="Potwierdzanie subskrypcji" art="waiting" width="compact">
+        <p role="status" className={light.info}>
+          <Loader2 aria-hidden="true" size={20} className="motion-safe:animate-spin" />
+          Sprawdzamy link z wiadomości.
+        </p>
+      </LightPage>
     );
   }
 
   if (status === 'error') {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="max-w-md mx-auto px-4 text-center">
-          <div className="bg-white rounded-2xl shadow-xl p-8">
-            <div className="w-20 h-20 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-6">
-              <XCircle className="h-10 w-10 text-red-600" />
-            </div>
-            <h1 className="text-2xl font-bold text-gray-900 mb-4">
-              Potwierdzenie nie powiodło się
-            </h1>
-            <p className="text-gray-600 mb-6">{message}</p>
-            <Link
-              href="/newsletter"
-              className="inline-block bg-indigo-600 text-white px-6 py-3 rounded-lg hover:bg-indigo-700 transition-colors"
-            >
-              Zapisz się ponownie
-            </Link>
-            <Link href={NEWSLETTER_ARCHIVE_PATH} className="mt-4 block text-indigo-700 hover:underline">Czytaj publiczne archiwum newsletterów</Link>
-          </div>
+      <LightPage
+        title="Potwierdzenie nie powiodło się"
+        description={<span role="alert">{message}</span>}
+        art="error"
+        width="compact"
+      >
+        <div className={light.actions}>
+          <Link href="/newsletter" className={account.primary}>Zapisz się ponownie</Link>
+          <Link href={NEWSLETTER_ARCHIVE_PATH} className={account.secondary}>
+            <BookOpen aria-hidden="true" size={18} />
+            Czytaj publiczne archiwum newsletterów
+          </Link>
         </div>
-      </div>
+      </LightPage>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-      <div className="max-w-md mx-auto px-4 text-center">
-        <div className="bg-white rounded-2xl shadow-xl p-8">
-          <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
-            <CheckCircle className="h-10 w-10 text-green-600" />
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900 mb-4">
-            Subskrypcja potwierdzona!
-          </h1>
-          <p className="text-gray-600 mb-6">
-            {message}
-            {email && (
-              <>
-                <br />
-                <span className="font-medium">Email: {email}</span>
-              </>
-            )}
+    <LightPage
+      title="Subskrypcja potwierdzona!"
+      description={<span role="status">{message}</span>}
+      art="success"
+      width="compact"
+    >
+      <div className={light.stack}>
+        {email && (
+          <p className={light.success}>
+            <Mail aria-hidden="true" size={20} />
+            <span className="min-w-0 font-medium">{email}</span>
           </p>
-          <div className="space-y-3">
-            <Link
-              href={NEWSLETTER_ARCHIVE_PATH}
-              className="block bg-indigo-600 text-white px-6 py-3 rounded-lg hover:bg-indigo-700 transition-colors"
-            >
-              Czytaj archiwum newsletterów
-            </Link>
-            <Link
-              href="/"
-              className="block text-gray-600 hover:text-gray-900"
-            >
-              Wróć do strony głównej
-            </Link>
-          </div>
+        )}
+        <div className={light.actions}>
+          <Link href={NEWSLETTER_ARCHIVE_PATH} className={account.primary}>
+            <BookOpen aria-hidden="true" size={18} />
+            Czytaj archiwum newsletterów
+          </Link>
+          <Link href="/" className={account.secondary}>Wróć do strony głównej</Link>
         </div>
       </div>
-    </div>
+    </LightPage>
   );
 }

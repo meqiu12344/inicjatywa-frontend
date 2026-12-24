@@ -31,6 +31,9 @@ function loader({ fetch = async () => json(archive), overrides = {}, browser = f
       module, exports: module.exports, Intl, Date, fetch,
       require: name => {
         if (name in overrides) return overrides[name];
+        if (name === '@/components/account/LightPage') return load('components/account/LightPage.tsx');
+        if (name === './AccountHeader') return load('components/account/AccountHeader.tsx');
+        if (name.endsWith('.module.css')) return { __esModule: true, default: {} };
         if (name === 'next/link') return { __esModule: true, default: Link };
         if (name === 'next/navigation') return navigation;
         if (name === '@/lib/env') return { getBackendUrl: () => 'https://backend.example', getPublicApiBaseUrl: () => 'https://public-api.example' };
@@ -196,6 +199,9 @@ test('signup page always exposes the archive, including while loading and on err
     } });
     const Page = load('app/newsletter/page.tsx').default;
     const html = renderToStaticMarkup(React.createElement(Page));
+    assert.ok(html.includes('data-portal-view="newsletter"'));
+    assert.ok(html.includes('for="newsletter-email"'));
+    assert.ok(html.includes('id="newsletter-email"'));
     assert.ok(html.includes('Zobacz całe archiwum'));
     assert.ok(html.includes('href="/newsletter/archiwum"'));
     if (query.data?.newsletters.length) assert.ok(html.includes('href="/newsletter/archiwum/42"'));
