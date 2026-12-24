@@ -8,7 +8,7 @@ import { useForm } from 'react-hook-form';
 import { Eye, EyeOff, Mail, Lock, LogIn, Loader2, AlertCircle, CheckCircle2, MailWarning } from 'lucide-react';
 import ReCAPTCHA from 'react-google-recaptcha';
 import { useAuth } from '@/hooks/useAuth';
-import { authHref, authReturnPath, isPaymentReturn } from '@/lib/auth/returnPath';
+import { activationDestination, authHref, authReturnPath, isPaymentReturn, organizerIntent, recoveryDestination, rememberActivation } from '@/lib/auth/returnPath';
 import { getErrorMessage } from '@/lib/api/client';
 import toast from 'react-hot-toast';
 
@@ -48,19 +48,26 @@ function LoginContent() {
     },
   });
 
-  const redirectUrl = authReturnPath(searchParams);
-  const registrationHref = authHref('/rejestracja', redirectUrl);
-  const isAddEventRedirect = redirectUrl === '/wydarzenia/dodaj';
+  const explicit = authReturnPath(searchParams);
   const verified = searchParams.get('verified');
   const registered = searchParams.get('registered');
-  const reason = searchParams.get('reason'); // e.g. 'session-expired'
+  const reason = searchParams.get('reason');
+  const [activation, setActivation] = useState<string | null>(null);
+  const fromEmail = verified === 'success' && explicit === '/';
+  const redirectUrl = fromEmail ? activation ?? '/' : explicit;
+  const registrationHref = authHref('/rejestracja', redirectUrl);
+  const isAddEventRedirect = organizerIntent(redirectUrl);
 
-  // Redirect if already logged in
   useEffect(() => {
-    if (isAuthenticated && !isLoading) {
+    if (fromEmail) setActivation(activationDestination());
+  }, [fromEmail]);
+
+  useEffect(() => {
+    if (isAuthenticated && !isLoading && (!fromEmail || activation !== null)) {
+      if (isAddEventRedirect) rememberActivation('/');
       router.replace(redirectUrl);
     }
-  }, [isAuthenticated, isLoading, router, redirectUrl]);
+  }, [isAuthenticated, isLoading, router, redirectUrl, fromEmail, activation, isAddEventRedirect]);
 
   // Show toast for email verification & registration status (only once per arrival)
   useEffect(() => {
@@ -159,9 +166,18 @@ function LoginContent() {
       description={isPaymentReturn(redirectUrl)
         ? 'Zaloguj się na konto użyte do zakupu. Sprawdzimy status płatności bez ponawiania zamówienia.'
         : isAddEventRedirect
-          ? 'Załóż konto lub zaloguj się, aby przejść do dodawania wydarzenia.'
+          ? 'Wydarzenia dodają zatwierdzeni organizatorzy. Po zalogowaniu otworzymy formularz wydarzenia, wniosek lub jego status.'
           : 'Witaj ponownie! Zaloguj się do swojego konta.'}
     >
+      {isAddEventRedirect && (
+        <nav className="mb-5 grid gap-2 sm:grid-cols-2" aria-label="Konto organizatora">
+          <button type="button" className={auth.submit} aria-current="page"
+            onClick={() => document.getElementById('email')?.focus()}>
+            Mam już konto
+          </button>
+          <Link href={registrationHref} className={auth.alt}>Chcę zgłosić organizację</Link>
+        </nav>
+      )}
       <form onSubmit={handleSubmit(onSubmit)} className={auth.form} noValidate>
         {/* Verification Status banners */}
         {verified === 'success' && (
@@ -295,7 +311,7 @@ function LoginContent() {
         {/* Forgot Password Link */}
         <div className="flex justify-end">
           <Link
-            href="/reset-hasla"
+            href={authHref('/reset-hasla', recoveryDestination(redirectUrl))}
             className={auth.link}
           >
             Zapomniałeś hasła?

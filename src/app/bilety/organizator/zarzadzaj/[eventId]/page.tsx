@@ -345,7 +345,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                 <section className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
                   <h2 className="font-bold">Najpierw skonfiguruj konto Stripe</h2>
                   <p className="mt-1">Dodawanie biletów wymaga aktywnych płatności i wypłat. Dotychczasowe zamówienia nadal możesz przeglądać.</p>
-                  <Link href="/bilety/organizator/wyplaty" className="mt-3 inline-flex font-semibold text-sky-800 underline">
+                  <Link href={`/bilety/organizator/wyplaty?event=${encodeURIComponent(resolvedParams.eventId)}`} className="mt-3 inline-flex font-semibold text-sky-800 underline">
                     Otwórz panel wypłat
                   </Link>
                 </section>
@@ -362,7 +362,7 @@ export default function OrganizerManageTicketsPage({ params }: Props) {
                       : 'Aby kupujący mogli zapłacić za bilety, organizator wydarzenia musi dokończyć konfigurację konta Stripe.'}
                   </p>
                   {data.can_manage_payouts && isOrganizer() && (
-                    <Link className="mt-2 inline-block font-semibold text-indigo-700 hover:underline" href="/bilety/organizator/wyplaty">
+                    <Link className="mt-2 inline-block font-semibold text-indigo-700 hover:underline" href={`/bilety/organizator/wyplaty?event=${encodeURIComponent(resolvedParams.eventId)}`}>
                       {data.stripe_connected ? 'Sprawdź status konta Stripe'
                         : TICKET_TEST_ENABLED ? 'Skonfiguruj testowe konto Stripe' : 'Skonfiguruj konto Stripe'}
                     </Link>

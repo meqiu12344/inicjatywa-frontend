@@ -1,7 +1,20 @@
 import axios from 'axios';
 import { apiClient } from './client';
 
+export const pressMediums = {
+  '': 'Nie określono', radio: 'Radio', portal: 'Portal', tv: 'Telewizja', press: 'Prasa', other: 'Inne',
+};
+
+export const pressAccessFields = {
+  full_name: 'Imię i nazwisko',
+  newsroom: 'Redakcja / medium',
+  website: 'Strona redakcji',
+  portfolio: 'Link do publikacji / profil autora',
+  motivation: 'Cel korzystania z materiałów',
+};
+
 export interface PressAccess {
+  revision?: number; medium?: keyof typeof pressMediums;
   id: number; full_name: string; newsroom: string; website: string; portfolio: string;
   motivation: string; status: 'pending' | 'approved' | 'rejected' | 'suspended';
   decision_note: string; email: string; created_at: string;

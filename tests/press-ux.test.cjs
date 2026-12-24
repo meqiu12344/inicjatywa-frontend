@@ -1,0 +1,242 @@
+// Real browser-facing forms and React Query, with synthetic records and an in-memory API only.
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+const { JSDOM } = require('jsdom');
+
+const dom = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true, url: 'https://example.invalid/admin' });
+const { window } = dom;
+const { document } = window;
+Object.assign(globalThis, { window, document });
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: window.navigator });
+window.HTMLElement.prototype.scrollIntoView = () => {};
+const React = require('react');
+const { createRoot } = require('react-dom/client');
+const { QueryClient, QueryClientProvider } = require('@tanstack/react-query');
+after(() => window.close());
+
+function load(file, imports) {
+  const source = fs.readFileSync(path.join(__dirname, '../src', file), 'utf8');
+  const code = ts.transpileModule(source, { fileName: file, compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
+  } }).outputText;
+  const exports = {};
+  vm.runInNewContext(code, {
+    exports, window, document, URLSearchParams, Blob, FormData: window.FormData,
+    HTMLElement: window.HTMLElement, Element: window.Element,
+    require: name => imports[name] ?? require(name),
+  });
+  return exports;
+}
+
+const apiClient = {};
+const mocks = {
+  '@/lib/api/client': { apiClient },
+  '@/lib/api/press': load('lib/api/press.ts', { './client': { apiClient } }),
+  '@/lib/utils/polish': load('lib/utils/polish.ts', {}),
+  '@/stores/authStore': { useAuthStore: () => 1 },
+  '@/lib/pressRadio': { radioReading: () => ({ words: 0, seconds: 0 }), RADIO_WORDS_PER_MINUTE: 120 },
+  'next/navigation': { useSearchParams: () => new URLSearchParams() },
+  './AccessCorrections.module.css': {},
+  './AccessCorrections': { CorrectionHistory: () => null },
+  './MaterialLibrary': { clearMaterialSelection() {} },
+  './PressLabels': { PressLabels: () => null },
+  './EditorialMail': { EditorialMail: () => null },
+  './PressReports': {}, './PressCalendar': {}, './PressPilot': {}, './InterestsPanel': {},
+};
+const press = file => load('components/press/' + file + '.tsx', mocks);
+mocks['./PressFeedback'] = press('PressFeedback');
+mocks['./PressAudience'] = press('PressAudience');
+mocks['./useMaterialGuard'] = load('components/press/useMaterialGuard.ts', mocks);
+const { WorkflowPanel } = press('WorkspacePanels');
+mocks['./WorkspacePanels'] = { Dashboard: () => null, RightsFields: () => null };
+const { MaterialEditor } = press('MaterialEditor');
+const { Application } = press('AccessApplication');
+const { Administration } = press('PressAdministration');
+const host = document.getElementById('root');
+const find = selector => host.querySelector(selector);
+const button = label => [...host.querySelectorAll('button')].find(el => el.textContent.trim() === label);
+const submit = () => find('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+const beforeUnload = () => window.dispatchEvent(new window.Event('beforeunload', { cancelable: true }));
+function change(el, value) {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value);
+  el.dispatchEvent(new window.Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+}
+function mount(t, Component, props) {
+  const root = createRoot(host);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  t.after(() => {
+    root.unmount();
+    client.clear();
+    for (const key of Object.keys(apiClient)) delete apiClient[key];
+    assert.equal(beforeUnload(), true);
+  });
+  root.render(React.createElement(QueryClientProvider, { client }, React.createElement(Component, props)));
+}
+async function waitFor(check) {
+  for (let i = 0; i < 250; i++) {
+    if (check()) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.fail('Nieoczekiwany stan formularza. ' + host.textContent);
+}
+
+test('wniosek wskazuje po polsku pierwsze błędne pole w kolejności formularza', async t => {
+  apiClient.post = async () => {
+    throw { isAxiosError: true, response: { status: 400, data: {
+      motivation: ['This field may not be blank.'], portfolio: ['Enter a valid URL.'],
+    } } };
+  };
+  mount(t, Application, { access: null });
+  await waitFor(() => find('[name=portfolio]'));
+  change(find('[name=newsroom]'), 'Radio Testowe');
+  submit();
+  await waitFor(() => find('[aria-invalid=true]'));
+  const portfolio = find('[name=portfolio]');
+  assert.equal(document.activeElement, portfolio);
+  assert.equal(find('[name=newsroom]').value, 'Radio Testowe');
+  assert.match(find('.press-error').textContent, /Link do publikacji/);
+  assert.match(document.getElementById(portfolio.getAttribute('aria-describedby')).textContent, /poprawny adres strony/);
+  assert.match(host.textContent, /Uzupełnij to pole/);
+  assert.doesNotMatch(host.textContent, /portfolio:|motivation:|Enter a valid URL/);
+  change(portfolio, 'https://test.invalid');
+  await waitFor(() => !portfolio.hasAttribute('aria-invalid'));
+  assert.equal(find('[name=motivation]').getAttribute('aria-invalid'), 'true');
+});
+
+for (const mode of ['pełny zapis', 'błąd zapisu medium', 'błąd zatwierdzenia', 'starsze API']) {
+  test('wniosek partnera — ' + mode, async t => {
+    const calls = [];
+    const legacy = mode === 'starsze API';
+    let access = { id: 11, user_id: 887, newsroom: 'Próba', full_name: 'Autor', status: 'pending',
+      ...(legacy ? {} : { medium: 'portal', revision: 5 }) };
+    apiClient.get = async () => {
+      calls.push('get');
+      return { data: { results: access.status === 'pending' ? [access] : [], count: 1 } };
+    };
+    apiClient.patch = async (url, body) => {
+      calls.push({ url, ...body });
+      if (mode === 'błąd zapisu medium') throw new Error('test');
+      access = { ...access, medium: body.medium, revision: 6 };
+      return { data: access };
+    };
+    apiClient.post = async (url, body) => {
+      calls.push({ url, ...body });
+      if (mode === 'błąd zatwierdzenia') throw new Error('test');
+      access = { ...access, status: 'approved' };
+      return { data: { notification_sent: true } };
+    };
+    mount(t, Administration, { userId: 7 });
+    await waitFor(() => button('Partnerzy'));
+    button('Partnerzy').click();
+    await waitFor(() => button('Zatwierdź'));
+    if (!legacy) {
+      change(find('[name=medium]'), 'radio');
+      await waitFor(() => button('Zapisz i zatwierdź'));
+    }
+    button(legacy ? 'Zatwierdź' : 'Zapisz i zatwierdź').click();
+    if (mode === 'błąd zapisu medium') {
+      await waitFor(() => find('[role=alert]'));
+      assert.equal(calls.length, 2);
+      assert.equal(access.medium, 'portal');
+      assert.equal(access.status, 'pending');
+    } else {
+      await waitFor(() => calls.at(-1) === 'get' && calls.length > 1);
+      const decision = calls.at(-2);
+      assert.equal(decision.status, 'approved');
+      assert.equal(decision.url, '/press/admin/access/11/decision/');
+      assert.equal(decision.revision, legacy ? undefined : 6);
+      if (mode === 'błąd zatwierdzenia') {
+        await waitFor(() => button('Zatwierdź') && find('[role=alert]'));
+        assert.match(host.textContent, /Zapisano rodzaj medium.*Sprawdź aktualny status/);
+        assert.equal(access.status, 'pending');
+        assert.equal(find('[name=medium]').value, 'radio');
+      } else {
+        assert.equal(access.status, 'approved');
+      }
+    }
+    if (legacy) assert.equal(calls.length, 3);
+    else assert.deepEqual(calls[1], { url: '/press/admin/access/11/medium/', medium: 'radio', revision: 5 });
+  });
+}
+
+function partners(url, { params }) {
+  assert.equal(url, '/press/admin/access/');
+  assert.equal(params.status, 'approved');
+  return { data: params.page === 1 ? { next: 'page-2', results: [
+    { id: 5, user_id: 8981, newsroom: 'Radio Próbne', full_name: 'Autor', status: 'approved' },
+    { id: 7, user_id: 7782, newsroom: 'Niezatwierdzona', status: 'pending' },
+  ] } : { next: null, results: [{ id: 9, user_id: 7799, newsroom: 'Portal Testowy', status: 'approved' }] } };
+}
+const group = '[role=group][aria-label="Zatwierdzone redakcje"]';
+
+test('edycja wybiera zatwierdzone redakcje ze wszystkich stron i zapisuje właściwe konta', async t => {
+  let payload;
+  let closed = 0;
+  let confirmed = 0;
+  let switched = false;
+  window.confirm = () => { confirmed++; return false; };
+  apiClient.get = partners;
+  apiClient.post = async (url, body) => { payload = body; return { data: { id: 10 } }; };
+  mount(t, () => React.createElement(React.Fragment, null,
+    React.createElement('nav', { className: 'press-sidebar' },
+      React.createElement('button', { onClick: () => { switched = true; } }, 'Inna karta')),
+    React.createElement(MaterialEditor, { admin: true, onClose: () => { closed++; }, onDone() {} }),
+  ));
+  await waitFor(() => find('[name=audience]'));
+  assert.equal(beforeUnload(), true);
+  change(find('[name=audience]'), 'selected');
+  await waitFor(() => find(group + ' input'));
+  assert.doesNotMatch(host.textContent, /ID kont|8981|7799|Niezatwierdzona/);
+  assert.match(host.textContent, /Radio Próbne/);
+  assert.match(host.textContent, /Portal Testowy/);
+  submit();
+  assert.equal(payload, undefined);
+  const search = find('input[type=search]:not(.press-event-selector *)');
+  change(search, 'portal');
+  await waitFor(() => find(group).querySelectorAll('input').length === 1);
+  find(group + ' input').click();
+  await waitFor(() => host.textContent.includes('Odbiorcy po publikacji (1)'));
+  change(search, 'próbne');
+  await waitFor(() => find(group).textContent.includes('Radio Próbne'));
+  find(group + ' input').click();
+  await waitFor(() => host.textContent.includes('Odbiorcy po publikacji (2)'));
+  change(find('[name=title]'), 'Mój szkic');
+  assert.equal(beforeUnload(), false);
+  find('[aria-label="Zamknij edycję"]').click();
+  button('Inna karta').click();
+  assert.equal(confirmed, 2);
+  assert.equal(switched, false);
+  assert.equal(closed, 0);
+  submit();
+  await waitFor(() => closed === 1);
+  assert.equal(payload.audience, 'selected');
+  assert.equal(payload.title, 'Mój szkic');
+  assert.deepEqual(Array.from(payload.selected_partners).sort(), [7799, 8981]);
+});
+
+test('publikacja czeka na sprawdzenie nazw i blokuje nieaktualnych odbiorców', async t => {
+  let failed = false;
+  let sent = 0;
+  apiClient.get = async (url, args) => {
+    if (url.endsWith('workflow/')) return { data: [] };
+    if (!failed) { failed = true; throw Error('offline'); }
+    return partners(url, args);
+  };
+  apiClient.post = async () => { sent++; };
+  mount(t, WorkflowPanel, {
+    admin: true, userId: 1, material: { id: 1, workflow: 'approved', audience: 'selected', selected_partners: [8981, 7782] },
+  });
+  const publish = () => button('Opublikuj') || button('Opublikowany');
+  await waitFor(() => button('Spróbuj ponownie'));
+  assert.equal(publish().disabled, true);
+  button('Spróbuj ponownie').click();
+  await waitFor(() => host.textContent.includes('nie ma już dostępu'));
+  assert.match(host.textContent, /Radio Próbne/);
+  assert.doesNotMatch(host.textContent, /Niezatwierdzona|8981|7782/);
+  publish().click();
+  assert.equal(sent, 0);
+});

@@ -122,8 +122,8 @@ export default function ProfilePage() {
   });
 
   // Pobierz historię zakupów promocji
-  const { data: purchaseHistory } = useQuery({
-    queryKey: ['purchase-history'],
+  const { data: purchaseHistory, isLoading: loadingPurchases, isError: purchaseError } = useQuery({
+    queryKey: ['purchase-history', user?.id],
     queryFn: async () => {
       const response = await apiClient.get('/auth/purchase-history/');
       return response.data as PromotionPurchase[];
@@ -594,7 +594,7 @@ export default function ProfilePage() {
             {[
               { id: 'profile', label: 'Dane profilu', icon: User },
               { id: 'history', label: 'Historia wydarzeń', icon: History },
-              { id: 'purchases', label: 'Historia zakupów', icon: ShoppingBag },
+              { id: 'purchases', label: 'Zakupy promocji', icon: ShoppingBag },
               { id: 'settings', label: 'Ustawienia', icon: Settings },
             ].map((tab) => {
               const TabIcon = tab.icon;
@@ -759,12 +759,21 @@ export default function ProfilePage() {
             {/* Purchase History Tab */}
             {activeTab === 'purchases' && (
               <div>
-                <h3 className="text-lg font-semibold text-slate-900 mb-4 flex items-center gap-2">
-                  <ShoppingBag className="w-5 h-5 text-sky-700" />
-                  Moja historia zakupów subskrypcji
-                </h3>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <h3 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+                    <ShoppingBag className="w-5 h-5 text-sky-700" aria-hidden />
+                    Zakupy promocji wydarzeń
+                  </h3>
+                  <Link href="/moje-bilety" className="inline-flex items-center gap-2 font-semibold text-sky-700 underline">
+                    <Ticket className="h-4 w-4" aria-hidden /> Bilety i zamówienia
+                  </Link>
+                </div>
 
-                {purchaseHistory && purchaseHistory.length > 0 ? (
+                {loadingPurchases ? (
+                  <p role="status">Wczytuję zakupy promocji…</p>
+                ) : purchaseError ? (
+                  <p role="alert">Nie udało się pobrać zakupów promocji. Spróbuj ponownie później.</p>
+                ) : purchaseHistory && purchaseHistory.length > 0 ? (
                   <div className="overflow-x-auto">
                     <table className="w-full">
                       <thead>

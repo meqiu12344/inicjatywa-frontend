@@ -54,7 +54,7 @@ function accountStep(data: GuideData): Step {
 function stripeStep(data: GuideData, account: Step): Step {
   const title = 'Płatności i wypłaty Stripe';
   const state = payoutState(data);
-  const href = '/bilety/organizator/wyplaty';
+  const href = '/bilety/organizator/wyplaty' + (data.event ? '?event=' + data.event.id : '');
   if (account.state !== 'done') return { title, state: 'locked', detail: 'Najpierw potwierdź konto organizatora i adres e-mail.' };
   if (state === 'simulation') return { title, state: 'done', detail: 'W symulacji konto Stripe nie jest wymagane.' };
   if (state === 'disabled') {

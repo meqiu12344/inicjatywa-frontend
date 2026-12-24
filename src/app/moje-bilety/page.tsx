@@ -7,7 +7,8 @@ import { entryEnded, entryWindowLabel, type EntryWindow } from '@/lib/gate/entry
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { parseISO, isFuture } from 'date-fns';
 import { ticketStartLabel } from '@/lib/ticketTime';
-import { drawTicketQr, ticketQrUrl } from '@/lib/ticketQr';
+import { drawTicketQr } from '@/lib/ticketQr';
+import { TicketQrImage } from '@/app/bilety/TicketQrImage';
 import toast from 'react-hot-toast';
 import {
   Ticket,
@@ -126,7 +127,6 @@ export default function MyTicketsPage() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<FullTabType>('upcoming');
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
-  const [qr, setQr] = useState<{ payload: string; url: string } | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   // Redirect if not authenticated
   useEffect(() => {
@@ -187,16 +187,6 @@ export default function MyTicketsPage() {
   const selectedTicket = isError ? undefined : tickets?.find(ticket => ticket.ticket_code === selectedCode);
   const qrPayload = sync.current && selectedTicket && !entryEnded(selectedTicket.event) && !isRefundPending(selectedTicket)
     ? ticketQrPayload(selectedTicket) : null;
-  // Generate QR code when ticket is selected
-  useEffect(() => {
-    setQr(null);
-    if (!qrPayload) return;
-    let active = true;
-    ticketQrUrl(qrPayload)
-      .then(url => { if (active) setQr({ payload: qrPayload, url }); })
-      .catch(() => { if (active) setQr(null); });
-    return () => { active = false; };
-  }, [qrPayload]);
 
   // Przed pokazaniem lub zapisaniem kodu sprawdź tylko wybrany bilet.
   const checkQr = useCallback(async (ticket: UserTicket) => {
@@ -849,14 +839,7 @@ export default function MyTicketsPage() {
                 {qrPayload ? (
                   <>
                     <div className="max-w-full bg-white p-1 rounded-xl shadow-xl">
-                      {qr?.payload === qrPayload ? (
-                        <img src={qr.url} alt="Kod QR biletu" width={276} height={276} className="h-auto max-w-full" />
-                      ) : (
-                        <div className="w-[276px] max-w-full aspect-square flex flex-col items-center justify-center bg-gray-100 rounded-xl text-center px-4">
-                          <QrCode className="w-16 h-16 text-slate-600 mb-3" />
-                          <div className="text-xs text-slate-500">Generowanie kodu...</div>
-                        </div>
-                      )}
+                      <TicketQrImage payload={qrPayload} />
                     </div>
                     <div className="mt-4 text-center">
                       <p className="text-slate-600 text-sm mb-1">Kod biletu</p>

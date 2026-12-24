@@ -14,6 +14,7 @@ import {
   ExternalLink,
   Filter
 } from 'lucide-react';
+import { QueueCount, QueueError } from '@/components/admin/QueueCount';
 import { ReviewDecision, useReviewQueue } from '@/components/admin/ReviewQueue';
 import { useAuth } from '@/hooks/useAuth';
 import { adminApi, OrganizerRequest } from '@/lib/api/admin';
@@ -28,16 +29,16 @@ export default function OrganizerRequestsPage() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [statusFilter, setStatusFilter] = useState<string>('pending');
 
-  const { data: requests, isLoading, isError, isFetching, refetch } = useQuery({
+  const { data: requests, isLoading, isError, isFetching, isPaused, refetch } = useQuery({
     queryKey: ['organizer-requests', statusFilter],
     queryFn: () => adminApi.getOrganizerRequests(statusFilter === 'all' ? undefined : statusFilter),
     enabled: isAuthenticated && user?.is_staff && !authLoading,
   });
 
-  const queue = useReviewQueue(requests, statusFilter, !isError && !!user?.is_staff && isAuthenticated);
+  const queue = useReviewQueue(requests, statusFilter, !isError && !isPaused && !!user?.is_staff && isAuthenticated);
   const selectedRequest = queue.selected;
 
-  const { data: stats } = useQuery({
+  const statsQuery = useQuery({
     queryKey: ['organizer-request-stats'],
     queryFn: () => adminApi.getOrganizerRequestStats(),
     enabled: isAuthenticated && user?.is_staff && !authLoading,
@@ -132,11 +133,11 @@ export default function OrganizerRequestsPage() {
             <div className="flex flex-wrap gap-4">
               <div className="bg-white rounded-lg shadow-sm border px-4 py-2">
                 <span className="text-sm text-gray-500">Oczekujące: </span>
-                <span className="font-semibold text-yellow-600">{stats?.pending || 0}</span>
+                <span className="font-semibold text-yellow-600"><QueueCount query={statsQuery} value={statsQuery.data?.pending} empty="Brak oczekujących" /></span>
               </div>
               <div className="bg-white rounded-lg shadow-sm border px-4 py-2">
                 <span className="text-sm text-gray-500">Zaufani: </span>
-                <span className="font-semibold text-indigo-600">{stats?.trusted || 0}</span>
+                <span className="font-semibold text-indigo-600"><QueueCount query={statsQuery} value={statsQuery.data?.trusted} /></span>
               </div>
             </div>
           </div>
@@ -177,15 +178,10 @@ export default function OrganizerRequestsPage() {
             <div className="bg-white rounded-xl shadow-sm border border-gray-200">
               {isLoading ? (
                 <div className="p-8 text-center">
-                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto"></div>
+                  <span role="status">Pobieram…</span>
                 </div>
-              ) : isError ? (
-                <div role="alert" className="p-6 text-center">
-                  <p className="text-gray-700">Nie udało się wczytać wniosków.</p>
-                  <button type="button" className="mt-2 min-h-11 px-4 font-medium text-indigo-700" onClick={() => void refetch()}>
-                    Spróbuj ponownie
-                  </button>
-                </div>
+              ) : isError || isPaused ? (
+                <QueueError label="wniosków" retry={() => void refetch()} />
               ) : requests?.length === 0 ? (
                 <div className="p-8 text-center text-gray-500">
                   <Users className="h-12 w-12 mx-auto mb-4 text-gray-300" />

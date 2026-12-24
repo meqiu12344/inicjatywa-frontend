@@ -257,8 +257,8 @@ export default function BecomeOrganizerPage() {
         <div className={`${light.panel} ${light.stack}`}>
           <p>Aby złożyć wniosek o status organizatora, musisz być zalogowany na swoje konto.</p>
           <div className={light.actions}>
-            <Link href="/logowanie" className={account.primary}>Zaloguj się</Link>
-            <Link href="/rejestracja" className={account.secondary}>Utwórz konto</Link>
+            <Link href="/logowanie?redirect=/wydarzenia/dodaj" className={account.primary}>Mam już konto</Link>
+            <Link href="/rejestracja?redirect=/wydarzenia/dodaj" className={account.secondary}>Chcę zgłosić organizację</Link>
           </div>
         </div>
       </LightPage>

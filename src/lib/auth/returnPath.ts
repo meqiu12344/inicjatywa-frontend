@@ -39,7 +39,7 @@ export function isPaymentReturn(path: string) {
   return /^\/bilety\/zakup\/(sukces|anulowano)\?/.test(path);
 }
 
-export function authHref(page: '/logowanie' | '/rejestracja', destination: string, registered = false) {
+export function authHref(page: '/logowanie' | '/rejestracja' | '/reset-hasla', destination: string, registered = false) {
   const params = new URLSearchParams();
   if (registered) params.set('registered', 'true');
   const path = localPath(destination);
@@ -59,4 +59,75 @@ export function expiredLoginHref({ pathname, search }: Pick<Location, 'pathname'
     params.set('redirect', resume.test(pathname) ? pathname : '/moje-bilety');
   }
   return '/logowanie?' + params;
+}
+
+// Recovery links from e-mail have no return path. Persist only narrowly allowed
+// destinations, never reset tokens, gate credentials or payment session IDs.
+const activationKey = 'ik:organizer-intent';
+const recoveryKey = 'ik:password-intent';
+
+export function organizerIntent(path: string) {
+  return path === '/wydarzenia/dodaj' || path === '/wydarzenia/dodaj?przewodnik=formularz'
+    || path === '/zostan-organizatorem';
+}
+
+export function recoveryDestination(value: string) {
+  const path = localPath(value);
+  if (organizerIntent(path) || isPaymentReturn(path) || path === '/moje-bilety') return path;
+  const pathname = path.split(/[?#]/, 1)[0];
+  if (/^\/bilety\/(?:zakup\/[1-9]\d*(?:\/finalizuj)?|zamowienie\/TKT-[A-Za-z0-9-]{1,60})$/.test(pathname)) return pathname;
+  if (pathname.startsWith('/bilety/')) return '/moje-bilety';
+  if (/^\/(?:profil|moje-wydarzenia|moje-wydarzenia\/statystyki|kalendarz)$/.test(pathname)) return pathname;
+  return '/';
+}
+
+export function orderReturn(path: string) {
+  return isPaymentReturn(path) || path.startsWith('/bilety/zamowienie/');
+}
+
+export function rememberActivation(path: string) {
+  try {
+    if (organizerIntent(path)) {
+      localStorage.setItem(activationKey, JSON.stringify({ path, expires: Date.now() + 24 * 3600_000 }));
+    } else localStorage.removeItem(activationKey);
+  } catch { /* The original login tab still has its own redirect. */ }
+}
+
+export function activationDestination() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(activationKey) || 'null');
+    if (saved?.expires > Date.now() && organizerIntent(saved.path)) return saved.path as string;
+    localStorage.removeItem(activationKey);
+  } catch { /* Storage is optional. */ }
+  return '/';
+}
+
+export function rememberRecovery(value: string) {
+  const path = recoveryDestination(value);
+  const expires = Date.now() + 30 * 60_000;
+  // A new tab may offer the wallet, but must never read another tab's order.
+  const fallback = path.startsWith('/bilety/') ? '/moje-bilety'
+    : organizerIntent(path) || path === '/moje-bilety' ? path : '/';
+  try {
+    if (fallback === '/') localStorage.removeItem(recoveryKey);
+    else localStorage.setItem(recoveryKey, JSON.stringify({ path: fallback, expires }));
+  } catch { /* No cross-tab fallback. */ }
+  try {
+    if (path === '/') sessionStorage.removeItem(recoveryKey);
+    else sessionStorage.setItem(recoveryKey, JSON.stringify({ path, expires }));
+  } catch { /* The original request page still links back to login. */ }
+}
+
+export function rememberedRecovery() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(recoveryKey) || 'null');
+    if (saved?.expires > Date.now() && typeof saved.path === 'string') return recoveryDestination(saved.path);
+    sessionStorage.removeItem(recoveryKey);
+  } catch { /* Try the non-private fallback below. */ }
+  try {
+    const saved = JSON.parse(localStorage.getItem(recoveryKey) || 'null');
+    if (saved?.expires > Date.now() && (saved.path === '/moje-bilety' || organizerIntent(saved.path))) return saved.path as string;
+    localStorage.removeItem(recoveryKey);
+  } catch { /* An ordinary login remains available. */ }
+  return '/';
 }

@@ -3,6 +3,7 @@
 import { FormEvent, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, ChevronLeft, ChevronRight, Copy, KeyRound, Save, Send, Trash2 } from 'lucide-react';
+import { RecipientSummary, useRecipients } from './PressAudience';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore } from '@/stores/authStore';
 import { pressExtendedFeaturesEnabled } from '@/lib/api/press';
@@ -109,8 +110,14 @@ export function WorkflowPanel({ material, userId, admin, refresh }: { material: 
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  async function change(status: string) { setBusy(true); setError(''); try { await apiClient.post(`/press/materials/${material.id}/workflow/`, { status, note }); setNote(''); refresh(); } catch (failure) { setError(pressError(failure)); } finally { setBusy(false); } }
-  return <section className="press-section"><h3>Obieg redakcyjny: {pressWorkflow[material.workflow]}</h3>{error && <p role="alert" className="press-error">{error}</p>}<label>Uzasadnienie / uwagi<textarea value={note} onChange={event => setNote(event.target.value)} maxLength={3000} rows={2} /></label><div className="press-actions press-workflow-actions">{(transitions[material.workflow] ?? []).filter(status => admin || status === 'review').map(status => <button disabled={busy || (status === 'rejected' && !note.trim())} key={status} onClick={() => void change(status)}><Send size={16} />{status === 'review' ? 'Przekaż do weryfikacji' : pressWorkflow[status]}</button>)}</div>
+  const preview = admin && material.workflow === 'approved';
+  const recipients = useRecipients(userId, material.audience, material.selected_partners ?? [], preview);
+  async function change(status: string) {
+    if (busy || (status === 'published' && recipients.blocked)) return;
+    setBusy(true); setError(''); try { await apiClient.post(`/press/materials/${material.id}/workflow/`, { status, note }); setNote(''); refresh(); } catch (failure) { setError(pressError(failure)); } finally { setBusy(false); } }
+  return <section className="press-section"><h3>Obieg redakcyjny: {pressWorkflow[material.workflow]}</h3>{error && <p role="alert" className="press-error">{error}</p>}<label>Uzasadnienie / uwagi<textarea value={note} onChange={event => setNote(event.target.value)} maxLength={3000} rows={2} /></label>
+    {preview && <RecipientSummary recipients={recipients} />}
+    <div className="press-actions press-workflow-actions">{(transitions[material.workflow] ?? []).filter(status => admin || status === 'review').map(status => <button disabled={busy || (status === 'published' && recipients.blocked) || (status === 'rejected' && !note.trim())} key={status} onClick={() => void change(status)}><Send size={16} />{status === 'review' ? 'Przekaż do weryfikacji' : pressWorkflow[status]}</button>)}</div>
     <details><summary>Historia decyzji i zmian</summary>{query.isError && <QueryFailure error={query.error} retry={() => void query.refetch()} />}{query.data?.map(entry => <div className="press-activity" key={entry.id}><strong>{pressWorkflow[entry.status]} · {entry.actor}</strong><span>{entry.note}</span><time>{new Date(entry.created_at).toLocaleString('pl-PL')}</time></div>)}</details>
   </section>;
 }

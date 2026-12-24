@@ -51,6 +51,7 @@ const mocks = {
   '@/app/bilety/TicketSync': sync, '../TicketSync': sync,
 };
 mocks['@/app/bilety/LatePaymentNotice'] = load('src/app/bilety/LatePaymentNotice.tsx', mocks);
+mocks['@/app/bilety/TicketQrImage'] = load('src/app/bilety/TicketQrImage.tsx', mocks);
 const Wallet = load('src/app/moje-bilety/page.tsx', mocks).default;
 const Detail = load('src/app/bilety/[ticketCode]/page.tsx', mocks).default;
 const target = document.getElementById('root');
@@ -79,7 +80,7 @@ function internet(online) {
   window.dispatchEvent(new Event(online ? 'online' : 'offline'));
 }
 
-async function setup(t, view) {
+async function setup(t, view, expected = qr) {
   visibility(false);
   internet(true);
   let current = ticket;
@@ -107,7 +108,7 @@ async function setup(t, view) {
     await waitFor(() => target.querySelector('button[aria-label="Kod QR"]'));
     target.querySelector('button[aria-label="Kod QR"]').click();
   }
-  await waitFor(qr);
+  await waitFor(expected);
   assert.match(target.textContent, /Legitymacja ucznia/);
   return {
     change: status => { current = { ...ticket, status }; },
@@ -117,6 +118,36 @@ async function setup(t, view) {
 }
 
 for (const [view, name] of [[Wallet, 'portfel'], [Detail, 'bilet']]) {
+  test(name + ' potrafi ponowić generowanie i wyświetlanie QR, zachowuje kod ręczny tylko przy ważnym bilecie', async t => {
+    const generator = mocks['@/lib/ticketQr'];
+    const original = generator.ticketQrUrl;
+    t.after(() => { generator.ticketQrUrl = original; });
+    let calls = 0;
+    generator.ticketQrUrl = async payload => {
+      if (++calls === 1) throw new Error('test');
+      return original(payload);
+    };
+    const again = () => [...target.querySelectorAll('button')].find(el => el.textContent === 'Wygeneruj QR ponownie');
+    const server = await setup(t, view, again);
+    assert.equal(qr(), null);
+    assert.match(target.textContent, /Nie udało się wyświetlić QR/);
+    assert.match(target.textContent, /wpisać ręcznie kod biletu/);
+    assert.ok(target.textContent.includes(code));
+    again().click();
+    await waitFor(qr);
+    qr().dispatchEvent(new Event('error'));
+    await waitFor(again);
+    assert.equal(qr(), null);
+    again().click();
+    await waitFor(qr);
+    assert.equal(calls, 3);
+    server.change('used');
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => target.textContent.includes('Bilet wykorzystany'));
+    assert.equal(qr(), null);
+    assert.equal(again(), undefined);
+  });
+
   test(name + ' po wstrzymaniu wejścia ukrywa też wcześniej otwarty kod i instrukcje', async t => {
     const server = await setup(t, view);
     server.change('dispute_hold');

@@ -62,6 +62,7 @@ import {
   needsVenue
 } from '@/lib/eventUtils';
 import { StatusBadgeLight, EventStateBadge } from '@/components/StatusBadge';
+import { signupLink, registrationUrl } from '@/lib/eventRegistration';
 import { linkifyHtml } from '@/lib/utils/linkify';
 import { formatPln } from '@/lib/utils/polish';
 import { markScrollRestore, returnLabel, takeReturnContext, type ReturnContext } from '@/lib/returnContext';
@@ -332,7 +333,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
     }
 
     if (endDate && dateRange) {
-      return `${dateStr} - ${eventDate(endDate)}`;
+      return `${dateStr}, godz. ${timeStr} – ${eventDate(endDate)}${event.end_time_unknown ? '' : `, godz. ${eventClock(endDate)}`}${zoneLabel}`;
     }
     // Bez podanej godziny zakończenia pokazujemy sam początek, a nie „19:00–??”.
     if (endDate && !event.end_time_unknown) {
@@ -361,14 +362,31 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
     ? affiliateTicketHref(event.id, event.affiliate_path) : null;
   const opensSeller = affiliateUrl && affiliateUrl === affiliateHref(event.id, 'network');
 
+  const known = (value?: string | null) => value && !/^nieznan[aye]$/i.test(value.trim()) ? value.trim() : '';
+  const city = known(event.location?.city);
+  const address = known(event.location?.address);
+  const region = known(event.location?.region);
+  const localPlace = needsVenue(locationType) ? [city, address].filter(Boolean).join(', ') : '';
+  const place = locationType === 'nationwide' ? 'Wiele lokalizacji w Polsce'
+    : [localPlace || (needsVenue(locationType) && region), remote?.title].filter(Boolean).join(' · ');
+  const open = !isClosed && !isPast && !event.is_fully_booked;
+  const signup = open && !portalTickets && (!externalSale || (externalSale.available && !event.ticket_url))
+    ? signupLink(event.description || '') : '';
+  const online = open && !signup && !portalTickets && !externalSale && remote && registrationUrl(event.online_link);
+  const canJoin = !signup && event.can_register && !event.is_registered && open && !externalSale && !portalTickets
+    && !(isOngoing && !event.is_permanent);
   const priceLabels: Record<EventType, string> = {
     free: 'Bezpłatne',
     voluntary: 'Dobrowolna opłata',
     platform: 'Bilety przez platformę',
     paid: 'Płatne',
     ask_organizer: 'Zapytaj Organizatora',
-    unknown: 'Brak informacji',
+    unknown: 'Brak informacji o cenie',
   };
+
+  const price = portalTickets && Number.isFinite(minTicketPrice) ? 'Od ' + formatPln(minTicketPrice)
+    : event.event_type === 'paid' && Number(event.ticket_price) > 0 ? formatPln(event.ticket_price!)
+    : event.event_type === 'free' ? 'Wstęp bezpłatny' : priceLabels[event.event_type] || 'Brak informacji o cenie';
 
   return (
     <div className="min-h-screen bg-slate-50" onClickCapture={click => {
@@ -413,6 +431,116 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
               <PromotionBadge level={event.promotion_level} />
             )}
           </div>
+
+          <section aria-label="Udział w wydarzeniu" className="mb-5 rounded-2xl border border-primary-100 bg-primary-50/60 p-4 sm:px-5">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm font-medium text-slate-800 sm:text-base">
+              {place && (
+                <span className="inline-flex min-w-0 items-center gap-2 [overflow-wrap:anywhere]">
+                  <MapPin className="size-5 shrink-0 text-primary-700" aria-hidden />{place}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-2 font-semibold text-primary-900">
+                <Ticket className="size-5 shrink-0 text-primary-700" aria-hidden />{price}
+              </span>
+            </div>
+            <div className="[&>div:not(:empty)]:mt-3">
+              <div className="flex flex-wrap items-center gap-3 empty:hidden">
+                {/* Platform tickets */}
+                {event.event_type === 'platform' && !isClosed && ticketAction()}
+
+                {/* External tickets */}
+                {event.ticket_url && externalSale?.available && open && (
+                  <a
+                    href={affiliateUrl ?? event.ticket_url}
+                    target="_blank"
+                    rel={affiliateUrl ? 'noopener noreferrer sponsored nofollow' : 'noopener noreferrer'}
+                    className="btn btn-primary flex items-center gap-2"
+                  >
+                    <ExternalLink className="w-5 h-5" />
+                    {opensSeller ? 'Przejdź do sklepu z biletami' : 'Kup bilet zewnętrzny'}{event.ticket_price ? ` - ${formatPln(event.ticket_price)}` : ''}
+                  </a>
+                )}
+
+                {signup && (
+                  <a href={signup} target="_blank" rel="noopener noreferrer"
+                    className="btn btn-primary gap-2">
+                    Zapisy u organizatora <ExternalLink size={17} aria-hidden />
+                  </a>
+                )}
+                {online && remote && (
+                  <a href={online} target="_blank" rel="noopener noreferrer" className="btn btn-primary gap-2">
+                    {remote.cta} <ExternalLink size={17} aria-hidden />
+                  </a>
+                )}
+                {open && !signup && !canJoin && !online && !event.is_registered && !portalTickets &&
+                  (!externalSale || (externalSale.available && !event.ticket_url)) && (
+                  organizerSiteHref && (event.event_type === 'ask_organizer' || !event.description)
+                    ? <a href={organizerSiteHref} className="btn btn-outline">Informacje u organizatora</a>
+                    : event.description && <a className="btn btn-outline" href="#opis-wydarzenia">Szczegóły udziału</a>
+                )}
+                {canJoin && (
+                  <button
+                    onClick={handleRegister}
+                    disabled={registerMutation.isPending}
+                    className="btn btn-primary flex items-center gap-2"
+                  >
+                    <CheckCircle className="w-5 h-5" />
+                    {registerMutation.isPending ? 'Rejestrowanie...' : 'Zarejestruj się'}
+                  </button>
+                )}
+
+                {(event.event_type === 'platform' || (externalSale && !event.is_fully_booked && (event.ticket_url || externalSale.reason))) && !isClosed && (
+                  <div className="flex items-start gap-2 px-4 py-2 rounded-lg bg-amber-50 text-amber-800 text-sm border border-amber-200">
+                    <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                    <span aria-live={event.event_type === 'platform' ? 'polite' : undefined}>
+                      {event.event_type === 'platform'
+                        ? ticketNotice
+                        : externalSale?.reason ?? (opensSeller
+                          ? 'Reklama · Link afiliacyjny. Przejdziesz do prawdziwego sklepu. Zakup wymaga rzeczywistej płatności, a IK może otrzymać prowizję.'
+                          : affiliateUrl
+                            ? 'Testowy link afiliacyjny. Przycisk otworzy symulację zakupu bez płatności.'
+                            : 'Rejestracja odbywa się przez zakup biletu.')}
+                    </span>
+                  </div>
+                )}
+
+                {event.is_registered && !isClosed && !['paid', 'platform'].includes(event.event_type) && (
+                  <button
+                    onClick={handleCancelRegistration}
+                    disabled={cancelMutation.isPending}
+                    className="btn btn-outline flex items-center gap-2 border-red-300 text-red-600 hover:bg-red-50"
+                  >
+                    {cancelMutation.isPending ? 'Anulowanie...' : 'Anuluj rejestrację'}
+                  </button>
+                )}
+
+                {/* Full event warning */}
+                {event.is_fully_booked && !isClosed && (
+                  <div className="flex items-center gap-2 px-4 py-2 rounded-lg bg-red-100 text-red-700 font-medium">
+                    <AlertTriangle className="w-5 h-5" />
+                    Brak dostępnych miejsc
+                  </div>
+                )}
+              </div>
+              {isAuthenticated && portalTickets && !summaryFailed && ticketSummary && ticketSummary.active + ticketSummary.blocked > 0 && (
+                <div className="mt-6 border-t border-slate-200 pt-5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-700 mb-3">
+                    <Ticket className="w-4 h-4" />
+                    Twoje bilety na to wydarzenie
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-100 p-3 text-sm">
+                    <div className="space-y-1">
+                      {ticketSummary.active > 0 && <p>Ważne bilety · <strong>{ticketSummary.active}</strong></p>}
+                      {ticketSummary.blocked > 0 && <p className="text-amber-800">Zablokowane podczas zwrotu · {ticketSummary.blocked}</p>}
+                    </div>
+                    <Link href="/moje-bilety" prefetch={false} className="font-medium text-indigo-600 hover:underline">
+                      Otwórz moje bilety
+                    </Link>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
 
           {/* Rodzaj / Zasoby — główne etykiety; Dla kogo i Tematyka niżej */}
           <div className="flex flex-wrap gap-2">
@@ -469,90 +597,6 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Main column */}
           <div className="lg:col-span-2 space-y-8">
-            {/* Action Buttons Card */}
-            <div className="card p-6">
-              <div className="flex flex-wrap gap-3">
-                {/* Platform tickets */}
-                {event.event_type === 'platform' && !isClosed && ticketAction()}
-
-                {/* External tickets */}
-                {event.ticket_url && externalSale?.available && !isClosed && (
-                  <a
-                    href={affiliateUrl ?? event.ticket_url}
-                    target="_blank"
-                    rel={affiliateUrl ? 'noopener noreferrer sponsored nofollow' : 'noopener noreferrer'}
-                    className="btn btn-primary flex items-center gap-2"
-                  >
-                    <ExternalLink className="w-5 h-5" />
-                    {opensSeller ? 'Przejdź do sklepu z biletami' : 'Kup bilet zewnętrzny'}{event.ticket_price ? ` - ${formatPln(event.ticket_price)}` : ''}
-                  </a>
-                )}
-
-                {/* Registration buttons - hidden for ticketed events (platform/paid) */}
-                {event.can_register && !event.is_registered && !event.is_fully_booked && !isClosed && !['paid', 'platform'].includes(event.event_type) && !(isOngoing && !event.is_permanent) && (
-                  <button
-                    onClick={handleRegister}
-                    disabled={registerMutation.isPending}
-                    className="btn btn-primary flex items-center gap-2"
-                  >
-                    <CheckCircle className="w-5 h-5" />
-                    {registerMutation.isPending ? 'Rejestrowanie...' : 'Zarejestruj się'}
-                  </button>
-                )}
-
-                {(event.event_type === 'platform' || (externalSale && !event.is_fully_booked)) && !isClosed && (
-                  <div className="flex items-start gap-2 px-4 py-2 rounded-lg bg-amber-50 text-amber-800 text-sm border border-amber-200">
-                    <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-                    <span aria-live={event.event_type === 'platform' ? 'polite' : undefined}>
-                      {event.event_type === 'platform'
-                        ? ticketNotice
-                        : externalSale?.reason ?? (opensSeller
-                          ? 'Reklama · Link afiliacyjny. Przejdziesz do prawdziwego sklepu. Zakup wymaga rzeczywistej płatności, a IK może otrzymać prowizję.'
-                          : affiliateUrl
-                            ? 'Testowy link afiliacyjny. Przycisk otworzy symulację zakupu bez płatności.'
-                            : 'Rejestracja odbywa się przez zakup biletu.')}
-                    </span>
-                  </div>
-                )}
-
-                {event.is_registered && !isClosed && !['paid', 'platform'].includes(event.event_type) && (
-                  <button
-                    onClick={handleCancelRegistration}
-                    disabled={cancelMutation.isPending}
-                    className="btn btn-outline flex items-center gap-2 border-red-300 text-red-600 hover:bg-red-50"
-                  >
-                    {cancelMutation.isPending ? 'Anulowanie...' : 'Anuluj rejestrację'}
-                  </button>
-                )}
-
-                {/* Full event warning */}
-                {event.is_fully_booked && !isClosed && (
-                  <div className="flex items-center gap-2 px-4 py-2 rounded-lg bg-red-100 text-red-700 font-medium">
-                    <AlertTriangle className="w-5 h-5" />
-                    Brak dostępnych miejsc
-                  </div>
-                )}
-              </div>
-
-              {isAuthenticated && portalTickets && !summaryFailed && ticketSummary && ticketSummary.active + ticketSummary.blocked > 0 && (
-                <div className="mt-6 border-t border-slate-200 pt-5">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-700 mb-3">
-                    <Ticket className="w-4 h-4" />
-                    Twoje bilety na to wydarzenie
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-100 p-3 text-sm">
-                    <div className="space-y-1">
-                      {ticketSummary.active > 0 && <p>Ważne bilety · <strong>{ticketSummary.active}</strong></p>}
-                      {ticketSummary.blocked > 0 && <p className="text-amber-800">Zablokowane podczas zwrotu · {ticketSummary.blocked}</p>}
-                    </div>
-                    <Link href="/moje-bilety" prefetch={false} className="font-medium text-indigo-600 hover:underline">
-                      Otwórz moje bilety
-                    </Link>
-                  </div>
-                </div>
-              )}
-            </div>
-
             {/* Status Warnings */}
             <div className="space-y-3">
               {user?.is_staff && event.needs_poster && !event.image && (
@@ -640,7 +684,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
 
               {/* Description with HTML support */}
               <div
-                className="prose prose-slate max-w-none prose-headings:font-display prose-a:text-primary-600 prose-a:no-underline hover:prose-a:underline"
+                id="opis-wydarzenia" className="scroll-mt-32 prose prose-slate max-w-none prose-headings:font-display prose-a:text-primary-600 prose-a:no-underline hover:prose-a:underline"
                 dangerouslySetInnerHTML={{ __html: linkifyHtml(event.description) }}
               />
             </div>
@@ -839,7 +883,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                       </div>
                     </div>
 
-                    {event.online_link && (
+                    {!online && event.online_link && (
                       <a
                         href={event.online_link}
                         target="_blank"
@@ -853,20 +897,20 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                   </div>
                 )}
 
-                {needsVenue(locationType) && event.location && (
+                {needsVenue(locationType) && event.location && (city || address || region) && (
                   <div className="space-y-4">
                     <div className="flex items-start gap-3">
                       <MapPin className="w-5 h-5 text-primary-600 mt-0.5" />
                       <div>
                         <div className="font-medium text-slate-900">
-                          {event.location.address && (
-                            <span>{event.location.address}, </span>
+                          {address && (
+                            <span>{address}{city && ', '}</span>
                           )}
-                          {event.location.city}
+                          {city}
                         </div>
-                        {event.location.region && (
+                        {region && (
                           <div className="text-sm text-slate-500">
-                            {event.location.region}
+                            {region}
                           </div>
                         )}
                       </div>
@@ -878,7 +922,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                         <LeafletMap
                           lat={mapCoords.lat}
                           lon={mapCoords.lon}
-                          label={`${event.location.address || ''} ${event.location.city}`.trim()}
+                          label={`${address || ''} ${city}`.trim()}
                           height={300}
                         />
                       ) : (
@@ -892,7 +936,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
 
                     <a
                       href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                        `${event.location.address || ''} ${event.location.city}`
+                        `${address || ''} ${city}`
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -965,16 +1009,16 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                 )}
 
                 {/* Location */}
-                {event.location && needsVenue(locationType) && (
+                {event.location && (city || address) && needsVenue(locationType) && (
                   <div className="flex items-start gap-3">
                     <MapPin className="w-5 h-5 text-primary-600 mt-0.5" />
                     <div>
                       <div className="text-sm text-slate-500">Lokalizacja</div>
                       <div className="font-medium text-slate-900">
-                        {event.location.city}
+                        {city}
                       </div>
-                      {event.location.address && (
-                        <div className="text-sm text-slate-500">{event.location.address}</div>
+                      {address && (
+                        <div className="text-sm text-slate-500">{address}</div>
                       )}
                     </div>
                   </div>
@@ -1045,7 +1089,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
               <div className="mt-6 pt-6 border-t border-slate-200 space-y-3">
                 {event.event_type === 'platform' && !isClosed && ticketAction(true)}
 
-                {event.can_register && !event.is_registered && !event.is_fully_booked && !isClosed && !['paid', 'platform'].includes(event.event_type) && !(isOngoing && !event.is_permanent) && (
+                {canJoin && (
                   <button
                     onClick={handleRegister}
                     disabled={registerMutation.isPending}
@@ -1197,13 +1241,9 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                 <h3 className="text-lg font-semibold text-slate-900 mb-4">Tagi</h3>
                 <div className="flex flex-wrap gap-2">
                   {event.tags.map((tag) => (
-                    <Link
-                      key={tag.id}
-                      href={`/?tag=${tag.id}`}
-                      className="px-3 py-1.5 rounded-full bg-slate-100 text-slate-600 text-sm hover:bg-slate-200 transition-colors"
-                    >
+                    <span key={tag.id} className="px-3 py-1.5 rounded-full bg-slate-100 text-slate-600 text-sm [overflow-wrap:anywhere]">
                       #{tag.name}
-                    </Link>
+                    </span>
                   ))}
                 </div>
               </div>

@@ -14,6 +14,8 @@ import {
   PressMaterial,
   PressPage,
 } from '@/lib/api/press';
+import { AudienceFields, useRecipients } from './PressAudience';
+import { useMaterialGuard } from './useMaterialGuard';
 import { Feedback } from './PressFeedback';
 import { RightsFields } from './WorkspacePanels';
 import { RESULT_FORMS, pluralPl } from '@/lib/utils/polish';
@@ -169,8 +171,14 @@ export function MaterialEditor({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const editorForm = useMaterialGuard();
+  const userId = useAuthStore(state => state.user?.id);
+  const [audience, setAudience] = useState(material?.audience ?? 'partners');
+  const [ids, setIds] = useState<number[]>(material?.selected_partners ?? []);
+  const recipients = useRecipients(userId, audience, ids, admin);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || recipients.blocked) return;
     const form = new FormData(event.currentTarget);
     const values = Object.fromEntries(form.entries());
     const payload = {
@@ -178,7 +186,7 @@ export function MaterialEditor({
       event: values.event ? Number(values.event) : null,
       allowed_media: form.getAll('allowed_media'),
       tags: splitPressValues(form.get('tags')),
-      selected_partners: splitPressValues(form.get('selected_partners')).map(Number),
+      ...(admin ? { selected_partners: audience === 'selected' ? ids : [] } : {}),
       ...(pressExtendedFeaturesEnabled ? { urgent: values.urgent === 'on' } : {}),
       license_expires_at: values.license_expires_at ? new Date(String(values.license_expires_at)).toISOString() : null,
       embargo_until: values.embargo_until ? new Date(String(values.embargo_until)).toISOString() : null,
@@ -201,10 +209,10 @@ export function MaterialEditor({
     }
   }
   return (
-    <form className="press-form press-section" onSubmit={submit}>
+    <form ref={editorForm} className="press-form press-section" onSubmit={submit}>
       <div className="press-row">
         <h2>{material ? 'Edycja materiału' : 'Nowy materiał'}</h2>
-        <button type="button" onClick={onClose} title="Zamknij edycję" aria-label="Zamknij edycję">
+        <button type="button" data-close-material disabled={busy} onClick={onClose} title="Zamknij edycję" aria-label="Zamknij edycję">
           <X size={20} />
         </button>
       </div>
@@ -296,25 +304,10 @@ export function MaterialEditor({
       </label>
       <RightsFields rights={material} />
       {admin && (
-        <div className="press-fields">
-          <label>
-            Dostęp (opcjonalne, domyślnie partnerzy)
-            <select name="audience" defaultValue={material?.audience ?? 'partners'}>
-              <option value="partners">Partnerzy</option>
-              <option value="selected">Wybrani partnerzy</option>
-              <option value="internal">Wewnętrzny</option>
-            </select>
-          </label>
-          <label>
-            ID kont wybranych partnerów (opcjonalne, oddzielone przecinkami)
-            <input
-              name="selected_partners"
-              inputMode="numeric"
-              pattern="[0-9, ]*"
-              defaultValue={material?.selected_partners?.join(', ')}
-            />
-          </label>
-        </div>
+        <>
+          <input type="hidden" name="selected_partners" value={audience === 'selected' ? [...ids].sort((a, b) => a - b).join(',') : ''} />
+          <AudienceFields recipients={recipients} setAudience={setAudience} setIds={setIds} />
+        </>
       )}
       <div className="press-fields">
         <label>
@@ -363,7 +356,8 @@ export function MaterialEditor({
           </details>
         </>
       )}
-      <button className="press-primary" disabled={busy}>
+      {recipients.blocked && <p className="press-muted">Aby zapisać materiał, sprawdź odbiorców w sekcji „Dostęp”.</p>}
+      <button className="press-primary" disabled={busy || recipients.blocked}>
         <Save size={18} />
         {busy ? 'Zapisywanie…' : 'Zapisz materiał'}
       </button>

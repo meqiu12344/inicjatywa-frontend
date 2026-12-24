@@ -1,11 +1,13 @@
 'use client';
 
 import { useState } from 'react';
+import { isAxiosError } from 'axios';
 import { useQuery } from '@tanstack/react-query';
 import { BarChart3, Bell, Check, FileText, LayoutDashboard, Users, X } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import {
   pressError,
+  pressMediums,
   pressExtendedFeaturesEnabled,
   pressStatuses,
   PressAccess,
@@ -17,25 +19,73 @@ import { Library } from './MaterialLibrary';
 import { Feedback, Pages } from './PressFeedback';
 import { Dashboard, InterestsPanel } from './WorkspacePanels';
 
-function Review({ access, onDecision }: { access: PressAccess; onDecision: (message: string) => void }) {
+type ReviewResult = { message?: string; error?: string; decided?: boolean };
+
+function Review({ access, onDecision }: { access: PressAccess; onDecision: (result: ReviewResult) => Promise<void> }) {
   const [note, setNote] = useState('');
+  const [mediumDraft, setMediumDraft] = useState<string | null>(null);
+  const medium = mediumDraft ?? access.medium ?? '';
+  const mediumChanged = medium !== (access.medium ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  async function decide(status: string) {
+  async function handleFailure(failure: unknown) {
+    if (isAxiosError(failure) && failure.response?.status === 409) {
+      await onDecision({ error: 'Wniosek zmienił się w trakcie oceny. Sprawdź aktualne dane przed ponowną decyzją.' });
+    } else {
+      setError(pressError(failure));
+    }
+  }
+  async function persistMedium() {
+    const { data } = await apiClient.patch<PressAccess>(`/press/admin/access/${access.id}/medium/`, {
+      medium, revision: access.revision,
+    });
+    if (data.id !== access.id || data.status !== access.status || data.medium !== medium ||
+        (access.revision != null && (data.revision == null || data.revision <= access.revision))) {
+      throw new Error('Nie udało się potwierdzić zapisu rodzaju medium.');
+    }
+    return data.revision;
+  }
+  async function saveMedium() {
+    if (busy || !mediumChanged) return;
     setBusy(true);
     setError('');
     try {
+      await persistMedium();
+      await onDecision({ message: 'Zapisano rodzaj medium. Status dostępu pozostał bez zmian.' });
+      setMediumDraft(null);
+    } catch (failure) {
+      await handleFailure(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function decide(status: string) {
+    if (busy || (mediumChanged && status !== 'approved')) return;
+    setBusy(true);
+    setError('');
+    let savedMedium = false;
+    try {
+      let revision = access.revision;
+      if (mediumChanged) {
+        revision = await persistMedium();
+        savedMedium = true;
+      }
       const { data } = await apiClient.post<PressDecision>(`/press/admin/access/${access.id}/decision/`, {
         status,
         decision_note: note,
+        ...(revision != null ? { revision } : {}),
       });
-      onDecision(
-        data.notification_sent
-          ? 'Decyzja zapisana, e-mail wysłany.'
-          : 'Decyzja zapisana. Nie udało się wysłać e-maila.',
-      );
+      const saved = savedMedium ? 'Rodzaj medium i decyzja zapisane' : 'Decyzja zapisana';
+      await onDecision({
+        decided: true,
+        message: data.notification_sent ? `${saved}, e-mail wysłany.` : `${saved}. Nie udało się wysłać e-maila.`,
+      });
     } catch (failure) {
-      setError(pressError(failure));
+      if (savedMedium) {
+        await onDecision({ error: 'Zapisano rodzaj medium. Nie udało się potwierdzić zatwierdzenia. Sprawdź aktualny status wniosku przed ponowieniem.' });
+      } else {
+        await handleFailure(failure);
+      }
     } finally {
       setBusy(false);
     }
@@ -45,7 +95,7 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
     setError('');
     try {
       await apiClient.post(`/press/admin/access/${access.id}/technical/`, { enabled });
-      onDecision(enabled ? 'Przyznano dostęp techniczny.' : 'Cofnięto dostęp techniczny i unieważniono klucz.');
+      await onDecision({ message: enabled ? 'Przyznano dostęp techniczny.' : 'Cofnięto dostęp techniczny i unieważniono klucz.' });
     } catch (failure) {
       setError(pressError(failure));
     } finally {
@@ -59,8 +109,26 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
         <span className="press-tag">{pressStatuses[access.status]}</span>
       </div>
       <p>
-        {access.newsroom} · {access.email} · ID konta: {access.user_id}
+        {access.newsroom} · {access.email}
       </p>
+      {access.medium !== undefined && <div className="press-actions" style={{ alignItems: 'end' }}>
+        <label>
+          Rodzaj medium
+          <select
+            name="medium"
+            disabled={busy}
+            value={medium}
+            onChange={event => setMediumDraft(event.target.value)}
+          >
+            {Object.entries(pressMediums).map(([key, label]) => (
+              <option key={key} value={key}>{label}</option>
+            ))}
+          </select>
+        </label>
+        <button type="button" disabled={busy || !mediumChanged} onClick={() => void saveMedium()}>
+          Zapisz rodzaj medium
+        </button>
+      </div>}
       <p className="press-body">{access.motivation}</p>
       <div className="press-actions">
         <a href={access.portfolio} target="_blank" rel="noopener noreferrer">
@@ -84,28 +152,29 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
           Dostęp techniczny API / RSS
         </label>
       )}
+      {mediumChanged && <p className="press-muted">Zatwierdzenie zapisze wybrany rodzaj medium. Przed inną decyzją zapisz go oddzielnie lub przywróć poprzedni wybór.</p>}
       <Feedback error={error} />
       {access.status !== 'rejected' && (
         <>
           <label>
             Uzasadnienie decyzji
-            <textarea rows={2} maxLength={3000} value={note} onChange={event => setNote(event.target.value)} />
+            <textarea rows={2} maxLength={3000} disabled={busy} value={note} onChange={event => setNote(event.target.value)} />
           </label>
           <div className="press-actions">
             {(access.status === 'pending' || access.status === 'suspended') && (
               <button className="press-primary" disabled={busy} onClick={() => void decide('approved')}>
                 <Check size={18} />
-                {access.status === 'suspended' ? 'Przywróć dostęp' : 'Zatwierdź'}
+                {mediumChanged ? 'Zapisz i zatwierdź' : access.status === 'suspended' ? 'Przywróć dostęp' : 'Zatwierdź'}
               </button>
             )}
             {access.status === 'pending' && (
-              <button disabled={busy || !note.trim()} onClick={() => void decide('rejected')}>
+              <button disabled={busy || mediumChanged || !note.trim()} onClick={() => void decide('rejected')}>
                 <X size={18} />
                 Odrzuć
               </button>
             )}
             {access.status === 'approved' && (
-              <button disabled={busy || !note.trim()} onClick={() => void decide('suspended')}>
+              <button disabled={busy || mediumChanged || !note.trim()} onClick={() => void decide('suspended')}>
                 <X size={18} />
                 Zawieś dostęp
               </button>
@@ -119,7 +188,7 @@ function Review({ access, onDecision }: { access: PressAccess; onDecision: (mess
 
 export function Administration({ userId }: { userId: number }) {
   const [tab, setTab] = useState('dashboard');
-  const [message, setMessage] = useState('');
+  const [feedback, setFeedback] = useState<ReviewResult>({});
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState('pending');
   const requests = useQuery({
@@ -167,7 +236,7 @@ export function Administration({ userId }: { userId: number }) {
         {tab === 'materials' && <Library admin userId={userId} />}
         {tab === 'access' && (
           <>
-            <Feedback message={message} />
+            <Feedback message={feedback.message} error={feedback.error} />
             <label className="press-filter">
               Status
               <select
@@ -195,11 +264,11 @@ export function Administration({ userId }: { userId: number }) {
               <>
                 {requests.data?.results.map(access => (
                   <Review
-                    key={access.id}
+                    key={`${access.id}-${access.status}-${access.revision}`}
                     access={access}
-                    onDecision={message => {
-                      setMessage(message);
-                      void requests.refetch();
+                    onDecision={async result => {
+                      setFeedback(result);
+                      await requests.refetch();
                     }}
                   />
                 ))}

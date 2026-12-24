@@ -189,6 +189,7 @@ test('Confirmation requires an owner-scoped request and hides cached order detai
   let options;
   function confirmation(authenticated, denied) {
     const { PaymentResult } = load('app/bilety/zakup/PaymentResult.tsx', {
+      './selection': { closeAttempt() {} },
       'next/navigation': { useSearchParams: () => read(success).searchParams }, 'next/link': link,
       '@/stores/authStore': { useHydration: () => true, useAuthStore: () => ({ user: { id: 33 }, isAuthenticated: authenticated }) },
       '@/lib/ticketSales': { latePaymentState() {}, isRefundPending() {}, isAwaitingPayment() {}, hasDisputeHold() { return false; } },
@@ -210,4 +211,72 @@ test('Confirmation requires an owner-scoped request and hides cached order detai
   assert.doesNotMatch(confirmation(true, true), /Private event|Zakup udany|Szczegóły zamówienia/);
   assert.doesNotMatch(confirmation(false, false), /Private event|Zakup udany|Szczegóły zamówienia/);
   assert.equal(options.enabled, false);
+});
+
+function storage() {
+  const values = new Map();
+  return {
+    values, getItem: key => values.get(key), setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key),
+  };
+}
+
+test('Add-event signup and login explain organizer approval and preserve the organizer intent across tabs', () => {
+  const target = '/wydarzenia/dodaj';
+  const registration = paths.authHref('/rejestracja', target);
+  const login = paths.authHref('/logowanie', target);
+  const signup = authPage(registration);
+  assert.match(signup.html, /zatwierdzenia organizatora przez IK/);
+  assert.ok(signup.html.includes('href="' + login + '"'));
+  assert.ok(authPage(login).html.includes('href="' + registration + '"'));
+  signup.submit({ email: 'demo@example.invalid' });
+  assert.equal(redirect(read(signup.navigations[0]).searchParams.get('redirect')), target);
+  const localStorage = storage();
+  const first = load('lib/auth/returnPath.ts', {}, { localStorage });
+  const second = load('lib/auth/returnPath.ts', {}, { localStorage });
+  first.rememberActivation(target);
+  assert.equal(second.activationDestination(), target);
+  second.rememberActivation('/');
+  assert.equal(first.activationDestination(), '/');
+  first.rememberActivation('//attacker.invalid/redirect');
+  assert.equal(second.activationDestination(), '/');
+});
+
+test('Password recovery keeps a safe order reference in its own tab and only the wallet in other tabs', () => {
+  const sessionStorage = storage(), localStorage = storage();
+  const tab = load('lib/auth/returnPath.ts', {}, { localStorage, sessionStorage });
+  const other = load('lib/auth/returnPath.ts', {}, { localStorage, sessionStorage: storage() });
+  for (const target of [success, success.replace('sukces', 'anulowano'), '/bilety/zamowienie/' + number,
+    '/bilety/zakup/325', '/bilety/zakup/325/finalizuj']) {
+    const raw = target + (target.includes('?') ? '&' : '?') + 'session_id=private&next=//attacker.invalid#private';
+    const recoveryLink = tab.authHref('/reset-hasla', target);
+    assert.ok(authPage(tab.authHref('/logowanie', raw)).html.includes('href="' + recoveryLink + '"'));
+    tab.rememberRecovery(raw);
+    assert.doesNotMatch([...sessionStorage.values.values()].join(), /private|attacker/);
+    assert.doesNotMatch([...localStorage.values.values()].join(), /TKT-|\/325|private|attacker/);
+    assert.equal(other.rememberedRecovery(), '/moje-bilety');
+    assert.equal(tab.rememberedRecovery(), target);
+    const login = tab.authHref('/logowanie', tab.rememberedRecovery());
+    assert.deepEqual(authPage(login, true).navigations, [target]);
+  }
+  tab.rememberRecovery('/');
+  assert.equal(tab.rememberedRecovery(), '/');
+  assert.equal(other.rememberedRecovery(), '/');
+});
+
+test('Expired, modified, invalid and unavailable recovery storage cannot navigate off-site or replay checkout', () => {
+  const sessionStorage = storage(), localStorage = storage();
+  const tab = load('lib/auth/returnPath.ts', {}, { localStorage, sessionStorage });
+  for (const value of ['https://outside.invalid', '//outside.invalid', '/..//outside.invalid',
+    '/api/logout', '/bilety/zakup/7/../../api/payment', '/resetuj-haslo?token=private']) {
+    assert.equal(tab.recoveryDestination(value), '/');
+  }
+  assert.equal(tab.recoveryDestination('/bilety/skaner/1?gate=private'), '/moje-bilety');
+  assert.equal(tab.recoveryDestination(success + '&order_number=TKT-999'), '/moje-bilety');
+  for (const item of [{ path: success, expires: 1 }, { path: '//outside.invalid', expires: Date.now() + 1e5 }]) {
+    for (const store of [sessionStorage, localStorage]) store.setItem('ik:password-intent', JSON.stringify(item));
+    assert.equal(tab.rememberedRecovery(), '/');
+  }
+  paths.rememberRecovery(success);
+  assert.equal(paths.rememberedRecovery(), '/');
 });

@@ -18,6 +18,7 @@ import {
   Bot,
   Users
 } from 'lucide-react';
+import { QueueCount, QueueError } from '@/components/admin/QueueCount';
 import { ReviewDecision, useReviewQueue } from '@/components/admin/ReviewQueue';
 import { useAuth } from '@/hooks/useAuth';
 import { adminApi } from '@/lib/api/admin';
@@ -49,20 +50,22 @@ export default function PendingEventsPage() {
     }
   }, []);
 
-  const { data: events, isLoading, isError, isFetching, refetch } = useQuery({
+  const { data: events, isLoading, isError, isFetching, isPaused, refetch } = useQuery({
     queryKey: ['pending-events', statusFilter],
     queryFn: () => adminApi.getPendingEvents(statusFilter === 'all' ? undefined : statusFilter),
     enabled: isAuthenticated && user?.is_staff && !authLoading,
   });
 
-  const queue = useReviewQueue(events, statusFilter, !isError && !!user?.is_staff && isAuthenticated && tab === 'all');
+  const queue = useReviewQueue(events, statusFilter, !isError && !isPaused && !!user?.is_staff && isAuthenticated && tab === 'all');
   const selectedEvent = queue.selected;
 
-  const { data: stats } = useQuery({
+  const statsQuery = useQuery({
     queryKey: ['pending-event-stats'],
     queryFn: () => adminApi.getPendingEventStats(),
     enabled: isAuthenticated && user?.is_staff && !authLoading,
   });
+
+  const stats = statsQuery.isError || statsQuery.isPaused ? undefined : statsQuery.data;
 
   const approveMutation = useMutation({
     mutationFn: (id: number) => adminApi.approveEvent(id),
@@ -147,7 +150,7 @@ export default function PendingEventsPage() {
             <div className="flex gap-4">
               <div className="bg-white rounded-lg shadow-sm border px-4 py-2">
                 <span className="text-sm text-gray-500">Oczekujące: </span>
-                <span className="font-semibold text-yellow-600">{stats?.pending || 0}</span>
+                <span className="font-semibold text-yellow-600"><QueueCount query={statsQuery} value={statsQuery.data?.pending} empty="Brak oczekujących" /></span>
               </div>
             </div>
           </div>
@@ -233,15 +236,10 @@ export default function PendingEventsPage() {
             <div className="bg-white rounded-xl shadow-sm border border-gray-200">
               {isLoading ? (
                 <div className="p-8 text-center">
-                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto"></div>
+                  <span role="status">Pobieram…</span>
                 </div>
-              ) : isError ? (
-                <div role="alert" className="p-6 text-center">
-                  <p className="text-gray-700">Nie udało się wczytać wydarzeń.</p>
-                  <button type="button" className="mt-2 min-h-11 px-4 font-medium text-indigo-700" onClick={() => void refetch()}>
-                    Spróbuj ponownie
-                  </button>
-                </div>
+              ) : isError || isPaused ? (
+                <QueueError label="wydarzeń" retry={() => void refetch()} />
               ) : events?.length === 0 ? (
                 <div className="p-8 text-center text-gray-500">
                   <Calendar className="h-12 w-12 mx-auto mb-4 text-gray-300" />

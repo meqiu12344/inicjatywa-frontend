@@ -2,7 +2,8 @@
 
 import { TicketDocumentNotice } from '@/app/bilety/TicketDocument';
 
-import { useMemo, useState, useEffect, use } from 'react';
+import { useState, useEffect, use } from 'react';
+import { readSelection } from '../selection';
 import { catalogTime, useTicketCatalog } from '../../useTicketCatalog';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -12,7 +13,7 @@ import toast from 'react-hot-toast';
 import { formatPln, pluralPl } from '@/lib/utils/polish';
 import {
   basketKey, basketProblem, basketTotal, checkoutBlock, MAX_PER_TICKET_TYPE, paymentNotice, selectionLimit, ticketLimit,
-  currentTicketTerms, requiresTicketTerms, warsawTime, TICKET_SALES_ENABLED, type SaleTicket,
+  currentTicketTerms, requiresTicketTerms, warsawTime, TICKET_SALES_ENABLED, type SaleTicket, type TicketBasket,
 } from '@/lib/ticketSales';
 import { SalesPaused } from '../SalesPaused';
 import { ticketStartLabel } from '@/lib/ticketTime';
@@ -24,12 +25,32 @@ interface Props {
 
 export default function EventTicketsPage({ params }: Props) {
   const resolvedParams = use(params);
-  const validEvent = /^[1-9][0-9]*$/.test(resolvedParams.eventId);
+  const validEvent = /^[1-9][0-9]*$/.test(resolvedParams.eventId) && Number.isSafeInteger(Number(resolvedParams.eventId));
   const router = useRouter();
-  const [quantities, setQuantities] = useState<Record<number, number>>({});
+  const [selection, setSelection] = useState<{ key: string; basket: TicketBasket | null; error?: boolean } | null>(null);
   const [redirected, setRedirected] = useState(false);
   const { user, isAuthenticated, profile } = useAuthStore();
   const hydrated = useHydration();
+  const storageKey = validEvent && hydrated && isAuthenticated && user ? basketKey(resolvedParams.eventId, user.id) : '';
+  const current = storageKey && selection?.key === storageKey ? selection : null;
+  const basket = current?.basket;
+  useEffect(() => {
+    if (!storageKey) return;
+    const restore = () => {
+      try {
+        setSelection({ key: storageKey, basket: readSelection(storageKey) });
+      } catch {
+        setSelection({ key: storageKey, basket: null, error: true });
+      }
+    };
+    restore();
+    window.addEventListener('pageshow', restore);
+    window.addEventListener('focus', restore);
+    return () => {
+      window.removeEventListener('pageshow', restore);
+      window.removeEventListener('focus', restore);
+    };
+  }, [storageKey]);
 
   // Redirect if not authenticated - but wait until user state is loaded
   useEffect(() => {
@@ -46,19 +67,14 @@ export default function EventTicketsPage({ params }: Props) {
   );
 
   const blocked = data && checkoutBlock(data, profile?.email_verified === true);
-  const items = useMemo(() => (data?.ticket_types ?? []).map(tt => ({
-    ticket_type_id: tt.id,
-    quantity: quantities[tt.id] || 0,
-    price: tt.price,
-  })).filter(item => item.quantity > 0), [data, quantities]);
+  const items = basket?.items ?? [];
+  const quantities = Object.fromEntries(items.map(item => [item.ticket_type_id, item.quantity]));
   const total = basketTotal(items);
   const problem = data && items.length ? basketProblem(items, data) : null;
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
-  // Usunięty typ znika z katalogu, ale nie może po cichu zniknąć z zamówienia.
-  const staleSelection = !!data && Object.entries(quantities).some(([id, quantity]) => {
-    const ticket = data.ticket_types.find(tt => tt.id === Number(id));
-    return quantity > 0 && !ticket;
-  });
+  // Również przy odświeżaniu katalogu nie zastępuj ceny wybranej przez kupującego.
+  const staleSelection = !!data && items.some(item =>
+    !data.ticket_types.some(ticket => ticket.id === item.ticket_type_id && ticket.price === item.price));
 
   const getSalesStatusLabel = (tt: SaleTicket) => {
     if (tt.is_sold_out) return 'Wyprzedane';
@@ -99,25 +115,36 @@ export default function EventTicketsPage({ params }: Props) {
     return null;
   }
 
+  const save = (next: TicketBasket['items']) => {
+    if (!user || !current || current.error || basket?.attempted || !storageKey || !data || data.event.id !== Number(resolvedParams.eventId)) return false;
+    try {
+      // Stary widok z historii nie może nadpisać rozpoczętej płatności.
+      const saved = readSelection(storageKey);
+      if (saved?.attempted || saved?.checkout_key !== basket?.checkout_key) {
+        setSelection({ key: storageKey, basket: saved });
+        return false;
+      }
+      const updated = next.length ? { checkout_key: basket?.checkout_key ?? crypto.randomUUID(), items: next } : null;
+      if (updated) sessionStorage.setItem(storageKey, JSON.stringify(updated));
+      else sessionStorage.removeItem(storageKey);
+      setSelection({ key: storageKey, basket: updated });
+      return true;
+    } catch {
+      toast.error('Nie udało się zapisać wyboru biletów. Sprawdź ustawienia pamięci przeglądarki.');
+      return false;
+    }
+  };
+
   const handleQuantityChange = (ticket: SaleTicket, value: number) => {
-    if (!data) return;
-    // Pokaż przekroczony limit zamiast samodzielnie zmieniać liczbę zamawianych biletów.
-    setQuantities((prev) => ({
-      ...prev,
-      [ticket.id]: Number.isFinite(value) ? Math.max(0, value) : 0,
-    }));
+    // Limit sprawdzamy na całym wyborze. Nie zmniejszamy liczby biletów bez decyzji kupującego.
+    const next = items.filter(item => item.ticket_type_id !== ticket.id);
+    if (Number.isFinite(value) && value > 0) next.push({ ticket_type_id: ticket.id, quantity: value, price: ticket.price });
+    save(next);
   };
 
   const handleProceed = () => {
-    if (!user || !data || blocked || problem || staleSelection || !items.length || isFetching || isError) return;
-    try {
-      sessionStorage.setItem(basketKey(resolvedParams.eventId, user.id), JSON.stringify({
-        items, checkout_key: crypto.randomUUID(),
-      }));
-      router.push(`/bilety/zakup/${resolvedParams.eventId}/finalizuj`);
-    } catch {
-      toast.error('Nie udało się zapisać wyboru biletów. Sprawdź ustawienia pamięci przeglądarki.');
-    }
+    if (blocked || problem || staleSelection || !items.length || isFetching || isError) return;
+    if (save(items)) router.push(`/bilety/zakup/${resolvedParams.eventId}/finalizuj`);
   };
 
   return (
@@ -129,9 +156,18 @@ export default function EventTicketsPage({ params }: Props) {
             <h1 className="text-3xl font-bold text-gray-900">Bilety na wydarzenie</h1>
           </div>
 
-          {isLoading ? (
+          {current?.error ? (
+            <p role="alert">Nie udało się odczytać zapisanego wyboru. Sprawdź „Moje bilety” przed ponowieniem zakupu i ustawienia pamięci przeglądarki.</p>
+          ) : basket?.attempted && TICKET_SALES_ENABLED ? (
+            <section className="space-y-3 rounded-xl border border-sky-200 bg-sky-50 p-4 text-slate-800">
+              <h2 className="font-semibold">Masz rozpoczętą płatność</h2>
+              {data?.event.id === Number(resolvedParams.eventId) && <p>{data.event.title}</p>}
+              <p>Wróć do podsumowania i wybierz „Sprawdź i wznów płatność”. Sprawdzimy tę samą próbę bez tworzenia nowego zamówienia.</p>
+              <Link className="btn-primary" href={`/bilety/zakup/${resolvedParams.eventId}/finalizuj`}>Wróć do płatności</Link>
+            </section>
+          ) : isLoading || !current ? (
             <div className="text-gray-600">Ładowanie biletów...</div>
-          ) : data && !isError ? (
+          ) : data && !isError && data.event.id === Number(resolvedParams.eventId) ? (
             <>
               <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
                 {blocked || paymentNotice(data.checkout_mode)}
@@ -204,13 +240,13 @@ export default function EventTicketsPage({ params }: Props) {
 
               <div className="mt-6 flex flex-wrap gap-4 items-center justify-between">
                 <div aria-live="polite">
-                  <p className="text-lg font-semibold">Suma: {formatPln(total)}</p>
+                  {!staleSelection && <p className="text-lg font-semibold">Suma: {formatPln(total)}</p>}
                   {staleSelection ? (
                     <p role="alert" className="text-sm text-amber-800">
-                      Dostępność wybranych biletów się zmieniła. Sprawdź liczbę biletów lub{' '}
-                      <button type="button" className="underline" onClick={() => setQuantities({})}>wyczyść wybór</button>.
+                      {problem} Sprawdź aktualne ceny i dostępność lub{' '}
+                      <button type="button" className="underline" onClick={() => save([])}>wyczyść wybór</button>.
                     </p>
-                  ) : !blocked && problem && (
+                  ) : problem && (
                     <p role="alert" className="text-sm text-amber-800">{problem}</p>
                   )}
                 </div>

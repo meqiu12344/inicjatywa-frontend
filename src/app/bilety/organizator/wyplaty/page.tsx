@@ -9,6 +9,7 @@ import { isAxiosError } from 'axios';
 import { CheckCircle2, ExternalLink, RefreshCw, Ticket, Wallet } from 'lucide-react';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import { apiClient } from '@/lib/api/client';
+import { eventsApi } from '@/lib/api/events';
 import {
   connectDestination, connectErrorMessage, isPayoutPilot, payoutHistoryOnly, payoutState, TICKET_PILOT_ORIGIN,
   TICKET_SALES_ENABLED, TICKET_TEST_ENABLED, type OrganizerPayouts,
@@ -19,10 +20,55 @@ const unavailable = TICKET_SALES_ENABLED
   : 'Panel wypłat jest obecnie niedostępny.';
 const loading = <p role="status">Sprawdzamy status konta…</p>;
 
-function StripeStatus({ userId }: { userId: number }) {
+// Stripe wraca na stały adres. W karcie zapamiętujemy tylko identyfikatory
+// i czas powrotu. Dostęp i tytuł zawsze potwierdzamy na koncie organizatora.
+const returnKey = 'ik:payout-return';
+const center = '/bilety/organizator/centrum';
+
+function usePayoutContext(userId?: number) {
   const search = useSearchParams();
   const expired = search.get('refresh') === 'true';
   const returned = expired || search.get('success') === 'true';
+  const ids = search.getAll('event');
+  let id = ids.length === 0 ? null : ids.length === 1 ? ids[0] : '';
+  if (returned) {
+    id = '';
+    try {
+      const entry = JSON.parse(sessionStorage.getItem(returnKey) || 'null');
+      const age = Date.now() - entry?.time;
+      if (userId && entry?.userId === userId && age >= 0 && age < 2 * 60 * 60 * 1000) {
+        id = entry.id === null || typeof entry.id === 'string' ? entry.id : '';
+      }
+    } catch { /* Bez dostępu do pamięci poproś o ponowny wybór. */ }
+  }
+  if (id !== null && (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))) id = '';
+  const query = returned ? (expired ? '?refresh=true' : '?success=true') : id === null ? '' : '?event=' + id;
+  return { id, expired, returned, query };
+}
+
+function SalesReturn({ userId }: { userId: number }) {
+  const { id } = usePayoutContext(userId);
+  const mine = useQuery({
+    queryKey: ['my-events', 'all', userId],
+    queryFn: () => eventsApi.getAllMyEvents(),
+    enabled: !!id, retry: 1, staleTime: 0, refetchOnMount: 'always',
+  });
+  if (id && mine.isFetching) return <span role="status">Sprawdzamy dostęp do wydarzenia…</span>;
+  const event = id && mine.isFetchedAfterMount && !mine.isError
+    ? mine.data?.find(item => String(item.id) === id) : undefined;
+  const href = id === null ? center : center + '?event=' + (event?.id ?? '');
+  return (
+    <Link href={href} prefetch={false}
+      className="inline-flex min-h-11 items-center gap-2 break-words font-semibold text-indigo-700 hover:underline">
+      <Ticket className="h-5 w-5 shrink-0" aria-hidden />
+      {event ? 'Wróć do sprzedaży · ' + event.title
+        : id !== null ? 'Wybierz wydarzenie ponownie w Centrum sprzedaży' : 'Centrum sprzedaży biletów'}
+    </Link>
+  );
+}
+
+function StripeStatus({ userId }: { userId: number }) {
+  const { id, expired, returned } = usePayoutContext(userId);
   const manualRefresh = useRef(false);
   const status = useQuery({
     queryKey: ['organizer-payouts', userId],
@@ -42,6 +88,11 @@ function StripeStatus({ userId }: { userId: number }) {
       const { data } = await apiClient.post<{ url: string }>('/tickets/organizer/connect-stripe/');
       const url = connectDestination(account, data.url);
       if (!url) throw new Error('Nieprawidłowy link do Stripe.');
+      if (useAuthStore.getState().user?.id !== userId) return;
+      try {
+        sessionStorage.removeItem(returnKey);
+        sessionStorage.setItem(returnKey, JSON.stringify({ userId, id, time: Date.now() }));
+      } catch { /* Brak pamięci nie blokuje konfiguracji konta. */ }
       window.location.assign(url);
     },
     retry: false,
@@ -157,6 +208,7 @@ function StripeStatus({ userId }: { userId: number }) {
 }
 
 function PayoutPanel() {
+  const { query } = usePayoutContext();
   const { user, isAuthenticated, isOrganizer, profile } = useAuthStore();
   const hydrated = useHydration();
   if (!TICKET_SALES_ENABLED && !TICKET_PILOT_ORIGIN) return <p>{unavailable}</p>;
@@ -165,7 +217,7 @@ function PayoutPanel() {
     return <p>{unavailable}</p>;
   }
   if (!user || !isAuthenticated) return (
-    <Link className="text-indigo-700 underline" href="/logowanie?redirect=/bilety/organizator/wyplaty">
+    <Link className="text-indigo-700 underline" href={'/logowanie?redirect=' + encodeURIComponent('/bilety/organizator/wyplaty' + query)}>
       Zaloguj się, aby otworzyć panel wypłat.
     </Link>
   );
@@ -177,7 +229,7 @@ function PayoutPanel() {
 }
 
 export default function OrganizerPayoutPage() {
-  const { isAuthenticated, isOrganizer } = useAuthStore();
+  const { isAuthenticated, isOrganizer, user } = useAuthStore();
   const hydrated = useHydration();
   return (
     <div className="min-h-screen bg-gray-50 py-12 px-4">
@@ -191,12 +243,8 @@ export default function OrganizerPayoutPage() {
             <PayoutPanel />
           </Suspense>
           <nav aria-label="Nawigacja organizatora" className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-1">
-            {hydrated && isAuthenticated && isOrganizer() && (
-              <Link href="/bilety/organizator/centrum" prefetch={false}
-                className="inline-flex min-h-11 items-center gap-2 font-semibold text-indigo-700 hover:underline">
-                <Ticket className="h-5 w-5 shrink-0" aria-hidden />
-                Centrum sprzedaży biletów
-              </Link>
+            {hydrated && isAuthenticated && user && isOrganizer() && (
+              <Suspense fallback={null}><SalesReturn key={user.id} userId={user.id} /></Suspense>
             )}
             <Link href="/moje-wydarzenia" className="inline-flex min-h-11 items-center text-indigo-600 hover:underline">
               ← Wróć do moich wydarzeń

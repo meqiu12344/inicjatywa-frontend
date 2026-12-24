@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Menu, X, User, UserRound, CalendarDays, Ticket, Plus, LogIn, Facebook, Instagram, Youtube, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useAdminNotifications } from '@/hooks/useAdminNotifications';
@@ -15,6 +15,7 @@ import Image from 'next/image'
 // Katalog organizatorów tymczasowo ukryty w nawigacji — profile pod /organizatorzy/[slug] działają dalej.
 const navigation = [
   { name: 'Wydarzenia', href: '/' },
+  { name: 'Mapa', href: '/mapa' },
   { name: 'Kalendarz', href: '/kalendarz' },
   { name: 'Newsletter', href: '/newsletter' },
 ];
@@ -54,6 +55,40 @@ function AccountLinks({ onClick }: { onClick?: () => void }) {
 
 export function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileToggle = useRef<HTMLButtonElement>(null);
+  const mobilePanel = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const panel = mobilePanel.current;
+    const toggle = mobileToggle.current;
+    if (!mobileMenuOpen || !panel || !toggle) return;
+    const desktop = window.matchMedia('(min-width: 900px)');
+    const onResize = () => { if (desktop.matches) setMobileMenuOpen(false); };
+    const controls = () => Array.from(panel.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'))
+      .filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMobileMenuOpen(false);
+      } else if (event.key === 'Tab') {
+        const items = [toggle, ...controls()];
+        const index = items.findIndex(el => el === document.activeElement);
+        event.preventDefault();
+        items[(index + (event.shiftKey ? -1 : 1) + items.length) % items.length].focus();
+      }
+    };
+    (controls()[0] || toggle).focus({ preventScroll: true });
+    document.addEventListener('keydown', onKey);
+    desktop.addEventListener('change', onResize);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', onKey);
+      desktop.removeEventListener('change', onResize);
+      if (!desktop.matches) toggle.focus({ preventScroll: true });
+    };
+  }, [mobileMenuOpen]);
   const { user, profile, isAuthenticated, isLoading, isOrganizer, isAdmin, canCreateEvent, logout } = useAuth();
   const { notifications: adminNotifications } = useAdminNotifications();
   const { notifications: pendingEventNotifications } = usePendingEventsNotifications();
@@ -75,7 +110,7 @@ export function Navbar() {
           </Link>
 
           {/* Desktop Navigation */}
-          <div className="hidden md:flex items-center gap-1">
+          <div className="hidden min-[900px]:flex items-center gap-1 whitespace-nowrap">
             {navigation.map((item) => (
               <Link
                 key={item.name}
@@ -218,7 +253,9 @@ export function Navbar() {
             {/* Mobile menu button */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg"
+              className="min-[900px]:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg"
+              ref={mobileToggle}
+              aria-controls="mobile-navigation"
               aria-label="Menu"
               aria-expanded={mobileMenuOpen}
             >
@@ -235,13 +272,18 @@ export function Navbar() {
 
       {/* Mobile menu */}
       <div
+        ref={mobilePanel}
+        id="mobile-navigation"
+        inert={!mobileMenuOpen}
+        aria-hidden={!mobileMenuOpen}
         className={clsx(
-          'md:hidden fixed inset-x-0 bottom-0 top-20 z-[1000] overflow-hidden transition-opacity duration-300',
+          'min-[900px]:hidden fixed inset-x-0 bottom-0 top-[var(--ik-nav-height)] z-[1000] overflow-hidden transition-opacity duration-300',
           mobileMenuOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
         )}
       >
         <button
           type="button"
+          tabIndex={-1}
           aria-label="Zamknij menu"
           onClick={() => setMobileMenuOpen(false)}
           className="absolute inset-0 z-0 bg-slate-950/35"

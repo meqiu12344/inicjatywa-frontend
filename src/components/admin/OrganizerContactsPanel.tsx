@@ -1,5 +1,7 @@
 'use client';
 
+import { QueueError } from './QueueCount';
+
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Users, Copy, Mail, Send, Clock, UserCheck } from 'lucide-react';
@@ -141,11 +143,11 @@ function OrganizerCard({ contact }: { contact: OrganizerContact }) {
 export function OrganizerContactsPanel() {
   const [status, setStatus] = useState<OrganizerContactStatus | undefined>('to_contact');
 
-  const { data: contacts = [], isLoading } = useQuery({
+  const { data: contacts = [], isLoading, isError, isPaused, refetch } = useQuery({
     queryKey: ['organizer-contacts', status],
     queryFn: () => adminApi.getOrganizerContacts(status),
   });
-  const { data: stats } = useQuery({
+  const stats = useQuery({
     queryKey: ['organizer-contact-stats'],
     queryFn: () => adminApi.getOrganizerContactStats(),
   });
@@ -169,14 +171,19 @@ export function OrganizerContactsPanel() {
             onClick={() => setStatus(option.value)}
             className={`px-3 py-1.5 rounded-lg ${status === option.value ? 'bg-indigo-100 text-indigo-700 font-medium' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
           >
-            {option.label} ({stats?.[option.value] ?? 0})
+            {option.label}{!stats.isError && !stats.isPaused && stats.data && ' (' + (stats.data[option.value] ?? 0) + ')'}
           </button>
         ))}
       </div>
 
-      {isLoading ? (
+      {stats.isError || stats.isPaused ? (
+        <QueueError label="liczby organizatorów" retry={() => void stats.refetch()} />
+      ) : stats.isPending && <p role="status">Pobieram liczby organizatorów…</p>}
+      {isError || isPaused ? (
+        <QueueError label="listy organizatorów" retry={() => void refetch()} />
+      ) : isLoading ? (
         <div className="p-8 text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto"></div>
+          <span role="status">Pobieram…</span>
         </div>
       ) : contacts.length === 0 ? (
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-8 text-center text-gray-500">

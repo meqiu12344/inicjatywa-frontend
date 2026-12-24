@@ -1,0 +1,84 @@
+/* Keep the hero gradients below Leaflet controls and the map attribution. */
+.heroMap :global(.leaflet-map-pane) {
+  isolation: isolate;
+}
+.heroMap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 800;
+  pointer-events: none;
+  background: linear-gradient(to bottom, #050b14, transparent 56px),
+              linear-gradient(to top, #050b14, transparent 96px);
+}
+@media (min-width: 1024px) {
+  .heroMap::after {
+    background: linear-gradient(to right, #050b14, #050b14cc 46%, transparent 72%),
+                linear-gradient(to top, #050b14, transparent 96px);
+  }
+}
+:global(.leaflet-marker-icon).pin {
+  display: grid;
+  place-items: center;
+  color: #fff;
+  border-radius: 50%;
+  border: 3px solid #fff;
+
+  font: 700 14px/1 system-ui, sans-serif;
+  text-align: center;
+  transition: box-shadow 150ms;
+}
+.pin { box-shadow: 0 2px 6px #0f172a40; }
+.group {
+  background: #055a8b;
+  box-shadow: 0 0 0 5px #0284c731, 0 2px 6px #0f172a33;
+}
+.music { background: #933463; }
+.prayer { background: #006ca6; }
+.book { background: #0f766e; }
+.meeting { background: #6944a7; }
+.pin.promo::after, .pin.match::before {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid white;
+  border-radius: 100%;
+  font-size: 13px;
+}
+.promo::after {
+  content: "★";
+  top: -7px;
+  right: -7px;
+  background: #ffcb55;
+  color: #673100;
+}
+.match::before {
+  content: "✦";
+  top: -7px;
+  left: -7px;
+  background: #6d28d9;
+  color: white;
+}
+.pin.selected {
+  background: #102644;
+  box-shadow: 0 0 0 3px #009adc, 0 0 0 9px #0ea5e938, 0 3px 8px #0f172a50;
+}
+.pin:focus-visible, .pin:hover {
+  outline: 3px solid #172554;
+  outline-offset: 2px;
+}
+.detail {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .detail { animation: reveal 180ms ease-out both; }
+  @keyframes reveal {
+    from { opacity: 0.35; transform: translateY(9px); }
+  }
+}

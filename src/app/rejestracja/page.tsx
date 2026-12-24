@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import ReCAPTCHA from 'react-google-recaptcha';
 import { useAuth } from '@/hooks/useAuth';
-import { authHref, authReturnPath, isPaymentReturn } from '@/lib/auth/returnPath';
+import { authHref, authReturnPath, isPaymentReturn, organizerIntent, rememberActivation } from '@/lib/auth/returnPath';
 import toast from 'react-hot-toast';
 
 /** Map fields between backend (snake_case from DRF) and our form */
@@ -89,7 +89,7 @@ function RegisterContent() {
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
   const redirectUrl = authReturnPath(useSearchParams());
-  const isAddEventRedirect = redirectUrl === '/wydarzenia/dodaj';
+  const isAddEventRedirect = organizerIntent(redirectUrl);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recaptchaRef = useRef<ReCAPTCHA | null>(null);
 
@@ -109,6 +109,7 @@ function RegisterContent() {
     watch,
     formState: { errors },
     setError,
+    setValue,
   } = useForm<RegisterFormData>({
     defaultValues: {
       first_name: '',
@@ -118,7 +119,7 @@ function RegisterContent() {
       phone_number: '',
       password: '',
       password_confirm: '',
-      want_organizer_role: false,
+      want_organizer_role: isAddEventRedirect,
       organization_name: '',
       organization_nip: '',
       organization_website: '',
@@ -281,7 +282,7 @@ function RegisterContent() {
 
     registerUser(payload, {
       onSuccess: () => {
-        // Komunikat pokazuje strona logowania (?registered=true) — tu byłby drugi, prawie taki sam toast.
+        rememberActivation(redirectUrl);
         router.replace(authHref('/logowanie', redirectUrl, true));
       },
       onError: (error: any) => {
@@ -340,6 +341,23 @@ function RegisterContent() {
     return null;
   }
 
+  const organizerChoice = (
+    <Controller
+      name="want_organizer_role"
+      control={control}
+      render={({ field }) => (
+        <label className={auth.choice}>
+          <input
+            id="organizer-choice" type="checkbox"
+            checked={field.value}
+            onChange={field.onChange}
+          />
+          <span>Chcę zostać organizatorem i dodawać wydarzenia</span>
+        </label>
+      )}
+    />
+  );
+
   return (
     <AuthShell
       variant="register"
@@ -347,10 +365,23 @@ function RegisterContent() {
       description={isPaymentReturn(redirectUrl)
         ? 'Zakup jest przypisany do konta, na którym złożono zamówienie. Aby go sprawdzić, zaloguj się na tamto konto.'
         : isAddEventRedirect
-          ? 'Załóż konto, aby opublikować swoje wydarzenie i dotrzeć do uczestników.'
+          ? 'Dodawanie wydarzeń wymaga zatwierdzenia organizatora przez IK. Załóż konto i zgłoś organizację w tym samym formularzu.'
           : 'Dołącz do nas i odkrywaj wydarzenia katolickie.'}
     >
+      {isAddEventRedirect && (
+        <nav className="mb-5 grid gap-2 sm:grid-cols-2" aria-label="Konto organizatora">
+          <Link href={authHref('/logowanie', redirectUrl)} className={auth.alt}>Mam już konto</Link>
+          <button type="button" className={auth.submit} aria-current="page"
+            onClick={() => {
+              setValue('want_organizer_role', true);
+              document.getElementById('organizer-choice')?.focus();
+            }}>
+            Chcę zgłosić organizację
+          </button>
+        </nav>
+      )}
       <form onSubmit={handleSubmit(onSubmit)} className={auth.form}>
+        {isAddEventRedirect && organizerChoice}
         {/* Global Error */}
         {errors.root && (
           <div className={auth.error}>
@@ -545,21 +576,7 @@ function RegisterContent() {
           </div>
         </div>
 
-        {/* Organizer Checkbox */}
-        <Controller
-          name="want_organizer_role"
-          control={control}
-          render={({ field }) => (
-            <label className={auth.choice}>
-              <input
-                type="checkbox"
-                checked={field.value}
-                onChange={field.onChange}
-              />
-              <span>Chcę zostać organizatorem i dodawać wydarzenia</span>
-            </label>
-          )}
-        />
+        {!isAddEventRedirect && organizerChoice}
 
         {/* Organizer Fields - Conditionally Rendered */}
         {wantOrganizerRole && (

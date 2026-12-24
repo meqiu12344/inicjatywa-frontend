@@ -20,6 +20,7 @@ import { SalesPaused } from '../../SalesPaused';
 import { ticketStartLabel } from '@/lib/ticketTime';
 import { PurchaseTerms } from '../../../PurchaseTerms';
 import { useTicketDeadlines } from '../../../useTicketDeadlines';
+import { linkAttempt, readSelection } from '../../selection';
 
 interface Props {
   params: Promise<{ eventId: string }>;
@@ -78,7 +79,7 @@ function CheckoutForm({ params }: Props) {
   useEffect(() => {
     if (!hydrated || !isAuthenticated || !storageKey) return;
     try {
-      const stored = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
+      const stored = readSelection(storageKey);
       if (stored) {
         setBasketOwner(storageKey);
         setBasket(stored);
@@ -153,6 +154,7 @@ function CheckoutForm({ params }: Props) {
       });
       if (useAuthStore.getState().user?.id !== user?.id) return;
       const next = recoverCheckout(basket, reply);
+      if (next.kind === 'resume' || next.kind === 'order') linkAttempt(storageKey, basket, reply.order_number);
       if (next.kind === 'resume') {
         window.location.assign(next.url);
         return;
@@ -163,6 +165,10 @@ function CheckoutForm({ params }: Props) {
       }
       if (next.kind === 'wait') {
         setErrorMessage('Nie znamy jeszcze wyniku płatności. Nie płać ponownie. Sprawdź stan za chwilę lub otwórz „Moje bilety”.');
+        return;
+      }
+      if (readSelection(storageKey)?.checkout_key !== basket.checkout_key) {
+        router.replace(selectionUrl);
         return;
       }
       sessionStorage.setItem(storageKey, JSON.stringify(next.basket));
@@ -185,6 +191,12 @@ function CheckoutForm({ params }: Props) {
     // odpowiedzi musi prowadzić do sprawdzenia tej samej próby.
     const attempt = { ...basket, attempted: true };
     try {
+      const saved = readSelection(storageKey);
+      if (!saved || saved.attempted || saved.checkout_key !== basket.checkout_key
+          || JSON.stringify(saved.items) !== JSON.stringify(basket.items)) {
+        router.replace(selectionUrl);
+        return;
+      }
       sessionStorage.setItem(storageKey, JSON.stringify(attempt));
     } catch {
       setErrorMessage('Nie udało się zapisać próby zakupu. Sprawdź ustawienia pamięci przeglądarki.');
@@ -212,6 +224,7 @@ function CheckoutForm({ params }: Props) {
         setIsSubmitting(false);
         return;
       }
+      linkAttempt(storageKey, attempt, order_number);
       window.location.assign(destination);
     } catch (error) {
       setBasket(attempt);

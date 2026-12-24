@@ -43,6 +43,7 @@ function load(file, imports) {
 
 const adminApi = {};
 const mocks = {
+  '@/lib/affiliate': { AFFILIATE_TEST_ENABLED: false },
   '@/lib/api/admin': { adminApi },
   '@/lib/api/client': { getErrorMessage: (_, message) => message },
   '@/hooks/useAuth': { useAuth: () => ({ user: { id: 1, is_staff: true }, isAuthenticated: true, isLoading: false }) },
@@ -61,6 +62,7 @@ const mocks = {
   'next/image': () => null,
   'react-hot-toast': { error() {}, success() {} },
 };
+mocks['@/components/admin/QueueCount'] = load('components/admin/QueueCount.tsx', mocks);
 mocks['@/components/admin/ReviewQueue'] = load('components/admin/ReviewQueue.tsx', mocks);
 const rootNode = document.getElementById('root');
 const button = label => [...rootNode.querySelectorAll('button')].find(node => node.textContent.trim() === label);
@@ -106,7 +108,7 @@ async function setup(t, isEvent) {
     rows = rows.filter(row => row.id !== id);
     return { notification_sent: true };
   };
-  const stats = async () => ({ pending: rows.length });
+  const stats = async () => ({ pending: rows.length, trusted: 0, ai_draft: 0 });
   Object.assign(adminApi, {
     getPendingEvents: list, getPendingEventStats: stats, approveEvent: decide, rejectEvent: decide,
     getOrganizerRequests: list, getOrganizerRequestStats: stats, approveOrganizerRequest: decide, rejectOrganizerRequest: decide,
@@ -228,4 +230,41 @@ test('wydarzenia — po zmianie zakładki nie wraca poprzednia decyzja', async t
   await waitFor(() => button(title));
   assert.ok(!button('Zatwierdź'));
   assert.deepEqual(calls, []);
+});
+
+test('pulpit rozróżnia wczytywanie, pustą kolejkę i błąd oraz ponawia tylko wskazane dane', async t => {
+  const Page = load('app/admin/page.tsx', mocks).default;
+  let finishRequests;
+  let events = 0;
+  let contacts = 0;
+  Object.assign(adminApi, {
+    getOrganizerRequestStats: () => new Promise(resolve => { finishRequests = resolve; }),
+    getPendingEventStats: async () => {
+      events++;
+      if (events === 1) throw Error('offline');
+      return { pending: 2, public: 15, ai_draft: 3 };
+    },
+    getOrganizerContactStats: async () => {
+      contacts++;
+      return { to_contact: 0 };
+    },
+  });
+  const root = createRoot(rootNode);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  t.after(() => { root.unmount(); client.clear(); });
+  root.render(React.createElement(QueryClientProvider, { client }, React.createElement(Page)));
+  const text = () => rootNode.textContent;
+  await waitFor(() => button('Spróbuj ponownie') && text().includes('Brak do kontaktu'));
+  assert.match(text(), /Pobieram…/);
+  assert.match(text(), /Nie udało się pobrać/);
+  assert.doesNotMatch(text(), /Brak oczekujących/);
+  assert.equal(rootNode.querySelector('a button'), null);
+  const retry = rootNode.querySelector('a[href="/admin/wydarzenia"]').closest('h3').parentNode.querySelector('button');
+  retry.click();
+  await waitFor(() => text().includes('2 oczekujących') && text().includes('3 oczekujących'));
+  assert.equal(events, 2);
+  assert.equal(contacts, 1);
+  finishRequests({ pending: 0, approved: 5 });
+  await waitFor(() => text().includes('Brak oczekujących') && !text().includes('Pobieram…'));
+  assert.equal(button('Spróbuj ponownie'), undefined);
 });

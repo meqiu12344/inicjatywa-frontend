@@ -19,7 +19,7 @@ export function LatePaymentNotice({ order, variant = 'detail' }: Props) {
   const reported = warsawTime(order.late_payment_reported_at);
   const subject = encodeURIComponent(`Wpłata za bilety – ${order.order_number}`);
   const Heading = variant === 'result' ? 'h1' : 'h2';
-  const theme = variant === 'result' ? 'text-slate-100'
+  const theme = variant === 'result' ? 'text-slate-800'
     : variant === 'card' && resolved ? 'rounded-2xl border border-slate-200 bg-white p-5 text-slate-800'
     : variant === 'card' ? 'rounded-2xl border border-amber-200 bg-amber-50 p-5 text-amber-950'
     : 'rounded-lg bg-amber-50 p-4 text-amber-950';
