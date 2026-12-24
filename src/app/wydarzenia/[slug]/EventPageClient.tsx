@@ -35,9 +35,8 @@ import {
   Globe,
   MapPinned
 } from 'lucide-react';
-import { format } from 'date-fns';
-import { pl } from 'date-fns/locale';
-import { warsawClock, warsawDate } from '@/lib/ticketTime';
+import { eventStamp } from '@/lib/eventCalendar';
+import { warsawDate } from '@/lib/ticketTime';
 import { clsx } from 'clsx';
 import { useEvent, useRegisterForEvent, useCancelRegistration } from '@/hooks/useEvents';
 import { useAuth } from '@/hooks/useAuth';
@@ -262,12 +261,15 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
     notFound();
   }
 
-  const startDate = new Date(event.start_date);
-  const endDate = event.end_date ? new Date(event.end_date) : null;
+  const startDate = event.start_date;
+  const endDate = event.end_date;
   const portalTickets = event.event_type === 'platform';
-  const eventDate = (date: Date) => portalTickets ? warsawDate(date) : format(date, 'd MMMM yyyy', { locale: pl });
-  const eventClock = (date: Date) => portalTickets ? warsawClock(date) : format(date, 'HH:mm');
-  const zoneLabel = portalTickets ? ' (czas polski)' : '';
+  // Use the same Warsaw day and time during server rendering and in the browser.
+  // Legacy timestamps without a zone already represent Polish wall time.
+  const eventDate = (value: string, style?: 'weekday' | 'dayMonth') =>
+    warsawDate(new Date(eventStamp(value).day + 'T12:00:00Z'), style);
+  const eventClock = (value: string) => eventStamp(value).time || '00:00';
+  const zoneLabel = ' (czas polski)';
   const dateRange = endDate && eventDate(startDate) !== eventDate(endDate);
   const externalSale = event.event_type === 'paid' ? areTicketsAvailable(event, new Date(saleClock)) : null;
 
@@ -843,12 +845,12 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                   {event.occurrences!.map((term) => (
                     <li key={term.start} className="flex items-center justify-between gap-4 py-2 text-sm">
                       <span className="font-medium text-slate-900 capitalize">
-                        {portalTickets ? warsawDate(new Date(term.start), 'weekday') : format(new Date(term.start), 'EEEE, d MMMM yyyy', { locale: pl })}
+                        {eventDate(term.start, 'weekday')}
                       </span>
                       {!event.start_time_unknown && (
                         <span className="text-slate-500 whitespace-nowrap">
-                          {eventClock(new Date(term.start))}
-                          {!event.end_time_unknown && ` - ${eventClock(new Date(term.end))}`}{zoneLabel}
+                          {eventClock(term.start)}
+                          {!event.end_time_unknown && ` - ${eventClock(term.end)}`}{zoneLabel}
                         </span>
                       )}
                     </li>
@@ -974,7 +976,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                         <div className="font-medium text-slate-900">{event.recurrence_label}</div>
                         {event.next_occurrence && (
                           <div className="text-sm text-slate-500">
-                            najbliżej {portalTickets ? warsawDate(new Date(event.next_occurrence.start), 'dayMonth') : format(new Date(event.next_occurrence.start), 'EEEE, d MMMM', { locale: pl })}
+                            najbliżej {eventDate(event.next_occurrence.start, 'dayMonth')}
                           </div>
                         )}
                         {endDate && (
