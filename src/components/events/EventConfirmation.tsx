@@ -79,7 +79,7 @@ function ConfirmationContent({ variant }: Props) {
           <ul className="mt-4 grid gap-3 text-sm text-slate-700">
             <li className="flex items-start gap-3">
               <Star size={18} className="text-sky-700" aria-hidden="true" />
-              Promuj wydarzenie, aby dotrzeć do większej liczby osób.
+              Jeśli chcesz wyróżnić wydarzenie w portalu, w „Moich wydarzeniach” wybierz „Płatna promocja”.
             </li>
             {!moderated && (
               <li className="flex items-start gap-3">

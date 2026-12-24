@@ -12,7 +12,7 @@ const code = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2017 },
 }).outputText;
 
-function render(data, material = {}, user = { id: 8 }) {
+function render(data, material = {}, user = { id: 8 }, component = 'UsageReport') {
   const stubs = {
     '@tanstack/react-query': { useQuery: () => ({ data }), useQueryClient: () => ({}) },
     '@/stores/authStore': { useAuthStore: select => select({ user }) },
@@ -22,7 +22,8 @@ function render(data, material = {}, user = { id: 8 }) {
   };
   const module = { exports: {} };
   vm.runInNewContext(code, { module, exports: module.exports, require: name => stubs[name] ?? require(name) });
-  return renderToStaticMarkup(React.createElement(module.exports.UsageReport, {
+  return renderToStaticMarkup(React.createElement(module.exports[component], {
+    targetId: 'test-usage',
     material: { id: 15, published: true, ...material },
   }));
 }
@@ -53,4 +54,20 @@ test('no reporting form for staff, an unpublished material or an active embargo'
   assert.equal(render(null, {}, { id: 1, is_staff: true }), '');
   assert.equal(render(null, { published: false }), '');
   assert.equal(render(null, { embargo_until: '2999-01-01T10:00:00Z' }), '');
+});
+
+test('skrót i formularz mają identyczne ograniczenia użytkownika, dostępu i embarga', () => {
+  for (const [material, user] of [
+    [{}, null],
+    [{}, { id: 1, is_staff: true }],
+    [{ audience: 'internal' }], [{ published: false }],
+    [{ available_from: '2999-01-01T10:00:00Z' }],
+    [{ license_expires_at: '2000-01-01T10:00:00Z' }],
+    [{ embargo_mode: 'notice', embargo_until: '2999-01-01T10:00:00Z' }],
+    [{ embargo_mode: 'block', embargo_until: '2999-01-01T10:00:00Z' }],
+  ]) {
+    assert.equal(render(null, material, user, 'UsageShortcut'), '');
+    assert.equal(render(null, material, user), '');
+  }
+  assert.match(render(null, { embargo_until: '2000-01-01T00:00:00Z' }, undefined, 'UsageShortcut'), /Zgłoś publikację lub emisję/);
 });

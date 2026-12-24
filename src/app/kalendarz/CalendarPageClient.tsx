@@ -3,11 +3,11 @@
 import { AccountHeader, account } from '@/components/account/AccountHeader';
 import { TrackedEventLink } from '@/components/events/TrackedEventLink';
 
-import { useEffect, useState, useMemo } from 'react';
+import { Fragment, useEffect, useRef, useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMonths, subMonths, parseISO } from 'date-fns';
 import { pl } from 'date-fns/locale';
-import { ChevronLeft, ChevronRight, MapPin, Clock, Calendar as CalendarIcon, Plus, Infinity as InfinityIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, MapPin, Clock, Calendar as CalendarIcon, Plus, Infinity as InfinityIcon } from 'lucide-react';
 import Link from 'next/link';
 import { eventsApi } from '@/lib/api/events';
 import { eventStamp } from '@/lib/eventCalendar';
@@ -126,6 +126,19 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay, 
   const [currentMonth, setCurrentMonth] = useState(() => parseISO(initialMonth));
   const [selectedDate, setSelectedDate] = useState(() => dayForMonth(currentMonth, today, initialDay));
 
+  const selectedButton = useRef<HTMLButtonElement>(null);
+  const dayPanel = useRef<HTMLElement>(null);
+
+  function showDay() {
+    dayPanel.current?.focus({ preventScroll: true });
+    dayPanel.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
+
+  function returnToDate() {
+    selectedButton.current?.focus({ preventScroll: true });
+    selectedButton.current?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }
+
   // Miesiąc i dzień w adresie (bez przeładowania strony) — „Powrót” z wydarzenia wraca do tego widoku.
   useEffect(() => {
     const params = new URLSearchParams({ month: format(currentMonth, 'yyyy-MM'), day: format(selectedDate, 'yyyy-MM-dd') });
@@ -145,7 +158,7 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay, 
   const hasLoadError = isError && !eventsData;
   useRestoreListingScroll(!isLoading);
 
-  const events = eventsData ?? [];
+  const events = useMemo(() => eventsData ?? [], [eventsData]);
 
 
   // Wydarzenia stałe trwają latami, więc nie trafiają do siatki dni ani do listy miesiąca.
@@ -243,7 +256,7 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay, 
               </button>
             </div>
 
-            <div className="grid grid-cols-7 gap-1 text-center sm:gap-2">
+            <div id="calendar-grid" className="grid grid-cols-7 gap-1 text-center sm:gap-2">
               {dayNames.map((day, index) => (
                 <div
                   key={day}
@@ -265,38 +278,52 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay, 
                 const dayLabel = format(day, 'EEEE, d MMMM yyyy', { locale: pl });
 
                 return (
-                  <button
-                    key={dateStr}
-                    type="button"
-                    onClick={() => setSelectedDate(day)}
-                    aria-label={isLoading || hasLoadError ? dayLabel : `${dayLabel}, ${eventCountLabel(eventCount)}`}
-                    aria-current={isToday ? 'date' : undefined}
-                    aria-pressed={isSelected}
-                    aria-controls="calendar-day"
-                    className={`relative flex h-12 min-w-0 flex-col items-center justify-center rounded-lg text-sm font-semibold tabular-nums transition-colors focus-visible:z-10 sm:h-16 sm:rounded-xl sm:text-base ${
-                      isSelected
-                        ? 'bg-[#036d9e] text-white'
-                        : isWeekend
-                          ? 'bg-[#edf7ff] text-[#17557b] hover:bg-sky-100'
-                          : 'bg-[#f5f8fc] hover:bg-sky-100'
-                    } ${isToday ? 'bg-clip-content p-1 ring-2 ring-inset ring-[#036d9e]' : ''}`}
-                  >
-                    <span>{format(day, 'd')}</span>
-                    <span aria-hidden="true" className="flex h-4 items-center justify-center gap-0.5 sm:h-5">
-                      {eventCount > 3 ? (
-                        <span className={`rounded-full px-1 text-[10px] font-bold leading-[14px] sm:px-1.5 sm:text-xs ${
-                          isSelected ? 'bg-white text-[#036d9e]' : 'bg-[#d5ecfa] text-[#074c75]'
-                        }`}>
-                          {eventCount}
-                        </span>
-                      ) : dayEvents.map((_, i) => (
-                        <span
-                          key={i}
-                          className={`h-1 w-1 rounded-full sm:h-1.5 sm:w-1.5 ${isSelected ? 'bg-white' : 'bg-[#036d9e]'}`}
-                        />
-                      ))}
-                    </span>
-                  </button>
+                  <Fragment key={dateStr}>
+                    <button
+                      ref={isSelected ? selectedButton : undefined}
+                      type="button"
+                      onClick={() => setSelectedDate(day)}
+                      aria-label={isLoading || hasLoadError ? dayLabel : `${dayLabel}, ${eventCountLabel(eventCount)}`}
+                      aria-current={isToday ? 'date' : undefined}
+                      aria-pressed={isSelected}
+                      aria-controls="calendar-day"
+                      className={`relative flex h-12 min-w-0 flex-col items-center justify-center rounded-lg text-sm font-semibold tabular-nums transition-colors focus-visible:z-10 sm:h-16 sm:rounded-xl sm:text-base ${
+                        isSelected
+                          ? 'bg-[#036d9e] text-white'
+                          : isWeekend
+                            ? 'bg-[#edf7ff] text-[#17557b] hover:bg-sky-100'
+                            : 'bg-[#f5f8fc] hover:bg-sky-100'
+                      } ${isToday ? 'bg-clip-content p-1 ring-2 ring-inset ring-[#036d9e]' : ''}`}
+                    >
+                      <span>{format(day, 'd')}</span>
+                      <span aria-hidden="true" className="flex h-4 items-center justify-center gap-0.5 sm:h-5">
+                        {eventCount > 3 ? (
+                          <span className={`rounded-full px-1 text-[10px] font-bold leading-[14px] sm:px-1.5 sm:text-xs ${
+                            isSelected ? 'bg-white text-[#036d9e]' : 'bg-[#d5ecfa] text-[#074c75]'
+                          }`}>
+                            {eventCount}
+                          </span>
+                        ) : dayEvents.map((_, i) => (
+                          <span
+                            key={i}
+                            className={`h-1 w-1 rounded-full sm:h-1.5 sm:w-1.5 ${isSelected ? 'bg-white' : 'bg-[#036d9e]'}`}
+                          />
+                        ))}
+                      </span>
+                    </button>
+                    {/* Tab prowadzi od razu z wybranego dnia do skrótu pod siatką. */}
+                    {isSelected && !isLoading && !hasLoadError && (
+                      <div className="order-last col-span-7 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-sky-50 p-2 text-sm sm:px-4">
+                        <span id="calendar-choice" className="font-semibold">{format(day, 'd MMMM', { locale: pl })}</span>
+                        {eventCount > 0 ? (
+                          <button type="button" className={account.primary} onClick={showDay}
+                            aria-controls="calendar-day" aria-describedby="calendar-choice">
+                            Zobacz {eventCountLabel(eventCount)} <ArrowDown size={16} aria-hidden />
+                          </button>
+                        ) : <span className="text-[color:var(--muted)]">Brak wydarzeń</span>}
+                      </div>
+                    )}
+                  </Fragment>
                 );
               })}
             </div>
@@ -321,7 +348,8 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay, 
             </ul>
           </section>
 
-          <section id="calendar-day" aria-labelledby="calendar-date" className={`${account.panel} min-w-0 p-4 sm:p-5 lg:sticky lg:top-24`}>
+          <section ref={dayPanel} tabIndex={-1} id="calendar-day" aria-labelledby="calendar-date"
+            className={`${account.panel} min-w-0 scroll-mt-[calc(var(--ik-nav-height,80px)+12px)] p-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 sm:p-5 lg:sticky lg:top-[calc(var(--ik-nav-height,80px)+12px)]`}>
             <div className="mb-3 flex items-center gap-3 border-b border-[color:var(--line)] pb-4" aria-live="polite" aria-atomic="true">
               <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#e5f4ff] text-[color:var(--link)]">
                 <CalendarIcon aria-hidden="true" className="h-6 w-6" />
@@ -345,7 +373,7 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay, 
             ) : hasLoadError ? (
               <p role="alert" className="py-8 text-center text-rose-800">Nie udało się pobrać wydarzeń.</p>
             ) : selectedDayEvents.length > 0 ? (
-              <div className="-mx-1.5 max-h-[60vh] space-y-3 overflow-y-auto p-1.5 lg:max-h-[min(60vh,420px)]">
+              <div key={format(selectedDate, 'yyyy-MM-dd')} className="-mx-1.5 max-h-[60vh] space-y-3 overflow-y-auto p-1.5 lg:max-h-[min(60vh,420px)]">
                 {selectedDayEvents.map((event) => (
                   <CalendarCard key={event.id} view="day" event={event} timing={startTime(event)} />
                 ))}
@@ -353,6 +381,9 @@ export default function CalendarPage({ initialEvents, initialMonth, initialDay, 
             ) : (
               <EmptyCalendar day />
             )}
+            <button type="button" className={`${account.secondary} mt-3 w-full`} aria-controls="calendar-grid" onClick={returnToDate}>
+              <ArrowUp size={16} aria-hidden /> Wróć do kalendarza
+            </button>
           </section>
         </div>
 

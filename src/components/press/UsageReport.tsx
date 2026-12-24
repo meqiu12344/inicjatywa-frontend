@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Radio, Newspaper } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
@@ -16,14 +16,42 @@ type Kind = (typeof options)[number]['kind'];
 type Links = Partial<Record<Kind, string>>;
 type Usage = { reported: Kind[]; links?: Links };
 
-export function UsageReport({ material }: { material: PressMaterial }) {
+function useReporterId(material: PressMaterial) {
   const user = useAuthStore(state => state.user);
-  const blocked = material.embargo_until && new Date(material.embargo_until) > new Date();
-  if (!user || user.is_staff || blocked || !material.published) return null;
-  return <UsagePanel key={`${user.id}-${material.id}`} userId={user.id} materialId={material.id} />;
+  const now = new Date();
+  if (!user || user.is_staff || !material.published || material.audience === 'internal' ||
+      (material.available_from && new Date(material.available_from) > now) ||
+      (material.license_expires_at && new Date(material.license_expires_at) <= now) ||
+      (material.embargo_until && new Date(material.embargo_until) > now)) return null;
+  return user.id;
 }
 
-function UsagePanel({ userId, materialId }: { userId: number; materialId: number }) {
+type ReportProps = { material: PressMaterial; targetId: string };
+
+export function UsageShortcut({ material, targetId }: ReportProps) {
+  const userId = useReporterId(material);
+  if (!userId) return null;
+  function showReport() {
+    const report = document.getElementById(targetId);
+    if (!(report instanceof HTMLDetailsElement)) return;
+    report.open = true;
+    report.querySelector('summary')?.focus({ preventScroll: true });
+    report.scrollIntoView({ block: 'start' });
+  }
+  return (
+    <button type="button" aria-controls={targetId} onClick={showReport}>
+      <Newspaper size={18} aria-hidden />Zgłoś publikację lub emisję
+    </button>
+  );
+}
+
+export function UsageReport({ material, targetId }: ReportProps) {
+  const userId = useReporterId(material);
+  if (!userId) return null;
+  return <UsagePanel key={`${userId}-${material.id}`} userId={userId} materialId={material.id} targetId={targetId} />;
+}
+
+function UsagePanel({ userId, materialId, targetId }: { userId: number; materialId: number; targetId: string }) {
   const notice = useId();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -39,6 +67,16 @@ function UsagePanel({ userId, materialId }: { userId: number; materialId: number
     retry: false,
     gcTime: 0,
   });
+  useEffect(() => {
+    if (!open || query.isPending) return;
+    // The form is taller than the loading state at the very end of a long material.
+    const report = document.getElementById(targetId);
+    const summary = report?.querySelector('summary');
+    if (summary && document.activeElement === summary) {
+      const { top } = summary.getBoundingClientRect();
+      if (top > window.innerHeight / 3 && top < window.innerHeight) report?.scrollIntoView({ block: 'start' });
+    }
+  }, [open, query.isPending, targetId]);
   async function change(kind: Kind, reported: boolean, link: string) {
     if (busy) return;
     setBusy(true);
@@ -62,10 +100,10 @@ function UsagePanel({ userId, materialId }: { userId: number; materialId: number
   }
 
   return (
-    <details className="press-section" onToggle={event => setOpen(event.currentTarget.open)}>
+    <details id={targetId} className={`press-section ${styles.report}`} onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>Zgłoś wykorzystanie materiału</summary>
       <p className="press-muted" id={notice}>
-        Na tym koncie możesz zgłosić jedną emisję i jedną publikację tego materiału.
+        Pobranie pliku nie zgłasza publikacji ani emisji. Na tym koncie możesz zgłosić jedną emisję i jedną publikację tego materiału.
         Powtórki nie wymagają kolejnego zgłoszenia. Link trafi do raportu dla IK i organizatora.
         Podaj tylko publiczny adres, bez prywatnych danych i kodów dostępu.
       </p>

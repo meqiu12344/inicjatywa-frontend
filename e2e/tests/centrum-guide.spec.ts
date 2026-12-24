@@ -111,7 +111,7 @@ test.describe('Przewodnik organizatora', () => {
   test('Pulpit prowadzi do promocji, po zamknięciu można wyszukać wydarzenie', async ({ page, seed }) => {
     await page.goto(dashboard);
     await trigger(page).click();
-    await dialog(page).getByText('Materiały do promocji', { exact: true }).click();
+    await dialog(page).getByText('Materiały i QR', { exact: true }).click();
     await expect(page).toHaveURL(url => url.pathname === promo);
     await checkStep(page);
     await control(page, 'Zamknij przewodnik').click();
@@ -139,7 +139,7 @@ test.describe('Przewodnik organizatora', () => {
     await page.goto(promo);
     await page.getByPlaceholder('Szukaj wydarzenia').fill(seed.events.retreat.title);
     await trigger(page).click();
-    await dialog(page).getByText('Materiały do promocji', { exact: true }).click();
+    await dialog(page).getByText('Materiały i QR', { exact: true }).click();
     await control(page, 'Dalej').click();
     await dialog(page).getByRole('link', { name: 'Otwórz z przewodnikiem' }).click();
     await expect(dialog(page)).toContainText('Dopasuj format do odbiorcy');
@@ -149,7 +149,7 @@ test.describe('Przewodnik organizatora', () => {
     await draft.fill('Tekst zaproszenia po korekcie');
     await page.getByRole('button', { name: /Kod QR/ }).click();
     await trigger(page).click();
-    await dialog(page).getByText('Materiały do promocji', { exact: true }).click();
+    await dialog(page).getByText('Materiały i QR', { exact: true }).click();
     await checkStep(page);
     await expect(dialog(page).getByRole('button', { name: /Sprawdź wygląd grafiki/ })).toHaveCount(0);
     await page.keyboard.press('ArrowRight');

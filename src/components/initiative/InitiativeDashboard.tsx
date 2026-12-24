@@ -18,7 +18,7 @@ import {
 import { WatchButton } from './WatchButtons';
 import { PersonalCalendar } from './PersonalCalendar';
 import { useNotificationSettings } from '@/lib/api/initiativeNotifications';
-import { NotificationSettings } from './NotificationSettings';
+import { NotificationSettings, reminderChannels } from './NotificationSettings';
 import s from './InitiativeDashboard.module.css';
 
 const zone = 'Europe/Warsaw';
@@ -87,31 +87,45 @@ function Alert({ row }: { row: Watch }) {
   );
 }
 
-function Saved({ row }: { row: Watch }) {
+function Saved({ row, channels }: { row: Watch; channels: ReturnType<typeof reminderChannels> }) {
   const update = useWatchUpdate();
   const toggle = useWatchToggle();
   const event = row.event;
   const disabled = update.isPending || toggle.isPending;
+  const deliveryId = 'reminder-delivery-' + row.event_id;
   return (
     <article className={s.row} data-watch-row={row.event_id}>
       {event ? <Meeting event={event} extra={event.past ? 'Zakończone' : undefined} /> :
         <div className={s.info}><strong>{row.title}</strong><span>{row.cancelled ? 'Odwołane' : 'Obecnie niedostępne'}</span></div>}
       <div className={s.rowActions}>
         {event && !event.past && event.start && (
-          <label>
-            <Bell size={15} /> Przypomnienie
-            <select disabled={disabled} value={row.reminder_hours}
-              onChange={e => update.mutate({ id: row.event_id, reminder_hours: Number(e.target.value) }, {
-                onError: error => toast.error(getErrorMessage(error)),
-                onSuccess: () => toast.success('Zapisano ustawienie przypomnienia.'),
-              })}>
-              <option value="0">Wyłączone</option>
-              {(!event.start_time_unknown || row.reminder_hours === 1) &&
-                <option value="1" disabled={event.start_time_unknown}>{event.start_time_unknown ? 'Brak godziny' : 'Godzinę wcześniej'}</option>}
-              <option value="24">Dzień wcześniej</option>
-              <option value="168">Tydzień wcześniej</option>
-            </select>
-          </label>
+          <>
+            <label>
+              <Bell size={15} aria-hidden /> Przypomnienie
+              <select disabled={disabled} value={row.reminder_hours} aria-describedby={deliveryId}
+                onChange={e => {
+                  const hours = Number(e.target.value);
+                  update.mutate({ id: row.event_id, reminder_hours: hours }, {
+                    onError: error => toast.error(getErrorMessage(error)),
+                    onSuccess: () => toast.success(hours ? 'Zapisano termin przypomnienia.' : 'Wyłączono przypomnienie o tym wydarzeniu.'),
+                  });
+                }}>
+                <option value="0">Wyłączone</option>
+                {(!event.start_time_unknown || row.reminder_hours === 1) &&
+                  <option value="1" disabled={event.start_time_unknown}>{event.start_time_unknown ? 'Brak godziny' : 'Godzinę wcześniej'}</option>}
+                <option value="24">Dzień wcześniej</option>
+                <option value="168">Tydzień wcześniej</option>
+              </select>
+            </label>
+            <div className={s.delivery}>
+              <span id={deliveryId}>
+                {event.start_time_unknown && row.reminder_hours === 1
+                  ? 'Brak godziny rozpoczęcia. Wybierz inny termin przypomnienia.'
+                  : <>{row.reminder_hours === 0 && 'Po wybraniu terminu · '}{channels.text}</>}
+              </span>
+              {channels.link && <a href="#przypomnienia">Ustawienia powiadomień <ArrowRight size={14} aria-hidden /></a>}
+            </div>
+          </>
         )}
         <button type="button" disabled={disabled} onClick={() => toggle.mutate({
           kind: 'event', key: row.event_id, follow: false,
@@ -235,6 +249,7 @@ function Board({ owner }: { owner: number }) {
   const [showPast, setShowPast] = useState(false);
   const report = useDashboard(month);
   const notifications = useNotificationSettings(owner);
+  const channels = reminderChannels(notifications);
   const data = report.data;
   if (report.isError) return <div className={s.card} role="alert">
     <p>{getErrorMessage(report.error, 'Nie udało się odczytać Twoich wydarzeń.')}</p>
@@ -277,7 +292,7 @@ function Board({ owner }: { owner: number }) {
                 <button aria-pressed={showPast} onClick={() => setShowPast(true)}>Zakończone ({past.length})</button>
               </div>
             )}
-            {ordered.map(row => <Saved key={row.event_id} row={row} />)}
+            {ordered.map(row => <Saved key={row.event_id} row={row} channels={channels} />)}
             {!entries.length && (showPast ? <p>Brak zakończonych wydarzeń.</p> :
               <div className={s.empty}>
                 <Heart size={30} />

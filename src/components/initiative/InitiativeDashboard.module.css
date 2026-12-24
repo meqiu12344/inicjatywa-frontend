@@ -79,6 +79,19 @@
 .rowActions { justify-content: space-between; margin-top: 14px; gap: 4px 12px; }
 .rowActions label, .rowActions button, .areaTitle, .tabs button { font-size: 13px; color: var(--muted); font-weight: 550; gap: 7px; }
 .rowActions button:hover { color: #ae2250; }
+.delivery {
+  order: 1;
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  align-items: center;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.delivery a { display: inline-flex; gap: 5px; align-items: center; min-height: 36px; color: var(--link); font-weight: 650; }
+.delivery a:hover { text-decoration: underline; }
 .rowActions select, .city input { border-radius: 9px; border: 1px solid #cddbe7; padding: 8px; color: var(--ink); background: white; }
 .city { margin-top: 15px; }
 .city input { flex: 1 1 178px; font-size: 16px; padding: 10px 12px; }
@@ -115,6 +128,8 @@
   .card, .alerts { padding: 15px; border-radius: 16px; }
   .rowActions label { display: grid; grid-template-columns: auto 1fr; width: 100%; }
   .rowActions select { grid-column: 1 / -1; width: 100%; font-size: 16px; }
+  .delivery { order: 0; margin-top: 5px; }
+  .delivery a { min-height: 44px; }
   .city button, .meeting button, .organization button { width: 100%; }
   .eventLink { gap: 11px; }
   .date { flex-basis: 44px; min-height: 55px; }

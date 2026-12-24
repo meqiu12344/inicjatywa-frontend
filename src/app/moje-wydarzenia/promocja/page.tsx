@@ -60,7 +60,7 @@ function Picker({ owner }: { owner: number }) {
         <h2 className="text-xl font-bold text-slate-950">Wybierz wydarzenie</h2>
         <OrganizerGuide section="promotion" owner={owner} />
       </div>
-      <p className="mt-1 text-sm leading-6 text-slate-600">Przygotuj grafikę, zaproszenie i kod QR dla jednego ze swoich opublikowanych wydarzeń.</p>
+      <p className="mt-1 text-sm leading-6 text-slate-600">Wybierz jedno ze swoich opublikowanych wydarzeń.</p>
       <label className="relative my-4 block">
         <Search className="absolute left-3 top-3.5 text-slate-500" size={18} aria-hidden />
         <input data-guide="promo-search" type="search" aria-label="Szukaj wydarzenia" placeholder="Szukaj wydarzenia" value={term}
@@ -125,7 +125,7 @@ function Center() {
     <p className="mb-4">Zaloguj się jako organizator, aby przygotować materiały do udostępnienia.</p>
     <Link href={'/logowanie?redirect=' + encodeURIComponent(path + (redirect.size ? '?' + redirect.toString() : ''))} className={primary}>Zaloguj się</Link>
   </div>;
-  if (!isOrganizer) return <p role="alert" className={panel}>Nie masz dostępu do Centrum promocji. Ta funkcja jest dostępna dla organizatorów.</p>;
+  if (!isOrganizer) return <p role="alert" className={panel}>Materiały i kody QR mogą przygotowywać zatwierdzeni organizatorzy.</p>;
   if (!id) return <Picker key={user.id} owner={user.id} />;
   return <>
     <Link className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-primary-700 hover:underline" href={path}><ArrowLeft size={16} aria-hidden /> Zmień wydarzenie</Link>
@@ -138,7 +138,11 @@ export default function PromotionCenterPage() {
     <Link href="/moje-wydarzenia/statystyki" className="mb-3 inline-flex min-h-8 items-center gap-2 text-sm font-semibold text-primary-700 hover:underline">
       <ArrowLeft size={16} aria-hidden /> Centrum Rozwoju Organizatora
     </Link>
-    <h1 className="mb-3 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Centrum promocji</h1>
+    <h1 className="mb-3 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Materiały i QR</h1>
+    <p className="mb-4 text-sm leading-6 text-slate-700">
+      Tutaj bezpłatnie przygotujesz grafikę, tekst zaproszenia i kod QR. Pakiety wyróżnienia na portalu znajdziesz w sekcji{' '}
+      <Link href="/promocja" className="font-semibold text-primary-700 underline">Płatna promocja</Link>.
+    </p>
     <Suspense fallback={loading}><Center /></Suspense>
   </div>;
 }

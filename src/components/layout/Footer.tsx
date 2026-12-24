@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Facebook, Instagram, Mail, MapPin, Phone, Youtube } from 'lucide-react';
+import { Facebook, Instagram, Mail, Youtube } from 'lucide-react';
 import { newsletterApi, NewsletterApiError, NEWSLETTER_ARCHIVE_PATH } from '@/lib/api/newsletter';
 import toast from 'react-hot-toast';
 
@@ -16,10 +16,12 @@ const footerLinks = {
     { name: 'Szukaj wydarzeń', href: '/szukaj' },
   ],
   informacje: [
+    { name: 'Pomoc', href: '/pomoc' },
+    { name: 'Zgłoś błąd', href: '/zglos-blad' },
+    { name: 'Kontakt', href: '/pomoc#kontakt' },
     { name: 'Dla mediów', href: '/dla-mediow' },
     { name: 'Newsletter', href: '/newsletter' },
     { name: 'Archiwum newsletterów', href: NEWSLETTER_ARCHIVE_PATH },
-    { name: 'FAQ', href: '/regulamin' },
     { name: 'Regulamin', href: '/regulamin' },
     { name: 'Polityka prywatności', href: '/polityka-prywatnosci' },
   ],
@@ -27,7 +29,7 @@ const footerLinks = {
     { name: 'Zostań organizatorem', href: '/zostan-organizatorem' },
     { name: 'Moje wydarzenia', href: '/moje-wydarzenia' },
     { name: 'Społeczność organizatorów', href: '/spolecznosc-organizatorow' },
-    { name: 'Promuj wydarzenie', href: '/promocja' },
+    { name: 'Płatna promocja', href: '/promocja' },
   ],
 };
 

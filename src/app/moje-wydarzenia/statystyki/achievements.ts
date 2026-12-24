@@ -59,7 +59,7 @@ export function achievements(data: Account) {
         hint: 'Uzupełnij brakujące informacje w profilu „' + profile.name + '”.' }
     : { label: 'Ustawienia konta', href: '/profil', hint: 'Sprawdź, czy Twój profil organizatora ma publiczny adres.' };
   const promote = published.length && (data.promotable_count ?? data.recommendations?.active_count) !== 0 ? {
-    label: 'Przygotuj materiały', href: '/moje-wydarzenia/promocja',
+    label: 'Materiały i QR', href: '/moje-wydarzenia/promocja',
     hint: 'Udostępnij informacje o wydarzeniu i zachęć odbiorców do obserwowania go na portalu.',
   } : publish;
   const withSlug = data.profiles.filter(row => row.slug).sort((a, b) => b.followers - a.followers || b.id - a.id)[0];

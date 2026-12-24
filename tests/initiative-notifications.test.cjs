@@ -56,7 +56,7 @@ test('click focuses an existing dashboard without opening or redirecting other t
 
 function load(file, dependencies, globals) {
   const js = ts.transpileModule(source(file), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    fileName: file, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const exports = {};
   vm.runInNewContext(js, {
@@ -193,4 +193,29 @@ test('missing backend hides notification preferences without accessing browser s
   const { settings, browser } = useNotificationSettings(8);
   assert.equal(await settings.queryFn({}), null);
   assert.equal(browser.enabled, false);
+});
+
+test('podpowiedź kanałów rozróżnia konto, inne urządzenie i zgodę w przeglądarce bez uruchamiania wysyłki', () => {
+  const { reminderChannels } = load('src/components/initiative/NotificationSettings.tsx', {
+    react: require('react'), 'react/jsx-runtime': require('react/jsx-runtime'), 'lucide-react': {},
+    './NotificationSettings.module.css': {}, './InitiativeDashboard.module.css': {},
+  });
+  const current = { id: 1 }, other = { id: 2 };
+  const prefs = { email_available: true, email_enabled: false, devices: [], vapid_public_key: 'demo' };
+  const channels = (data, device, support = 'granted', browser = {}) => reminderChannels({
+    settings: {data: { ...prefs, ...data }}, browser: {data: { support }, ...browser}, current: device,
+  });
+  assert.equal(channels({}).text, 'Tylko w portalu');
+  assert.equal(channels({email_enabled:true}).text, 'W portalu · E-mail');
+  assert.equal(channels({email_enabled:true, email_available:false}).text, 'Tylko w portalu');
+  assert.equal(channels({devices:[other]}).text, 'W portalu · Push na innych urządzeniach');
+  assert.equal(channels({devices:[other,current], email_enabled:true}, current).text,
+    'W portalu · E-mail · Push na tym urządzeniu · Push na innych urządzeniach');
+  assert.match(channels({devices:[current]}, current, 'denied').text, /Tylko w portalu.*zablokowany/);
+  assert.match(channels({devices:[current]}, current, 'home-screen').text, /ekranu początkowego/);
+  assert.match(channels({devices:[current]}, current, 'granted', {isError:true}).text, /Nie udało się sprawdzić/);
+  assert.match(channels({vapid_public_key:'', devices:[current]}, current).text, /niedostępny/);
+  assert.equal(reminderChannels({ settings: { data:null } }).link, false);
+  assert.equal(reminderChannels({ settings: { isPending:true } }).link, false);
+  assert.equal(reminderChannels({ settings: { isError:true } }).link, true);
 });

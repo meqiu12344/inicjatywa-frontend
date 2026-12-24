@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useOrganizerReport } from './useOrganizerReport';
 import { isAxiosError } from 'axios';
 import Link from 'next/link';
-import { ArrowLeft, Award, CalendarDays, ChartNoAxesCombined, ChevronRight, GraduationCap, ImagePlus, Plus, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Award, CalendarDays, ChartNoAxesCombined, ChevronRight, GraduationCap, ImagePlus, Megaphone, Plus, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { reportDays, reportPeriods, type Metric } from './report';
 import { Highlights, Trend } from './Trend';
@@ -36,8 +36,10 @@ function Access({ guest }: { guest: boolean }) {
 }
 
 const shortcuts = [
-  { href: '/moje-wydarzenia/promocja', label: 'Centrum promocji', short: 'Promocja', Icon: ImagePlus,
-    text: 'Grafiki, zaproszenia i kody QR', color: 'bg-sky-50 text-sky-700', guide: 'materials' },
+  { href: '/moje-wydarzenia/promocja', label: 'Materiały i QR', short: 'Materiały i QR', Icon: ImagePlus,
+    text: 'Bezpłatne grafiki i zaproszenia', color: 'bg-sky-50 text-sky-700', guide: 'materials' },
+  { href: '/promocja', label: 'Płatna promocja', short: 'Płatna promocja', Icon: Megaphone,
+    text: 'Pakiety i ceny wyróżnienia w IK', color: 'bg-violet-50 text-violet-700' },
   { href: '/moje-wydarzenia/akademia', label: 'Akademia organizatora', short: 'Akademia', Icon: GraduationCap,
     text: 'Lekcje i ćwiczenia', color: 'bg-teal-50 text-teal-700' },
   { href: '#rozwoj', label: 'Jakość i odznaki', short: 'Rozwój', Icon: Award,
@@ -47,14 +49,14 @@ const shortcuts = [
 function Shortcuts() {
   return (
     <nav aria-label="Narzędzia organizatora"
-      className="grid min-w-0 grid-cols-3 divide-x divide-slate-100 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:auto-rows-fr lg:grid-cols-1 lg:divide-x-0 lg:divide-y lg:px-4 lg:only:grid-cols-3 lg:only:divide-x lg:only:divide-y-0">
+      className="grid min-w-0 grid-cols-2 gap-1 sm:grid-cols-4 sm:divide-x sm:divide-slate-100 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:auto-rows-fr lg:grid-cols-1 lg:gap-0 lg:divide-x-0 lg:divide-y lg:px-4 lg:only:grid-cols-4 lg:only:divide-x lg:only:divide-y-0">
       {shortcuts.map(({ href, label, short, Icon, text, color, guide }) => (
         <Link key={href} href={href} prefetch={false} aria-label={label} data-guide={guide}
-          className="group flex min-w-0 flex-col items-center justify-center gap-1 py-1 text-slate-900 hover:text-sky-800 focus-visible:outline-sky-700 lg:flex-row lg:justify-start lg:gap-3 lg:px-1 lg:py-3">
+          className="group flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl py-1 text-slate-900 hover:bg-slate-50 hover:text-sky-800 focus-visible:outline-sky-700 lg:flex-row lg:justify-start lg:gap-3 lg:px-1 lg:py-3">
           <span className={'grid size-8 shrink-0 place-items-center rounded-xl lg:size-10 ' + color}>
             <Icon size={20} aria-hidden />
           </span>
-          <span className="text-center text-[11px] font-semibold min-[375px]:text-xs sm:hidden">{short}</span>
+          <span className="text-center text-xs font-semibold sm:hidden">{short}</span>
           <span className="hidden text-center text-sm font-bold sm:block lg:text-left">
             {label}
             <span className="mt-0.5 hidden text-xs font-normal text-slate-600 lg:block">{text}</span>

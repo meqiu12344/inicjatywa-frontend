@@ -1168,7 +1168,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
                       className="flex items-center justify-start gap-2 px-4 py-3 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-500 text-amber-900 hover:from-amber-500 hover:to-yellow-600 transition-colors font-semibold shadow-md"
                     >
                       <TrendingUp className="w-5 h-5" />
-                      Promuj to wydarzenie
+                      Płatna promocja
                     </Link>
                   ) : event.is_promoted ? (
                     <div className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-emerald-100 border border-emerald-200 text-emerald-800 font-medium">

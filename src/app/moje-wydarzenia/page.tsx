@@ -38,7 +38,7 @@ function MaterialAction({ event, owner }: { event: EventListItem; owner: number 
   if (access !== 'available') return null;
   return <Link href={'/moje-wydarzenia/promocja?wydarzenie=' + event.id} prefetch={false}
     className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 px-3 py-2 text-sm font-medium transition-colors">
-    <ImagePlus size={16} aria-hidden /> Przygotuj materiały
+    <ImagePlus size={16} aria-hidden /> Materiały i QR
   </Link>;
 }
 
@@ -231,7 +231,7 @@ function MyEventsContent() {
               </h2>
               <p className="mt-1 text-sm leading-6 text-slate-700">
                 {isOrganizer() || user?.is_staff
-                  ? 'Wybierz „Promuj” przy opublikowanym wydarzeniu. Jeśli promocja już trwa, wybierz „Zmień plan”.'
+                  ? 'Przy opublikowanym wydarzeniu wybierz „Płatna promocja”. Jeśli promocja już trwa, wybierz „Zmień pakiet promocji”.'
                   : 'Do promowania wydarzeń potrzebujesz zatwierdzonego konta organizatora.'}
               </p>
             </div>
@@ -475,7 +475,7 @@ function MyEventsContent() {
                           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors"
                         >
                           <Megaphone className="w-4 h-4" />
-                          Promuj
+                          Płatna promocja
                         </Link>
                       )}
                       {event.status === 'public' && event.is_promoted && (
@@ -484,7 +484,7 @@ function MyEventsContent() {
                           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-yellow-800 bg-yellow-50 hover:bg-yellow-100 border border-yellow-200 rounded-lg transition-colors"
                         >
                           <Star className="w-4 h-4" />
-                          Zmień plan
+                          Zmień pakiet promocji
                         </Link>
                       )}
 

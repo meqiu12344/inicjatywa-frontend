@@ -22,7 +22,7 @@ test.describe('Wybór pakietu promocji', () => {
       url.searchParams.get('redirect') === '/moje-wydarzenia?plan=silver');
     const submit = page.getByRole('button', { name: 'Zaloguj się' });
     await waitForHydration(submit);
-    await page.getByLabel('Email lub nazwa użytkownika').fill(seed.users.organizer.email);
+    await page.getByLabel('E-mail lub nazwa użytkownika').fill(seed.users.organizer.email);
     await page.getByLabel('Hasło', { exact: true }).fill(seed.users.organizer.password);
     await submit.click();
     await expect(page).toHaveURL('/moje-wydarzenia?plan=silver', { timeout: 30_000 });
@@ -45,7 +45,7 @@ test.describe('Wybór pakietu promocji', () => {
       const event = seed.events.bulk12; // Termin za 38 dni pozwala na pełny pakiet Gold.
       await main.getByPlaceholder('Szukaj po tytule wydarzenia...').fill(event.title);
       const path = `/moje-wydarzenia/${event.id}/promuj?plan=gold`;
-      const link = main.getByRole('link', { name: 'Promuj', exact: true });
+      const link = main.getByRole('link', { name: 'Płatna promocja', exact: true });
       await expect(link).toHaveAttribute('href', path);
       await link.click();
       await expect(page).toHaveURL(path);

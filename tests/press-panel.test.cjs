@@ -149,7 +149,7 @@ function renderDetail(props) {
     './AttachmentUpload': upload,
     './PartnerActions': { PartnerActions: label('DLA-PARTNERA') },
     './MaterialDetail.module.css': { default: {} },
-    './UsageReport': { UsageReport: label('ZGŁOSZENIE') },
+    './UsageReport': { UsageReport: label('ZGŁOSZENIE'), UsageShortcut: label('SKRÓT-ZGŁOSZENIA') },
     './MediaPreview': { default: label('PODGLAD') },
     './PressFeedback': { Feedback: label('') },
     './WorkspacePanels': { AttachmentRights: label('PRAWA-PLIKU'), BookmarkPanel: label('NOTATKA'), WorkflowPanel: label('OBIEG') },
@@ -167,7 +167,7 @@ test('journalist can preview, download and save but gets no editing controls', (
 
 test('personal tools and usage reports are absent for staff, own submissions and non-partners', () => {
   for (const context of [{ admin: true }, { mine: true }, { partner: false }]) {
-    assert.doesNotMatch(renderDetail(context), /DLA-PARTNERA|ZGŁOSZENIE/);
+    assert.doesNotMatch(renderDetail(context), /DLA-PARTNERA|ZGŁOSZENIE|SKRÓT-ZGŁOSZENIA/);
   }
 });
 

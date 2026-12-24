@@ -12,6 +12,33 @@ const date = new Intl.DateTimeFormat('pl-PL', {
 
 type Props = ReturnType<typeof useNotificationSettings>;
 
+// Ten sam odczyt co w panelu. Zgoda przeglądarki sama w sobie nie oznacza,
+// że ta subskrypcja jest przypisana do aktualnego konta.
+export function reminderChannels({ settings, browser, current }: Pick<Props, 'settings' | 'browser' | 'current'>) {
+  const prefs = settings.data;
+  if (prefs === null) return { text: 'Tylko w portalu', link: false };
+  if (settings.isPending) return { text: 'Sprawdzam ustawienia przypomnień…', link: false };
+  if (!prefs || settings.isError) return { text: 'Nie udało się sprawdzić ustawień przypomnień.', link: true };
+
+  const support = browser.data?.support;
+  const channels = [];
+  if (prefs.email_available && prefs.email_enabled) channels.push('E-mail');
+  const pushReady = !!prefs.vapid_public_key && !browser.isError && !!support;
+  if (pushReady && support === 'granted' && current) channels.push('Push na tym urządzeniu');
+  if (pushReady && prefs.devices.some(item => item.id !== current?.id)) channels.push('Push na innych urządzeniach');
+
+  let note = '';
+  if (browser.isError) note = 'Nie udało się sprawdzić powiadomień push.';
+  else if (!support) note = 'Sprawdzam powiadomienia push…';
+  else if (support === 'denied') note = 'Push na tym urządzeniu jest zablokowany.';
+  else if (!prefs.vapid_public_key || support === 'unavailable') note = 'Push jest niedostępny na tym urządzeniu.';
+  else if (support === 'home-screen') note = 'Aby włączyć push, dodaj stronę do ekranu początkowego.';
+
+  const active = channels.length ? ['W portalu', ...channels] :
+    browser.isError || !support ? ['W portalu'] : ['Tylko w portalu'];
+  return { text: [...active, note].filter(Boolean).join(' · '), link: true };
+}
+
 export function NotificationSettings({ settings, browser, current, requestVerification, setEmail, enablePush, removeDevice }: Props) {
   const panel = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
@@ -27,8 +54,8 @@ export function NotificationSettings({ settings, browser, current, requestVerifi
 
   if (prefs === null || settings.isPending) return null;
   if (!prefs || settings.isError) {
-    return <section className={s.card} id="przypomnienia">
-      <h2><BellRing /> Przypomnienia poza portalem</h2>
+    return <section className={s.card} id="przypomnienia" tabIndex={-1} aria-labelledby="reminder-settings">
+      <h2 id="reminder-settings"><BellRing /> Przypomnienia poza portalem</h2>
       <p role="alert">Nie udało się wczytać ustawień powiadomień.</p>
       <button className={styles.retry} type="button" disabled={settings.isFetching}
         onClick={() => void settings.refetch()}>Spróbuj ponownie</button>
@@ -87,8 +114,8 @@ export function NotificationSettings({ settings, browser, current, requestVerifi
   }
 
   return (
-    <section ref={panel} id="przypomnienia" data-initiative-notifications="" className={s.card} aria-busy={busy}>
-      <h2><BellRing /> Przypomnienia poza portalem</h2>
+    <section ref={panel} id="przypomnienia" tabIndex={-1} aria-labelledby="reminder-settings" data-initiative-notifications="" className={s.card} aria-busy={busy}>
+      <h2 id="reminder-settings"><BellRing /> Przypomnienia poza portalem</h2>
       <p>Wybierz, jak chcesz otrzymywać przypomnienia po zamknięciu strony. Wyślemy je tylko dla
         <a href="#obserwowane"> obserwowanych wydarzeń</a>, przy których ustawisz przypomnienie.
         Jeśli brakuje godziny rozpoczęcia, wysyłka zacznie się o 9.00 czasu polskiego.</p>

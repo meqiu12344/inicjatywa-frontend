@@ -16,7 +16,7 @@ const PUBLIC_PAGES: Array<[path: string, heading: string]> = [
   ['/regulamin', 'Warunki korzystania z serwisu'],
   ['/polityka-prywatnosci', 'Polityka prywatności'],
   ['/dotacje', 'Wesprzyj Inicjatywę Katolicką'],
-  ['/promocja', 'Promuj swoje wydarzenie'],
+  ['/promocja', 'Płatna promocja wydarzenia'],
   ['/zglos-blad', 'Zgłoś błąd'],
   ['/spolecznosc-organizatorow', 'Społeczność organizatorów'],
   ['/dla-mediow', 'IK Media Hub'],

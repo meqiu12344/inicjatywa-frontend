@@ -184,12 +184,12 @@ export const course = [
   {
     id: 'promocja',
     title: 'Jedno wydarzenie, różne zaproszenia',
-    summary: 'Wykorzystaj Centrum promocji do przygotowania posta, relacji i ogłoszenia na parafialną tablicę.',
+    summary: 'W sekcji „Materiały i QR” bezpłatnie przygotujesz post, relację i ogłoszenie na parafialną tablicę.',
     minutes: 4,
     steps: [
       {
         title: 'Dobierz format do miejsca publikacji',
-        text: 'Dla aktualnego, opublikowanego wydarzenia wybierz w Centrum promocji „Post” (1080 × 1350 px) albo „Relacja” (1080 × 1920 px). Obejrzyj oba podglądy, zanim pobierzesz grafikę.',
+        text: 'Dla aktualnego, opublikowanego wydarzenia wybierz w sekcji „Materiały i QR” „Post” (1080 × 1350 px) albo „Relacja” (1080 × 1920 px). Obejrzyj oba podglądy, zanim pobierzesz grafikę.',
       },
       {
         title: 'Skróć zaproszenie do jednej prośby',
@@ -197,7 +197,7 @@ export const course = [
       },
       {
         title: 'Sprawdź kod na papierze',
-        text: 'Do ogłoszenia na tablicę pobierz kod QR. Podpisz, co otworzy, i zeskanuj próbny wydruk telefonem. Przed wyjściem z Centrum promocji pobierz gotową grafikę i skopiuj poprawiony tekst.',
+        text: 'Do ogłoszenia na tablicę pobierz kod QR. Podpisz, co otworzy, i zeskanuj próbny wydruk telefonem. Przed wyjściem z sekcji „Materiały i QR” pobierz gotową grafikę i skopiuj poprawiony tekst.',
       },
     ],
     before: 'Zapraszamy na koncert! Szczegóły w internecie. Zeskanuj kod.',

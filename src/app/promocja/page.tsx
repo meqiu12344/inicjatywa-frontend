@@ -3,17 +3,16 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import {
-  ChevronDown, Crown, Medal, Star, Check, ArrowRight,
-  TrendingUp, Eye, MousePointer, Users, Calendar
+  ChevronDown, Crown, Medal, Star, Check, ArrowRight, Calendar,
 } from 'lucide-react';
 import { LightPage, account, light } from '@/components/account/LightPage';
+import { goldNewsletter, goldSearch, promotionBenefits } from '@/components/events/promotionCopy';
 import { useAuth } from '@/hooks/useAuth';
 import { promotionLogin, withPromotionPlan } from '@/lib/promotionSelection';
 
 const plans = [
   {
     level: 'bronze',
-    popular: false,
     name: 'Bronze',
     price: 29,
     days: 7,
@@ -32,7 +31,6 @@ const plans = [
     days: 14,
     icon: Star,
     color: 'bg-slate-100 text-slate-600',
-    popular: true,
     features: [
       'Widoczność w sekcji promowanych na stronie głównej',
       'Priorytetowa pozycja w wynikach wyszukiwania',
@@ -42,62 +40,38 @@ const plans = [
   },
   {
     level: 'gold',
-    popular: false,
     name: 'Gold',
     price: 99,
     days: 30,
     icon: Crown,
     color: 'bg-amber-50 text-amber-700',
     features: [
-      'Najwyższa pozycja w wynikach wyszukiwania',
+      goldSearch,
       'Baner na stronie głównej',
       'Widoczność w sekcji promowanych',
-      'Wyróżnienie w cotygodniowym newsletterze',
+      goldNewsletter,
       'Odznaka Gold przy wydarzeniu',
       'Statystyki promocji (wyświetlenia, kliknięcia, CTR)',
     ],
   },
 ] as const;
 
-const benefits = [
-  {
-    icon: Eye,
-    title: 'Większa widoczność',
-    description: 'Twoje wydarzenie będzie wyświetlane w sekcji promowanych na stronie głównej i w wynikach wyszukiwania.',
-  },
-  {
-    icon: TrendingUp,
-    title: 'Więcej uczestników',
-    description: 'Promowane wydarzenia notują średnio 3x więcej wyświetleń i 2x więcej rejestracji.',
-  },
-  {
-    icon: MousePointer,
-    title: 'Szczegółowe statystyki',
-    description: 'Śledź skuteczność promocji dzięki statystykom wyświetleń, kliknięć i CTR.',
-  },
-  {
-    icon: Users,
-    title: 'Dotarcie do społeczności',
-    description: 'Twoje wydarzenie dotrze do tysięcy katolików szukających inspirujących spotkań.',
-  },
-];
-
 const faqs = [
   {
-    question: 'Jak długo trwa aktywacja promocji?',
-    answer: 'Promocja aktywuje się natychmiast po zaksięgowaniu płatności (zwykle kilka sekund).',
+    question: 'Kiedy rozpocznie się promocja?',
+    answer: 'Po potwierdzeniu płatności przez Stripe. Status promocji sprawdzisz w „Moich wydarzeniach”.',
   },
   {
     question: 'Czy mogę zmienić plan promocji?',
-    answer: 'Tak. Jeśli do końca wydarzenia wystarczy czasu na pełną promocję, możesz wybrać wyższy pakiet i dopłacić różnicę w cenie.',
+    answer: 'Jeśli przy wydarzeniu są dostępne wyższe pakiety, możesz wybrać jeden z nich i dopłacić różnicę w cenie.',
   },
   {
     question: 'Jakie metody płatności są dostępne?',
-    answer: 'Akceptujemy karty płatnicze, BLIK oraz Przelewy24.',
+    answer: 'Stripe pokaże dostępne dla Ciebie metody płatności, na przykład kartę, BLIK lub Przelewy24.',
   },
   {
-    question: 'Czy otrzymam fakturę?',
-    answer: 'Tak, faktura zostanie wysłana automatycznie na adres e-mail powiązany z kontem.',
+    question: 'Gdzie znajdę historię zakupów?',
+    answer: 'W swoim profilu otwórz zakładkę „Zakupy promocji”.',
   },
   {
     question: 'Co jeśli moje wydarzenie zostanie odwołane?',
@@ -113,32 +87,31 @@ export default function PromocjaPage() {
 
   return (
     <LightPage
-      title="Promuj swoje wydarzenie"
+      title="Płatna promocja wydarzenia"
       art="promotion"
-      description="Pokaż swoje wydarzenie osobom, które szukają spotkań na portalu. Porównaj pakiety i wybierz, jak długo potrwa promocja."
+      description="Wybierz najpierw pakiet albo wydarzenie. W obu przypadkach przed płatnością sprawdzisz dostępność pakietu i cenę."
       actions={
         <Link href={eventsHref} className={account.primary}>
-          {isAuthenticated ? 'Wybierz wydarzenie do promocji' : 'Zaloguj się, aby promować'}
+          {isAuthenticated ? 'Wybierz wydarzenie' : 'Zaloguj się i wybierz wydarzenie'}
           <ArrowRight size={17} aria-hidden="true" />
         </Link>
       }
     >
       <div className={light.stack}>
         <section id="pakiety" className="scroll-mt-24 py-2">
-          <h2 className="mb-1 text-2xl font-bold">Wybierz plan promocji</h2>
-          <p className={light.muted}>Wybierz pakiet, a potem wydarzenie. Przed płatnością sprawdzimy, czy wystarczy czasu na całą promocję.</p>
+          <h2 className="mb-1 text-2xl font-bold">Wybierz pakiet</h2>
+          <p className={light.muted}>Po wybraniu pakietu przejdziesz do „Moich wydarzeń”. Przy opublikowanym wydarzeniu wybierz „Płatna promocja”.</p>
           <div className="mt-5 grid gap-4 md:grid-cols-3">
             {plans.map((plan) => {
               const Icon = plan.icon;
               const next = withPromotionPlan('/moje-wydarzenia', plan.level);
               return (
-                <article key={plan.level} className={`${account.panel} flex min-w-0 flex-col gap-5 p-5 lg:p-6 ${plan.popular ? 'ring-2 ring-sky-600' : ''}`}>
+                <article key={plan.level} className={`${account.panel} flex min-w-0 flex-col gap-5 p-5 lg:p-6`}>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className={`inline-flex rounded-xl p-2.5 ${plan.color}`}>
                       <Icon size={22} aria-hidden="true" />
                     </span>
                     <h3 className="text-xl font-bold">{plan.name}</h3>
-                    {plan.popular && <span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800">Najpopularniejszy</span>}
                   </div>
                   <div>
                     <p className="text-sm font-semibold"><span className="text-3xl font-bold">{plan.price}</span> PLN</p>
@@ -154,7 +127,7 @@ export default function PromocjaPage() {
                       </li>
                     ))}
                   </ul>
-                  <Link href={isAuthenticated ? next : promotionLogin(next)} className={plan.popular ? account.primary : account.secondary}>
+                  <Link href={isAuthenticated ? next : promotionLogin(next)} className={account.secondary}>
                     Wybierz {plan.name} <ArrowRight size={16} aria-hidden="true" />
                   </Link>
                 </article>
@@ -167,10 +140,10 @@ export default function PromocjaPage() {
           <h2 className="text-xl font-bold">Jak to działa?</h2>
           <ol className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {[
-              { step: 1, title: 'Wybierz wydarzenie', description: 'Przejdź do swoich wydarzeń i wybierz to, które chcesz promować.' },
-              { step: 2, title: 'Wybierz plan', description: 'Dopasuj plan promocji do swoich potrzeb i budżetu.' },
-              { step: 3, title: 'Opłać promocję', description: 'Bezpieczna płatność przez Stripe kartą, BLIK lub Przelewy24.' },
-              { step: 4, title: 'Ciesz się rezultatami', description: 'Twoje wydarzenie natychmiast pojawi się w sekcji promowanych!' },
+              { step: 1, title: 'Pakiet lub wydarzenie', description: 'Zacznij od pakietu w cenniku lub od „Płatnej promocji” przy wydarzeniu na swojej liście.' },
+              { step: 2, title: 'Sprawdzenie oferty', description: 'Sprawdź, czy pakiet pasuje do terminu wydarzenia. Możesz jeszcze zmienić wybór.' },
+              { step: 3, title: 'Płatność', description: 'Przejdź do Stripe i opłać wybrany pakiet.' },
+              { step: 4, title: 'Aktywacja', description: 'Po potwierdzeniu płatności sprawdź status promocji w „Moich wydarzeniach”.' },
             ].map((item) => (
               <li key={item.step} className="flex items-start gap-3">
                 <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sm font-bold text-sky-800">{item.step}</span>
@@ -186,7 +159,7 @@ export default function PromocjaPage() {
         <div className="grid items-start gap-5 lg:grid-cols-2">
           <section className={`${light.panel} ${light.stack}`}>
             <h2 className="text-xl font-bold">Dlaczego warto promować?</h2>
-            {benefits.map((benefit) => (
+            {promotionBenefits.map((benefit) => (
               <div key={benefit.title} className="flex items-start gap-3">
                 <benefit.icon size={21} className="mt-0.5 text-sky-700" aria-hidden="true" />
                 <div>
@@ -220,9 +193,12 @@ export default function PromocjaPage() {
           </section>
         </div>
         <section className={`${light.panel} flex flex-wrap items-center justify-between gap-4`}>
-          <h2 className="text-xl font-bold">Gotowy, aby promować swoje wydarzenie?</h2>
-          <Link href={eventsHref} className={account.primary}>
-            {isAuthenticated ? 'Przejdź do moich wydarzeń' : 'Zaloguj się i zacznij'}
+          <div>
+            <h2 className="text-xl font-bold">Potrzebujesz grafiki lub kodu QR?</h2>
+            <p className={light.muted}>W sekcji „Materiały i QR” przygotujesz je bez zakupu promocji.</p>
+          </div>
+          <Link href={isAuthenticated ? '/moje-wydarzenia/promocja' : promotionLogin('/moje-wydarzenia/promocja')} className={account.secondary}>
+            Materiały i QR
             <ArrowRight size={17} aria-hidden="true" />
           </Link>
         </section>

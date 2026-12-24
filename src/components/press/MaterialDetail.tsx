@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Archive, Bell, CalendarDays, Copy, Download, FileAudio, FileImage, FileText, FileVideo, Radio, Trash2, X } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
@@ -18,7 +18,7 @@ import { radioSeconds } from '@/lib/pressRadio';
 import { AttachmentReplacement, AttachmentUpload } from './AttachmentUpload';
 import MediaPreview from './MediaPreview';
 import { Feedback } from './PressFeedback';
-import { UsageReport } from './UsageReport';
+import { UsageReport, UsageShortcut } from './UsageReport';
 import { PartnerActions } from './PartnerActions';
 import { AttachmentRights, BookmarkPanel, WorkflowPanel } from './WorkspacePanels';
 import styles from './MaterialDetail.module.css';
@@ -193,7 +193,9 @@ interface MaterialDetailProps {
 }
 
 export function MaterialDetail({ material, admin, partner, mine, userId, refresh, close, edit }: MaterialDetailProps) {
-  const activityPath = partner && !admin && !mine ? `/press/materials/${material.id}/activity/` : null;
+  const reportId = useId();
+  const isPartnerView = partner && !admin && !mine;
+  const activityPath = isPartnerView ? `/press/materials/${material.id}/activity/` : null;
   useEffect(() => {
     if (activityPath) void apiClient.post(activityPath, { kind: 'view' }).catch(() => undefined);
   }, [activityPath, userId]);
@@ -353,6 +355,7 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
               </>
             ) : 'Pliki i prawa'}
           </button>
+          {isPartnerView && <UsageShortcut material={material} targetId={reportId} />}
         </div>
       )}
       {expiredCount > 0 && !mine && (
@@ -513,7 +516,7 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
           refresh={refresh}
         />
       ))}
-      {partner && !mine && !admin && <UsageReport material={material} />}
+      {isPartnerView && <UsageReport material={material} targetId={reportId} />}
       {editable && (
         <>
           <div className="press-actions press-maintain">

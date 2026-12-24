@@ -8,7 +8,7 @@ export const routes = {
 export type Section = 'events' | 'dashboard' | 'promotion' | 'studio';
 export const labels = {
   events: 'Moje wydarzenia', form: 'Dodawanie wydarzenia',
-  dashboard: 'Statystyki i rozwój', promotion: 'Materiały do promocji', studio: 'Materiały do promocji',
+  dashboard: 'Statystyki i rozwój', promotion: 'Materiały i QR', studio: 'Materiały i QR',
 };
 
 type Step = { id: string; title: string; text: string };
@@ -39,7 +39,7 @@ export const tours: Record<Section, Step[]> = {
     { id: 'advice', title: 'Wybierz jedno zalecenie',
       text: 'Zajrzyj do rekomendacji. Jeśli widzisz wskazówkę, użyj przycisku obok niej. Trafisz do odpowiedniego miejsca w portalu i samodzielnie zdecydujesz o zmianach.' },
     { id: 'materials', title: 'Przygotuj zaproszenie',
-      text: 'W Centrum promocji wybierz aktualne, opublikowane wydarzenie. Przygotujesz grafikę do posta lub relacji, tekst i kod QR prowadzący do wydarzenia.' },
+      text: 'W sekcji „Materiały i QR” przygotujesz bezpłatnie grafikę, tekst i kod QR dla opublikowanego wydarzenia. W sekcji „Płatna promocja” porównasz pakiety wyróżnienia w portalu.' },
     { id: 'results', title: 'Zobacz wyniki wydarzeń',
       text: 'Wyszukaj tytuł i otwórz „Szczegóły”. Kolumna „Bilety” pokazuje kliknięcia w link do zakupu. Liczbę sprzedanych biletów sprawdź u sprzedawcy.' },
     { id: 'export', title: 'Pobierz raport',

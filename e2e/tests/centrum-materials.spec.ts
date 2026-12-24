@@ -12,7 +12,7 @@ const pngButton = /^Pobierz PNG/i;
 
 async function selectEvent(page: Page, event: SeedEvent) {
   const main = page.getByRole('main');
-  await expect(main.getByRole('heading', { name: 'Centrum promocji', level: 1 })).toBeVisible();
+  await expect(main.getByRole('heading', { name: 'Materiały i QR', level: 1 })).toBeVisible();
   await main.getByPlaceholder('Szukaj wydarzenia').fill(event.title);
   await main.getByRole('link', { name: event.title }).click();
   await expect(page).toHaveURL(forEvent(event.id));
@@ -71,7 +71,7 @@ test.describe('Materiały organizatora', () => {
   test('Z pulpitu na telefonie można pobrać post, relację i kod QR w docelowych rozmiarach', async ({ page, seed }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto('/moje-wydarzenia/statystyki');
-    await page.getByRole('main').getByRole('link', { name: 'Centrum promocji', exact: true }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Materiały i QR', exact: true }).click();
     await expect(page).toHaveURL(studio);
     await selectEvent(page, seed.events.retreat);
     await downloadGraphic(page, /^Post/i, 1080, 1350);

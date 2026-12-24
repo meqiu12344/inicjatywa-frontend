@@ -7,9 +7,10 @@ import { notFound, useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { 
   Sparkles, Crown, Medal, Star, Check, ArrowLeft, ArrowRight,
-  TrendingUp, Eye, MousePointer, Users, AlertTriangle,
+  TrendingUp, Eye, AlertTriangle,
   Info, Shield, Clock, CheckCircle, XCircle, PartyPopper
 } from 'lucide-react';
+import { goldNewsletter, promotionBenefits } from '@/components/events/promotionCopy';
 import { useAuth } from '@/hooks/useAuth';
 import { getErrorMessage } from '@/lib/api/client';
 import { useEvent } from '@/hooks/useEvents';
@@ -26,29 +27,6 @@ const levelIcons = {
   silver: Star,
   gold: Crown,
 };
-
-const benefits = [
-  {
-    icon: Eye,
-    title: 'Większa widoczność',
-    description: 'Twoje wydarzenie będzie wyświetlane w sekcji promowanych na stronie głównej i w wynikach wyszukiwania.',
-  },
-  {
-    icon: TrendingUp,
-    title: 'Więcej uczestników',
-    description: 'Promowane wydarzenia notują średnio 3x więcej wyświetleń i 2x więcej rejestracji.',
-  },
-  {
-    icon: MousePointer,
-    title: 'Szczegółowe statystyki',
-    description: 'Śledź skuteczność promocji dzięki statystykom wyświetleń, kliknięć i współczynnika konwersji.',
-  },
-  {
-    icon: Users,
-    title: 'Dotarcie do społeczności',
-    description: 'Twoje wydarzenie dotrze do tysięcy katolików szukających inspirujących spotkań.',
-  },
-];
 
 export default function PromoteEventPage({ params }: PromoteEventPageProps) {
   const resolvedParams = use(params);
@@ -146,7 +124,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="w-4 h-4 text-emerald-600" />
-                      Wyróżnienie w cotygodniowym newsletterze
+                      {goldNewsletter}
                     </li>
                   </>
                 )}
@@ -417,11 +395,11 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
             <div className="flex-1">
               <div className="flex items-center gap-3 mb-4">
                 <Sparkles className="w-8 h-8" />
-                <h1 className="text-2xl font-bold sm:text-4xl">Promuj swoje wydarzenie</h1>
+                <h1 className="text-2xl font-bold sm:text-4xl">Płatna promocja wydarzenia</h1>
               </div>
               <p className="text-xl text-white/90 mb-2 [overflow-wrap:anywhere]">{event.title}</p>
               <p className="text-white/80">
-                Zwiększ widoczność swojego wydarzenia i dotrzyj do szerszej społeczności katolickiej w Polsce
+                Sprawdź cenę i czas trwania pakietu przed przejściem do płatności.
               </p>
             </div>
           </div>
@@ -435,9 +413,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
           <div>
             <h3 className="font-semibold text-blue-900 mb-1">Jak działa promocja?</h3>
             <p className="text-blue-800 text-sm">
-              Po wybraniu pakietu i dokonaniu płatności, Twoje wydarzenie zostanie oznaczone specjalną odznaką 
-              i będzie wyświetlane w sekcjach promowanych na stronie głównej oraz w wynikach wyszukiwania. 
-              Dodatkowo otrzymasz dostęp do szczegółowych statystyk.
+              Po potwierdzeniu płatności wydarzenie otrzyma odznakę pakietu i pojawi się w sekcji „Promowane wydarzenia”.
             </p>
           </div>
         </div>
@@ -448,7 +424,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
         <div className="text-center mb-12">
           <h2 className="text-3xl font-bold text-slate-900 mb-4">Wybierz pakiet promocji</h2>
           <p className="text-lg text-slate-600 max-w-2xl mx-auto">
-            Wszystkie pakiety zawierają pełną obsługę i możliwość śledzenia statystyk
+            W każdym pakiecie sprawdzisz liczbę wyświetleń i kliknięć.
           </p>
         </div>
 
@@ -461,7 +437,7 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
           </h3>
           
           <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {benefits.map((benefit, idx) => (
+            {promotionBenefits.map((benefit, idx) => (
               <div key={idx} className="bg-white rounded-xl p-6 border border-slate-200">
                 <div className="w-12 h-12 bg-indigo-100 rounded-xl flex items-center justify-center mb-4">
                   <benefit.icon className="w-6 h-6 text-indigo-600" />
@@ -479,10 +455,9 @@ export default function PromoteEventPage({ params }: PromoteEventPageProps) {
             <div className="flex items-start gap-4">
               <Shield className="w-6 h-6 text-slate-600 flex-shrink-0 mt-1" />
               <div>
-                <h4 className="font-semibold text-slate-900 mb-2">Bezpieczne płatności</h4>
+                <h4 className="font-semibold text-slate-900 mb-2">Płatność przez Stripe</h4>
                 <p className="text-slate-600 text-sm">
-                  Wszystkie transakcje są zabezpieczone i przetwarzane przez zaufanych partnerów płatniczych. 
-                  Twoje dane są chronione zgodnie z najwyższymi standardami bezpieczeństwa.
+                  Przed zatwierdzeniem płatności w Stripe sprawdź nazwę wydarzenia i kwotę.
                 </p>
               </div>
             </div>

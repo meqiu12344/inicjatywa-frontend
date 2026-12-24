@@ -5,6 +5,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Check, Crown, Loader2, Medal, RefreshCw, Star } from 'lucide-react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
+import { promotionFeature } from './promotionCopy';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
 import { promotionNames, promotionSelection, withPromotionPlan, type PromotionData } from '@/lib/promotionSelection';
 import type { PromotionLevel } from '@/types';
@@ -128,7 +129,7 @@ export function PromotionOptions({ data, requested, refresh, refreshing }: Props
               <ul className="mt-4 space-y-2 text-sm text-slate-600">
                 {plan.features.map(feature => (
                   <li key={feature} className="flex items-start gap-2">
-                    <Check size={16} aria-hidden className="mt-0.5 shrink-0 text-emerald-700" />{feature}
+                    <Check size={16} aria-hidden className="mt-0.5 shrink-0 text-emerald-700" />{promotionFeature(feature)}
                   </li>
                 ))}
               </ul>

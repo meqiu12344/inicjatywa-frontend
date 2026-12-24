@@ -55,7 +55,8 @@ test.describe('Konto organizatora', () => {
     await expect(main.getByPlaceholder('Szukaj wydarzenia')).toBeInViewport();
     const tools = main.getByRole('navigation', { name: 'Narzędzia organizatora' });
     await expect(tools.getByRole('link', { name: 'Akademia organizatora' })).toHaveAttribute('href', '/moje-wydarzenia/akademia');
-    await expect(tools.getByRole('link', { name: 'Centrum promocji' })).toHaveAttribute('href', '/moje-wydarzenia/promocja');
+    await expect(tools.getByRole('link', { name: 'Materiały i QR' })).toHaveAttribute('href', '/moje-wydarzenia/promocja');
+    await expect(tools.getByRole('link', { name: 'Płatna promocja' })).toHaveAttribute('href', '/promocja');
     await tools.getByRole('link', { name: 'Jakość i odznaki' }).click();
     await expect(main.getByRole('heading', { name: 'Jakość informacji' })).toBeInViewport();
     await expectHealthyPage(page);

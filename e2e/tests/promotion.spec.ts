@@ -23,7 +23,7 @@ test.describe('Promocja wydarzenia', () => {
 
     // Rekolekcje kończą się za 9 dni. Wybieramy wydarzenie, na którym zmieści się całe 14 dni.
     await page.goto(`/moje-wydarzenia/${seed.events.pilgrimage.id}/promuj`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Promuj wydarzenie' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Płatna promocja wydarzenia' })).toBeVisible();
     const buy = page.getByRole('button', { name: /Wybierz plan|Kup promocję/ });
     await expect(buy).toBeDisabled();
 

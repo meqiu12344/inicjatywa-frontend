@@ -85,9 +85,9 @@ export default function PromoteEventPage() {
             <ArrowLeft className="w-5 h-5" />
             Powrót do wydarzenia
           </Link>
-          <h1 className="text-3xl font-bold text-gray-900 flex items-center gap-3">
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 flex items-center gap-3">
             <Sparkles className="w-8 h-8 text-yellow-500" />
-            Promuj wydarzenie
+            Płatna promocja wydarzenia
           </h1>
           <p className="text-gray-600 mt-1 [overflow-wrap:anywhere]">{promoData.event_title}</p>
         </div>
@@ -146,7 +146,7 @@ export default function PromoteEventPage() {
           <div className="mt-4 p-5 bg-yellow-50 border border-yellow-200 rounded-xl text-center">
             <Crown className="w-8 h-8 text-yellow-600 mx-auto mb-2" />
             <p className="font-semibold text-yellow-900">Masz już najwyższy pakiet promocji (Gold)</p>
-            <p className="text-sm text-yellow-700 mt-1">Nie ma wyższego poziomu do którego możesz awansować.</p>
+            <p className="text-sm text-yellow-700 mt-1">Nie ma wyższego pakietu do wyboru.</p>
           </div>
         )}
       </div>

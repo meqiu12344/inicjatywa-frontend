@@ -51,7 +51,7 @@ export function exercise(id: LessonId, report: Report): Exercise {
   const cues = matching(report);
   const target = cues.find(item => topic(item) === id);
   const available = report.promotable_count ?? report.recommendations?.active_count ?? report.upcoming_count;
-  const promotion = { href: '/moje-wydarzenia/promocja', label: 'Przygotuj materiały' };
+  const promotion = { href: '/moje-wydarzenia/promocja', label: 'Materiały i QR' };
   const publish = report.event_count
     ? { href: '/moje-wydarzenia', label: 'Wybierz wydarzenie' }
     : { href: '/wydarzenia/dodaj', label: 'Dodaj pierwsze wydarzenie' };

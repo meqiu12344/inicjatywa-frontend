@@ -27,6 +27,7 @@ function load(file, imports) {
   vm.runInNewContext(code, {
     exports, window, document, URLSearchParams, Blob, FormData: window.FormData,
     HTMLElement: window.HTMLElement, Element: window.Element,
+    HTMLDetailsElement: window.HTMLDetailsElement, HTMLInputElement: window.HTMLInputElement, AbortController,
     require: name => imports[name] ?? require(name),
   });
   return exports;
@@ -43,11 +44,12 @@ const mocks = {
   './AccessCorrections.module.css': {},
   './AccessCorrections': { CorrectionHistory: () => null },
   './MaterialLibrary': { clearMaterialSelection() {} },
-  './PressLabels': { PressLabels: () => null },
+  './PartnerTools.module.css': {},
   './EditorialMail': { EditorialMail: () => null },
   './PressReports': {}, './PressCalendar': {}, './PressPilot': {}, './InterestsPanel': {},
 };
 const press = file => load('components/press/' + file + '.tsx', mocks);
+mocks['./PressLabels'] = press('PressLabels');
 mocks['./PressFeedback'] = press('PressFeedback');
 mocks['./PressAudience'] = press('PressAudience');
 mocks['./useMaterialGuard'] = load('components/press/useMaterialGuard.ts', mocks);
@@ -239,4 +241,121 @@ test('publikacja czeka na sprawdzenie nazw i blokuje nieaktualnych odbiorców', 
   assert.doesNotMatch(host.textContent, /Niezatwierdzona|8981|7782/);
   publish().click();
   assert.equal(sent, 0);
+});
+
+const regions = ['Mazowsze', 'Śląsk', 'Lubuskie', 'Łódź', 'Pomorze', 'Podlasie', 'Małopolska', 'MAŁOPOLSKA'];
+const topics = ['Kultura', 'Muzyka', 'Sport'];
+test('edytor filtruje przed przycięciem listy, zastępuje fragment i pozwala usunąć wybór', async t => {
+  let payload;
+  apiClient.post = async (_url, body) => { payload = body; return { data: { id: 8 } }; };
+  mount(t, MaterialEditor, { admin: true, topics, regions, onClose() {}, onDone() {} });
+  await waitFor(() => button('+ Mazowsze'));
+  const region = find('[name=region]');
+  const topic = find('[name=topic]');
+  assert.equal(button('+ Małopolska'), undefined);
+  change(region, 'mało');
+  await waitFor(() => button('+ Małopolska'));
+  assert.equal(button('+ MAŁOPOLSKA'), undefined);
+  assert.equal(button('+ Mazowsze'), undefined);
+  button('+ Małopolska').click();
+  await waitFor(() => region.value === 'Małopolska');
+  change(topic, 'UZY');
+  await waitFor(() => button('+ Muzyka'));
+  button('+ Muzyka').click();
+  await waitFor(() => topic.value === 'Muzyka');
+  find('[aria-label="Usuń Muzyka"]').click();
+  await waitFor(() => topic.value === '');
+  assert.equal(document.activeElement, topic);
+  assert.equal(payload, undefined);
+  submit();
+  await waitFor(() => payload);
+  assert.equal(payload.region, 'Małopolska');
+  assert.equal(payload.topic, '');
+});
+
+test('ustawienia zachowują poprzednie etykiety, zapisują tylko pełne nazwy i odświeżają stan po usunięciu', async t => {
+  const values = {
+    regions: ['Śląsk'], topics: [], available_regions: regions, available_topics: topics,
+    formats: [], email_frequency: 'off', urgent_only: false,
+  };
+  let saved;
+  apiClient.get = async () => ({ data: values });
+  apiClient.put = async (_url, body) => { saved = body; return { data: { ...values, ...body } }; };
+  mount(t, press('PartnerPreferences').PartnerPreferences, { userId: 7 });
+  await waitFor(() => button('+ Mazowsze'));
+  const regionsInput = find('[name=regions]');
+  change(regionsInput, 'Śląsk, malo');
+  await waitFor(() => button('+ Małopolska'));
+  button('+ Małopolska').click();
+  await waitFor(() => regionsInput.value === 'Śląsk, Małopolska');
+  assert.equal(button('+ Śląsk'), undefined);
+  button('+ Mazowsze').click();
+  await waitFor(() => regionsInput.value === 'Śląsk, Małopolska, Mazowsze');
+  change(find('[name=topics]'), 'Moja nazwa, kult');
+  await waitFor(() => button('+ Kultura'));
+  button('+ Kultura').click();
+  await waitFor(() => find('[name=topics]').value === 'Moja nazwa, Kultura');
+  assert.equal(saved, undefined);
+  submit();
+  await waitFor(() => host.textContent.includes('Ustawienia zapisane.'));
+  assert.deepEqual(Array.from(saved.regions), ['Śląsk', 'Małopolska', 'Mazowsze']);
+  assert.deepEqual(Array.from(saved.topics), ['Moja nazwa', 'Kultura']);
+  find('[aria-label="Usuń Małopolska"]').click();
+  await waitFor(() => regionsInput.value === 'Śląsk, Mazowsze');
+  assert.doesNotMatch(host.textContent, /Ustawienia zapisane/);
+});
+
+test('pobranie i przejście do formularza nie zgłaszają użycia, potwierdzenie wymaga oddzielnej decyzji', async t => {
+  const downloads = [];
+  const usage = [];
+  const imports = {
+    ...mocks,
+    '@/stores/authStore': { useAuthStore: select => select({ user: { id: 7 } }) },
+    '@/lib/api/press': {
+      ...mocks['@/lib/api/press'],
+      downloadPressResource: async url => { downloads.push(url); },
+      downloadPressFile: async file => { downloads.push(file.original_name); },
+    },
+    '@/lib/pressRadio': { radioSeconds: () => 0 },
+    './PartnerActions': { PartnerActions: () => null }, './AttachmentUpload': {},
+    './MaterialDetail.module.css': {}, './UsageReport.module.css': {}, './MediaPreview': () => null,
+  };
+  imports['./UsageReport'] = load('components/press/UsageReport.tsx', imports);
+  const { MaterialDetail } = load('components/press/MaterialDetail.tsx', imports);
+  apiClient.post = async (url, body) => {
+    if (!url.endsWith('activity/')) usage.push(['post', url, body]);
+  };
+  apiClient.get = async url => {
+    usage.push(['get', url]);
+    return { data: { reported: [] } };
+  };
+  apiClient.put = async (url, data) => {
+    usage.push(['put', url, data.kind]);
+    return { data: { reported: [data.kind] } };
+  };
+  const material = {
+    id: 8, published: true, audience: 'partners', kind: 'release', title: 'Komunikat',
+    attachments: [{ id: 14, original_name: 'plik.pdf', size: 430 }],
+  };
+  let refreshed = 0;
+  mount(t, MaterialDetail, { material, admin: false, partner: true, mine: false, userId: 7, refresh: () => { refreshed++; } });
+  await waitFor(() => button('Zgłoś publikację lub emisję'));
+  const jump = button('Zgłoś publikację lub emisję');
+  assert.equal(jump.parentElement, button('Pobierz pakiet ZIP').parentElement);
+  button('Pobierz pakiet ZIP').click();
+  await waitFor(() => refreshed === 1 && !find('[aria-label="Pobierz plik.pdf"]').disabled);
+  find('[aria-label="Pobierz plik.pdf"]').click();
+  await waitFor(() => refreshed === 2);
+  assert.deepEqual(downloads, ['/press/materials/8/package/', 'plik.pdf']);
+  const report = document.getElementById(jump.getAttribute('aria-controls'));
+  assert.equal(report.open, false);
+  assert.deepEqual(usage, []);
+  jump.click();
+  await waitFor(() => report.open && button('Zgłoś publikację'));
+  assert.equal(document.activeElement, report.querySelector('summary'));
+  assert.deepEqual(usage, [['get', '/press/materials/8/usage/']]);
+  button('Zgłoś publikację').click();
+  await waitFor(() => button('Cofnij zgłoszenie publikacji'));
+  assert.deepEqual(usage[1], ['put', '/press/materials/8/usage/', 'publication']);
+  assert.equal(usage.length, 2);
 });
