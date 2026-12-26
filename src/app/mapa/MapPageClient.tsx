@@ -85,6 +85,7 @@ export default function MapPageClient() {
       )}
       {problem && <p role="alert" className="mt-2 text-sm text-rose-800">{problem}</p>}
       <EventScopes scope={scope} change={setScope} />
+      <h2 className="sr-only">Wyniki wyszukiwania wydarzeń</h2>
       <EventExplorer map={map} scope={scope} city={city} device={device} radius={radius}
         changeRadius={setRadius} resetScope={() => setScope(defaultArea)} />
       <p className="mt-4 text-xs leading-relaxed text-slate-500">

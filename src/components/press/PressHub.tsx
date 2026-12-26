@@ -137,9 +137,9 @@ export default function PressHub({ admin = false }: { admin?: boolean }) {
           </Link>
         )}
       </header>
-      {!hydrated ? (
+      {!hydrated && admin ? (
         <p role="status">Ładowanie…</p>
-      ) : !isAuthenticated || !user ? (
+      ) : !hydrated || !isAuthenticated || !user ? (
         <section className="press-section">
           <h2>Dostęp dla mediów</h2>
           <div className="press-actions">

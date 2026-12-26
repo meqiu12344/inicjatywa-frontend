@@ -72,22 +72,28 @@ function PasswordField({ name, label, placeholder, autoComplete, error }: { name
 
 function Captcha({ captcha, onChange }: { captcha: RefObject<ReCAPTCHA>; onChange: (token: string | null) => void }) {
   if (!recaptchaSiteKey) return null;
-  return <div className="press-auth-captcha"><ReCAPTCHA ref={captcha} sitekey={recaptchaSiteKey} onChange={onChange} onExpired={() => onChange(null)} /></div>;
+  return <div className="press-auth-captcha min-h-[78px]"><ReCAPTCHA ref={captcha} sitekey={recaptchaSiteKey} onChange={onChange} onExpired={() => onChange(null)} /></div>;
 }
 
 export function PressLogin() {
+  const params = useSearchParams();
+  return <PressLoginForm query={params.toString()} />;
+}
+
+export function PressLoginForm({ query }: { query?: string }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const searchParams = new URLSearchParams(query);
   const redirect = pressRedirect(searchParams.get('redirect'));
   const { login, isLoggingIn, isAuthenticated, isLoading } = useAuth();
   const captcha = useRef<ReCAPTCHA | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [error, setError] = useState('');
 
-  useEffect(() => { if (!isLoading && isAuthenticated) router.replace(redirect); }, [isAuthenticated, isLoading, redirect, router]);
+  useEffect(() => { if (query !== undefined && !isLoading && isAuthenticated) router.replace(redirect); }, [isAuthenticated, isLoading, query, redirect, router]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (query === undefined || isLoading || isAuthenticated) return;
     const form = new FormData(event.currentTarget);
     if (recaptchaSiteKey && !token) { setError('Potwierdź, że nie jesteś robotem.'); return; }
     setError('');
@@ -101,26 +107,33 @@ export function PressLogin() {
     });
   }
 
-  if (isLoading || isAuthenticated) return <AuthLayout><p role="status">Ładowanie…</p></AuthLayout>;
+  if (!isLoading && isAuthenticated) return <AuthLayout><p role="status">Ładowanie…</p></AuthLayout>;
   return <AuthLayout>
     <h1>Zaloguj się</h1>
     <p className="press-auth-lead">Witaj ponownie! Zaloguj się do strefy prasowej.</p>
     {searchParams.get('registered') === 'true' && <p className="press-auth-alert success" role="status">Konto utworzone. Kliknij link aktywacyjny wysłany na Twój adres e-mail, a następnie zaloguj się.</p>}
     {error && <p className="press-auth-alert" role="alert">{error}</p>}
-    <form className="press-auth-form" onSubmit={submit}>
-      <label>Adres e-mail<input name="email" type="email" required placeholder="np. jan@redakcja.pl" autoComplete="email" /></label>
-      <PasswordField name="password" label="Hasło" placeholder="Wprowadź hasło" autoComplete="current-password" />
-      <Link href="/reset-hasla" className="press-auth-forgot">Nie pamiętasz hasła?</Link>
-      <Captcha captcha={captcha} onChange={value => { setToken(value); if (value) setError(''); }} />
-      <button className="press-auth-submit" disabled={isLoggingIn}>{isLoggingIn && <Loader2 size={18} className="press-auth-spin" />}{isLoggingIn ? 'Logowanie…' : 'Zaloguj się'}</button>
+    <form method="post" onSubmit={submit} aria-busy={isLoading || query === undefined}>
+      <fieldset className="press-auth-form" disabled={isLoading || query === undefined}>
+        <label>Adres e-mail<input name="email" type="email" required placeholder="np. jan@redakcja.pl" autoComplete="email" /></label>
+        <PasswordField name="password" label="Hasło" placeholder="Wprowadź hasło" autoComplete="current-password" />
+        <Link href="/reset-hasla" className="press-auth-forgot">Nie pamiętasz hasła?</Link>
+        <Captcha captcha={captcha} onChange={value => { setToken(value); if (value) setError(''); }} />
+        <button className="press-auth-submit" disabled={isLoggingIn}>{isLoggingIn && <Loader2 size={18} className="press-auth-spin" />}{isLoggingIn ? 'Logowanie…' : 'Zaloguj się'}</button>
+      </fieldset>
     </form>
     <p className="press-auth-switch">Nie masz konta? <Link href={`/dla-mediow/rejestracja?redirect=${encodeURIComponent(redirect)}`}>Zarejestruj się</Link></p>
   </AuthLayout>;
 }
 
 export function PressRegister() {
+  const params = useSearchParams();
+  return <PressRegisterForm query={params.toString()} />;
+}
+
+export function PressRegisterForm({ query }: { query?: string }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const searchParams = new URLSearchParams(query);
   const redirect = pressRedirect(searchParams.get('redirect'));
   const { register, isRegistering, isAuthenticated, isLoading } = useAuth();
   const captcha = useRef<ReCAPTCHA | null>(null);
@@ -128,10 +141,11 @@ export function PressRegister() {
   const [fields, setFields] = useState<FieldErrors>({});
   const [error, setError] = useState('');
 
-  useEffect(() => { if (!isLoading && isAuthenticated) router.replace(redirect); }, [isAuthenticated, isLoading, redirect, router]);
+  useEffect(() => { if (query !== undefined && !isLoading && isAuthenticated) router.replace(redirect); }, [isAuthenticated, isLoading, query, redirect, router]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (query === undefined || isLoading || isAuthenticated) return;
     const form = new FormData(event.currentTarget);
     const field = (key: string) => String(form.get(key) ?? '').trim();
     const values: RegisterData = {
@@ -158,23 +172,25 @@ export function PressRegister() {
     });
   }
 
-  if (isLoading || isAuthenticated) return <AuthLayout><p role="status">Ładowanie…</p></AuthLayout>;
+  if (!isLoading && isAuthenticated) return <AuthLayout><p role="status">Ładowanie…</p></AuthLayout>;
   return <AuthLayout>
     <h1>Utwórz konto</h1>
     <p className="press-auth-lead">Dołącz do IK Media Hub. Po rejestracji złożysz wniosek o dostęp dla mediów.</p>
     {error && <p className="press-auth-alert" role="alert">{error}</p>}
-    <form className="press-auth-form" onSubmit={submit}>
-      <div className="press-auth-row">
-        <label>Imię<input name="first_name" required maxLength={150} placeholder="Jan" autoComplete="given-name" aria-invalid={!!fields.first_name} />{fields.first_name && <small className="press-auth-field-error" role="alert">{fields.first_name}</small>}</label>
-        <label>Nazwisko<input name="last_name" required maxLength={150} placeholder="Kowalski" autoComplete="family-name" aria-invalid={!!fields.last_name} />{fields.last_name && <small className="press-auth-field-error" role="alert">{fields.last_name}</small>}</label>
-      </div>
-      <label>Nazwa użytkownika<input name="username" required minLength={3} maxLength={150} placeholder="np. jkowalski" autoComplete="username" aria-invalid={!!fields.username} />{fields.username && <small className="press-auth-field-error" role="alert">{fields.username}</small>}</label>
-      <label>Adres e-mail<input name="email" type="email" required placeholder="jan@redakcja.pl" autoComplete="email" aria-invalid={!!fields.email} />{fields.email && <small className="press-auth-field-error" role="alert">{fields.email}</small>}</label>
-      <PasswordField name="password" label="Hasło" placeholder="Wprowadź hasło" autoComplete="new-password" error={fields.password} />
-      <PasswordField name="password_confirm" label="Powtórz hasło" placeholder="Powtórz hasło" autoComplete="new-password" error={fields.password_confirm} />
-      <label className="press-auth-check"><input type="checkbox" required /><span>Akceptuję <Link href="/regulamin" target="_blank">regulamin</Link> i <Link href="/polityka-prywatnosci" target="_blank">politykę prywatności</Link></span></label>
-      <Captcha captcha={captcha} onChange={value => { setToken(value); if (value) setError(''); }} />
-      <button className="press-auth-submit" disabled={isRegistering}>{isRegistering && <Loader2 size={18} className="press-auth-spin" />}{isRegistering ? 'Tworzenie konta…' : 'Utwórz konto'}</button>
+    <form method="post" onSubmit={submit} aria-busy={isLoading || query === undefined}>
+      <fieldset className="press-auth-form" disabled={isLoading || query === undefined}>
+        <div className="press-auth-row">
+          <label>Imię<input name="first_name" required maxLength={150} placeholder="Jan" autoComplete="given-name" aria-invalid={!!fields.first_name} />{fields.first_name && <small className="press-auth-field-error" role="alert">{fields.first_name}</small>}</label>
+          <label>Nazwisko<input name="last_name" required maxLength={150} placeholder="Kowalski" autoComplete="family-name" aria-invalid={!!fields.last_name} />{fields.last_name && <small className="press-auth-field-error" role="alert">{fields.last_name}</small>}</label>
+        </div>
+        <label>Nazwa użytkownika<input name="username" required minLength={3} maxLength={150} placeholder="np. jkowalski" autoComplete="username" aria-invalid={!!fields.username} />{fields.username && <small className="press-auth-field-error" role="alert">{fields.username}</small>}</label>
+        <label>Adres e-mail<input name="email" type="email" required placeholder="jan@redakcja.pl" autoComplete="email" aria-invalid={!!fields.email} />{fields.email && <small className="press-auth-field-error" role="alert">{fields.email}</small>}</label>
+        <PasswordField name="password" label="Hasło" placeholder="Wprowadź hasło" autoComplete="new-password" error={fields.password} />
+        <PasswordField name="password_confirm" label="Powtórz hasło" placeholder="Powtórz hasło" autoComplete="new-password" error={fields.password_confirm} />
+        <label className="press-auth-check"><input type="checkbox" required /><span>Akceptuję <Link href="/regulamin" target="_blank">regulamin</Link> i <Link href="/polityka-prywatnosci" target="_blank">politykę prywatności</Link></span></label>
+        <Captcha captcha={captcha} onChange={value => { setToken(value); if (value) setError(''); }} />
+        <button className="press-auth-submit" disabled={isRegistering}>{isRegistering && <Loader2 size={18} className="press-auth-spin" />}{isRegistering ? 'Tworzenie konta…' : 'Utwórz konto'}</button>
+      </fieldset>
     </form>
     <p className="press-auth-switch">Masz już konto? <Link href={`/dla-mediow/logowanie?redirect=${encodeURIComponent(redirect)}`}>Zaloguj się</Link></p>
   </AuthLayout>;

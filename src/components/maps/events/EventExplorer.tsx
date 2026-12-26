@@ -13,12 +13,35 @@ import type { AreaFilters } from '@/lib/areaFilters';
 import styles from './map.module.css';
 
 const MapCanvas = dynamic(() => import('./MapCanvas'), {
-  ssr: false, loading: () => <div role="status" className="flex min-h-72 items-center justify-center bg-sky-50 text-primary-800">Wczytuję mapę…</div>,
+  ssr: false, loading: () => <div role="status" className={styles.canvas + ' flex items-center justify-center bg-sky-50 text-primary-800'}>Wczytuję mapę…</div>,
 });
 const arrow = 'inline-flex size-10 items-center justify-center rounded-full border border-slate-200 bg-white text-primary-700 hover:bg-primary-50';
 const muted = 'flex items-start gap-2 text-sm text-slate-600';
 const link = 'inline-flex min-h-10 items-center gap-1 font-semibold text-primary-700 hover:underline';
 const empty: MapEvent[] = [];
+const toolbar = 'mb-2 flex min-h-10 flex-wrap items-center gap-2 sm:mb-3';
+const frame = 'grid min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:grid-cols-[minmax(0,1fr)_minmax(320px,32%)]';
+
+export function MapPending({ map }: { map: boolean }) {
+  return (
+    <div className="min-w-0">
+      <p role="status" className={toolbar + ' text-sm text-slate-700'}>Szukam wydarzeń na mapie…</p>
+      {map && (
+        <div className={styles.mapArea} aria-hidden="true">
+          <div className={frame}>
+            <div className={styles.canvas + ' bg-sky-50'} />
+            <div className={styles.preview + ' space-y-4 p-5 motion-safe:animate-pulse'}>
+              <div className="h-10 w-1/3 rounded-lg bg-slate-100" />
+              <div className="h-32 rounded-xl bg-slate-100" />
+              <div className="h-5 w-3/4 rounded bg-slate-100" />
+              <div className="h-4 w-1/2 rounded bg-slate-100" />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 type Props = {
   owner?: number;
@@ -83,7 +106,7 @@ function MapResults({ events, center, radius }: { events: MapEvent[]; center: Po
     setPicked(pool[(index + delta + pool.length) % pool.length].id);
   }
   return (
-    <div className="grid min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:grid-cols-[minmax(0,1fr)_minmax(320px,32%)]">
+    <div className={frame}>
       <MapCanvas events={events} center={center} radius={radius} selected={selected.id}
         onPick={ids => {
           setPlace(ids.length > 1 ? ids : null);
@@ -92,7 +115,7 @@ function MapResults({ events, center, radius }: { events: MapEvent[]; center: Po
             requestAnimationFrame(() => card.current?.scrollIntoView({ block: 'nearest' }));
           }
         }} />
-      <article ref={card} className="flex min-w-0 flex-col px-3 pb-2 sm:px-4">
+      <article ref={card} className={styles.preview + ' flex min-w-0 flex-col px-3 pb-2 sm:px-4'}>
         <div className="flex min-h-14 items-center justify-between gap-1.5 text-sm text-slate-600">
           <span aria-live="polite" aria-atomic="true" className="mr-auto text-xs font-semibold">
             {place && matching.length ? 'W tym miejscu' : 'Wydarzenie'} {index + 1} z {pool.length}
@@ -130,17 +153,22 @@ export default function EventExplorer({ owner, city, device, map, radius, scope,
 
   const events = useMemo(() => area.filter(e => !category || category === e.category), [area, category]);
 
-  if (query.isPending) return <p role="status" className="py-6 text-slate-600">Szukam wydarzeń na mapie…</p>;
+  if (query.isPending) return <MapPending map={map} />;
   if (query.isError) return (
-    <p role="alert" className="py-4 text-sm text-rose-800">
-      {getErrorMessage(query.error, 'Nie udało się pobrać wydarzeń.')} <button type="button" className={link} onClick={() => void query.refetch()}>Spróbuj ponownie</button>
-    </p>
+    <div className="min-w-0">
+      <p className={toolbar + ' text-sm font-semibold text-slate-700'}>Wyniki niedostępne</p>
+      <div className={map ? styles.mapArea : undefined}>
+        <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+          {getErrorMessage(query.error, 'Nie udało się pobrać wydarzeń.')} <button type="button" className={link} onClick={() => void query.refetch()}>Spróbuj ponownie</button>
+        </p>
+      </div>
+    </div>
   );
   const filter = 'inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 aria-pressed:border-primary-600 aria-pressed:bg-primary-50 aria-pressed:text-primary-800';
   const center = device ?? query.data.center;
   return (
     <div className="min-w-0">
-      <div className="mb-2 flex flex-wrap items-center gap-2 sm:mb-3">
+      <div className={toolbar}>
         <p role="status" className="mr-auto text-xs font-semibold text-slate-700 sm:text-sm"><span className="hidden sm:inline">Liczba wydarzeń</span><span className="sm:hidden">Wydarzenia</span> <span className="ml-1 rounded-full bg-primary-100 px-2 py-1 text-primary-800">{events.length}</span></p>
         {(categories.length > 1 || category) && (
           <select aria-label="Kategoria" value={category} className={filter + ' min-w-0 max-w-[55%] truncate sm:max-w-xs'} onChange={e => setCategory(e.target.value)}>
@@ -150,19 +178,21 @@ export default function EventExplorer({ owner, city, device, map, radius, scope,
           </select>
         )}
       </div>
-      {events.length ? (map
-          ? <MapResults key={[city, device ? 'gps' : '', radius, scope.period, scope.free, scope.newest, category].join('/')} events={events} center={center} radius={radius} />
-          : <EventList events={events} />)
-          : <div role="status" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-700">
-            <p>Brak wydarzeń z lokalizacją dla wybranych kryteriów.</p>
-            <div className="mt-2 flex flex-wrap gap-x-4">
-              {center && radius < 100 && <button type="button" className={link} onClick={() => changeRadius(radii[radii.indexOf(radius) + 1])}>
-                Zwiększ promień do {radii[radii.indexOf(radius) + 1]} km
-              </button>}
-              {(category || scope.period !== 'all' || scope.free || scope.newest) &&
-                <button type="button" className={link} onClick={() => { setCategory(''); resetScope(); }}>Wyczyść filtry</button>}
-            </div>
-          </div>}
+      <div className={map ? styles.mapArea : undefined}>
+        {events.length ? (map
+            ? <MapResults key={[city, device ? 'gps' : '', radius, scope.period, scope.free, scope.newest, category].join('/')} events={events} center={center} radius={radius} />
+            : <EventList events={events} />)
+            : <div role="status" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-700">
+              <p>Brak wydarzeń z lokalizacją dla wybranych kryteriów.</p>
+              <div className="mt-2 flex flex-wrap gap-x-4">
+                {center && radius < 100 && <button type="button" className={link} onClick={() => changeRadius(radii[radii.indexOf(radius) + 1])}>
+                  Zwiększ promień do {radii[radii.indexOf(radius) + 1]} km
+                </button>}
+                {(category || scope.period !== 'all' || scope.free || scope.newest) &&
+                  <button type="button" className={link} onClick={() => { setCategory(''); resetScope(); }}>Wyczyść filtry</button>}
+              </div>
+            </div>}
+      </div>
     </div>
   );
 }
