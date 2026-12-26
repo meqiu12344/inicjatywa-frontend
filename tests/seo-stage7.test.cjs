@@ -79,6 +79,7 @@ test('Sitemap forwards the verified XML of the configured API, without caching a
   const route = load('app/sitemap.xml/route.ts', async (url, opts) => {
     assert.equal(url, 'https://api.example/sitemap.xml');
     assert.equal(opts.cache, 'no-store');
+    assert.equal(opts.redirect, 'manual');
     return response(xml);
   });
   const result = await route.GET();
@@ -89,6 +90,7 @@ test('Sitemap forwards the verified XML of the configured API, without caching a
 test('An unavailable, truncated, non-XML or cross-environment sitemap is not published as valid', async () => {
   for (const fetch of [() => response(xml.replace('portal.example', 'test.portal.example')),
     () => response(xml.slice(0, -10)), () => response('<html>brak</html>'),
+    () => Response.redirect('https://other.example/sitemap.xml', 302),
     () => new Response('fail', {status: 503}), () => { throw Error('timeout'); }]) {
     const result = await load('app/sitemap.xml/route.ts', fetch).GET();
     assert.equal(result.status, 503);
