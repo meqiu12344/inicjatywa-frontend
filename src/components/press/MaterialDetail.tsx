@@ -15,6 +15,7 @@ import {
   PressMaterial,
 } from '@/lib/api/press';
 import { radioSeconds } from '@/lib/pressRadio';
+import { pressStamp } from '@/lib/pressTime';
 import { AttachmentReplacement, AttachmentUpload } from './AttachmentUpload';
 import MediaPreview from './MediaPreview';
 import { Feedback } from './PressFeedback';
@@ -148,7 +149,7 @@ function AttachmentItem({
         </p>
         <p>Dozwolone media · {media.map(value => pressMedia[value]).join(', ') || 'Zgodnie z licencją'}</p>
         {expiry && (
-          <p>{expired ? 'Licencja wygasła' : 'Licencja ważna do'} {new Date(expiry).toLocaleString('pl-PL')}</p>
+          <p>{expired ? 'Licencja wygasła' : 'Licencja ważna do'} {pressStamp(expiry)}</p>
         )}
       </div>
       {!mine && (
@@ -314,7 +315,7 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
       {mine && <WorkflowPanel material={material} userId={userId} admin={admin} refresh={refresh} />}
       {embargo && (
         <p className="press-embargo">
-          Embargo do {new Date(material.embargo_until!).toLocaleString('pl-PL')}.{' '}
+          Embargo do {pressStamp(material.embargo_until!)}.{' '}
           {material.embargo_mode === 'block'
             ? 'Pobieranie zablokowane dla partnerów.'
             : 'Materiał dostępny przed terminem. Zakaz wcześniejszej publikacji.'}
@@ -471,10 +472,16 @@ export function MaterialDetail({ material, admin, partner, mine, userId, refresh
               : 'Zgodnie z warunkami licencji'}
           </dd>
         </div>
+        {material.available_from && (
+          <div>
+            <dt>Dostępny od</dt>
+            <dd>{pressStamp(material.available_from)}</dd>
+          </div>
+        )}
         {material.license_expires_at && (
           <div>
             <dt>Licencja ważna do</dt>
-            <dd>{new Date(material.license_expires_at).toLocaleString('pl-PL')}</dd>
+            <dd>{pressStamp(material.license_expires_at)}</dd>
           </div>
         )}
       </dl>

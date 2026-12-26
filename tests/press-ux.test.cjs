@@ -37,6 +37,7 @@ const apiClient = {};
 const mocks = {
   '@/lib/api/client': { apiClient },
   '@/lib/api/press': load('lib/api/press.ts', { './client': { apiClient } }),
+  '@/lib/pressTime': load('lib/pressTime.ts', {}),
   '@/lib/utils/polish': load('lib/utils/polish.ts', {}),
   '@/stores/authStore': { useAuthStore: () => 1 },
   '@/lib/pressRadio': { radioReading: () => ({ words: 0, seconds: 0 }), RADIO_WORDS_PER_MINUTE: 120 },
@@ -53,8 +54,8 @@ mocks['./PressLabels'] = press('PressLabels');
 mocks['./PressFeedback'] = press('PressFeedback');
 mocks['./PressAudience'] = press('PressAudience');
 mocks['./useMaterialGuard'] = load('components/press/useMaterialGuard.ts', mocks);
-const { WorkflowPanel } = press('WorkspacePanels');
-mocks['./WorkspacePanels'] = { Dashboard: () => null, RightsFields: () => null };
+const { WorkflowPanel, RightsFields, AttachmentRights } = press('WorkspacePanels');
+mocks['./WorkspacePanels'] = { Dashboard: () => null, RightsFields };
 const { MaterialEditor } = press('MaterialEditor');
 const { Application } = press('AccessApplication');
 const { Administration } = press('PressAdministration');
@@ -174,6 +175,106 @@ function partners(url, { params }) {
   ] } : { next: null, results: [{ id: 9, user_id: 7799, newsroom: 'Portal Testowy', status: 'approved' }] } };
 }
 const group = '[role=group][aria-label="Zatwierdzone redakcje"]';
+
+for (const zone of ['Europe/Warsaw', 'America/New_York']) {
+  test('edycja tytułu zachowuje wszystkie terminy z sekundami i strefą — ' + zone, async t => {
+    const previous = process.env.TZ;
+    process.env.TZ = zone;
+    t.after(() => {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    });
+    const dates = {
+      available_from: '2026-12-24T11:15:45.123456Z',
+      embargo_until: '2027-10-31T02:30:00+02:00',
+      license_expires_at: '2028-07-01T22:30:12Z',
+    };
+    const payloads = [];
+    let completed = 0;
+    apiClient.patch = async (url, body) => { payloads.push(body); return { data: { id: 8 } }; };
+    mount(t, MaterialEditor, {
+      material: { ...dates, id: 8, title: 'Pierwotny' }, admin: false, onClose() {}, onDone() { completed++; },
+    });
+    await waitFor(() => find('[name=license_expires_at]'));
+    for (const [name, expected] of Object.entries({
+      available_from: '2026-12-24T12:15:45', embargo_until: '2027-10-31T02:30', license_expires_at: '2028-07-02T00:30:12',
+    })) {
+      const field = find('[name=' + name + ']');
+      assert.equal(field.step, '1');
+      assert.equal(field.value.replace(/\.000$/, ''), expected);
+      assert.match(field.parentElement.textContent, /Warszawie/);
+    }
+    change(find('[name=title]'), 'Zmieniony tytuł');
+    submit();
+    await waitFor(() => completed === 1 && button('Zapisz materiał'));
+    assert.equal(payloads[0].title, 'Zmieniony tytuł');
+    for (const [name, date] of Object.entries(dates)) assert.equal(payloads[0][name], date);
+
+    change(find('[name=available_from]'), '2026-12-24T12:00');
+    change(find('[name=embargo_until]'), '');
+    change(find('[name=license_expires_at]'), '2027-07-21T12:00');
+    submit();
+    await waitFor(() => completed === 2);
+    assert.equal(payloads[1].available_from, '2026-12-24T11:00:00.000Z');
+    assert.equal(payloads[1].embargo_until, null);
+    assert.equal(payloads[1].license_expires_at, '2027-07-21T10:00:00.000Z');
+  });
+}
+
+test('kalendarz redakcji pokazuje udostępnienie i koniec embarga w czasie warszawskim wraz z sekundami', async t => {
+  const { PressCalendar } = load('components/press/PressCalendar.tsx', {
+    ...mocks, './PressCalendar.module.css': {},
+    'next/navigation': { useSearchParams: () => new URLSearchParams('month=2026-12') },
+  });
+  const materials = [{ id: 8, published: true, title: 'Komunikat' }];
+  apiClient.get = async () => ({ data: { month: '2026-12', today: '2026-12-01', entries: [
+    { kind: 'publication', at: '2026-12-23T23:15:45Z', day: '2026-12-24', materials },
+    { kind: 'embargo', at: '2026-12-24T11:30:00Z', day: '2026-12-24', materials },
+  ] } });
+  mount(t, PressCalendar, { userId: 7 });
+  await waitFor(() => find('article[data-kind=embargo] time'));
+  assert.equal(find('article[data-kind=publication] time').textContent, '00:15:45');
+  assert.equal(find('article[data-kind=embargo] time').textContent, '12:30');
+});
+
+test('zmiana czasu w Warszawie nie przesuwa godzin ani nie wysyła niejednoznacznych terminów', async t => {
+  let submitted = 0;
+  apiClient.post = async () => { submitted++; return { data: { id: 1 } }; };
+  mount(t, MaterialEditor, { admin: false, onDone() {}, onClose() {} });
+  await waitFor(() => find('[name=embargo_until]'));
+  const field = find('[name=embargo_until]');
+  for (const [wall, reason] of [['2027-03-28T02:30', 'nie istnieje'], ['2027-10-31T02:30', 'występuje dwukrotnie']]) {
+    change(field, wall);
+    submit();
+    await waitFor(() => find('[role=alert]')?.textContent.includes(reason));
+    assert.match(find('[role=alert]').textContent, /Embargo do/);
+    assert.equal(field.value, wall);
+    assert.equal(submitted, 0);
+  }
+  change(field, '2027-10-31T03:30');
+  submit();
+  await waitFor(() => submitted === 1);
+});
+
+test('prawa załącznika zachowują czas, obsługują wyczyszczenie daty i sprawdzają zmianę czasu', async t => {
+  const payloads = [];
+  apiClient.patch = async (url, body) => { payloads.push(body); };
+  const attachment = { id: 3, license_expires_at: '2027-10-31T02:05:46+02:00' };
+  mount(t, AttachmentRights, { attachment, refresh() {} });
+  await waitFor(() => find('[name=license_expires_at]'));
+  submit();
+  await waitFor(() => find('[role=status]'));
+  assert.equal(payloads[0].license_expires_at, attachment.license_expires_at);
+  change(find('[name=license_expires_at]'), '2027-03-28T02:25');
+  submit();
+  await waitFor(() => find('[role=alert]'));
+  assert.match(find('[role=alert]').textContent, /Wygaśnięcie licencji/);
+  assert.equal(payloads.length, 1);
+  change(find('[name=license_expires_at]'), '');
+  submit();
+  await waitFor(() => payloads.length === 2);
+  assert.equal(payloads[1].license_expires_at, null);
+});
 
 test('edycja wybiera zatwierdzone redakcje ze wszystkich stron i zapisuje właściwe konta', async t => {
   let payload;

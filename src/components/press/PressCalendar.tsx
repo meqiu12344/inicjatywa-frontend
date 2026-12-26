@@ -28,7 +28,7 @@ type Entry = {
 type Month = { month: string; today: string; entries: Entry[] };
 const zone = 'Europe/Warsaw';
 const dateISO = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
-const clock = new Intl.DateTimeFormat('pl-PL', { timeZone: zone, hour: '2-digit', minute: '2-digit' });
+const clock = new Intl.DateTimeFormat('pl-PL', { timeZone: zone, hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const dayLabel = new Intl.DateTimeFormat('pl-PL', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' });
 const shortName = new Intl.DateTimeFormat('pl-PL', { timeZone: 'UTC', month: 'long', year: 'numeric' });
 const toDate = (iso: string) => new Date(iso + 'T00:00:00Z');
@@ -208,7 +208,9 @@ export function PressCalendar({ userId, admin = false, partner = false }: Props)
                   <h3>{entry.day === today && <span>Dzisiaj</span>}{dayLabel.format(toDate(entry.day))}</h3>
                 )}
                 <article className={styles.row} data-kind={entry.kind} data-type={entry.kind}>
-                  <time data-unknown={!entry.at || undefined} dateTime={entry.at ?? entry.day}>{entry.at ? clock.format(new Date(entry.at)) : 'Godzina nieznana'}</time>
+                  <time data-unknown={!entry.at || undefined} dateTime={entry.at ?? entry.day}>
+                    {entry.at ? clock.format(new Date(entry.at)).replace(/^(\d\d:\d\d):00$/, '$1') : 'Godzina nieznana'}
+                  </time>
                   <div>
                     <div className={styles.meta}>
                       <Icon size={15} aria-hidden />{label}

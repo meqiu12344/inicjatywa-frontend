@@ -82,7 +82,7 @@ function MaterialCard({ material, showStatus, selected, open }: {
       <span className="press-item-summary">{material.description}</span>
       <span className="press-item-meta">
         {material.author} · <time dateTime={material.available_from} title="Dostępny od">
-          {new Date(material.available_from).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' })}
+          {new Date(material.available_from).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw', day: 'numeric', month: 'short', year: 'numeric' })}
         </time>
       </span>
       <span className="press-item-files">

@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { ArrowLeft, BarChart3, Bell, CalendarDays, Check, ChartNoAxesColumn, FilePenLine, FileText, LayoutDashboard, PieChart, Send, Users, X } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
+import { pressStamp } from '@/lib/pressTime';
 import {
   pressAccessFields,
   pressError,
@@ -44,10 +45,10 @@ function RightsHistory({ entry }: { entry: PressDownload }) {
         {rights.allowed_media.length > 0 && (
           <><dt>Dozwolone media</dt><dd>{rights.allowed_media.map(medium => pressMedia[medium] || medium).join(', ')}</dd></>
         )}
-        {rights.license_expires_at && <><dt>Ważność licencji</dt><dd>{new Date(rights.license_expires_at).toLocaleString('pl-PL')}</dd></>}
+        {rights.license_expires_at && <><dt>Ważność licencji</dt><dd>{pressStamp(rights.license_expires_at)}</dd></>}
         {rights.embargo_until && (
           <><dt>Embargo ({rights.embargo_mode === 'block' ? 'blokada' : 'informacja'})</dt>
-            <dd>{new Date(rights.embargo_until).toLocaleString('pl-PL')}</dd></>
+            <dd>{pressStamp(rights.embargo_until)}</dd></>
         )}
       </dl>
     </details>

@@ -6,7 +6,8 @@ import { Archive, Bookmark, Building2, Copy, Download, FileText, KeyRound, Newsp
 import { RecipientSummary, useRecipients } from './PressAudience';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore } from '@/stores/authStore';
-import { PressAttachment, PressMaterial, pressError, pressLocalDate, pressMedia, pressWorkflow } from '@/lib/api/press';
+import { PressAttachment, PressMaterial, pressError, pressMedia, pressWorkflow } from '@/lib/api/press';
+import { preparePressTimes, pressLocalDate } from '@/lib/pressTime';
 import { Feedback } from './PressFeedback';
 
 export function QueryFailure({ error, retry }: { error: unknown; retry: () => void }) {
@@ -299,7 +300,25 @@ export function WorkflowPanel({ material, userId, admin, refresh }: {
 }
 
 export function RightsFields({ rights }: { rights?: Partial<PressAttachment> }) {
-  return <><div className="press-fields"><label>Właściciel praw (opcjonalne)<input name="rights_owner" maxLength={200} defaultValue={rights?.rights_owner} /></label><label>Źródło (opcjonalne)<input name="source" maxLength={300} defaultValue={rights?.source} /></label><label>Wygaśnięcie licencji (opcjonalne)<input name="license_expires_at" type="datetime-local" defaultValue={pressLocalDate(rights?.license_expires_at)} /></label></div><fieldset><legend>Dozwolone media (opcjonalne)</legend><div className="press-checks">{Object.entries(pressMedia).map(([key, label]) => <label className="press-checkbox" key={key}><input type="checkbox" name="allowed_media" value={key} defaultChecked={rights?.allowed_media?.includes(key)} />{label}</label>)}</div></fieldset></>;
+  return <>
+    <div className="press-fields">
+      <label>Właściciel praw (opcjonalne)<input name="rights_owner" maxLength={200} defaultValue={rights?.rights_owner} /></label>
+      <label>Źródło (opcjonalne)<input name="source" maxLength={300} defaultValue={rights?.source} /></label>
+      <label>
+        Wygaśnięcie licencji (opcjonalne)
+        <input name="license_expires_at" type="datetime-local" step="1" defaultValue={pressLocalDate(rights?.license_expires_at)} />
+        <small>Czas w Warszawie.</small>
+      </label>
+    </div>
+    <fieldset>
+      <legend>Dozwolone media (opcjonalne)</legend>
+      <div className="press-checks">{Object.entries(pressMedia).map(([key, label]) => (
+        <label className="press-checkbox" key={key}>
+          <input type="checkbox" name="allowed_media" value={key} defaultChecked={rights?.allowed_media?.includes(key)} />{label}
+        </label>
+      ))}</div>
+    </fieldset>
+  </>;
 }
 
 export function AttachmentRights({ attachment, refresh }: { attachment: PressAttachment; refresh: () => void }) {
@@ -307,9 +326,24 @@ export function AttachmentRights({ attachment, refresh }: { attachment: PressAtt
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const form = new FormData(event.currentTarget); setBusy(true); setError(''); setMessage('');
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setMessage('');
+    const timeError = preparePressTimes(form, attachment);
+    if (timeError) {
+      setError(timeError);
+      return;
+    }
+    setBusy(true);
+    setError('');
     const values = Object.fromEntries(form.entries());
-    try { await apiClient.patch(`/press/attachments/${attachment.id}/rights/`, { ...values, allowed_media: form.getAll('allowed_media'), license_expires_at: values.license_expires_at ? new Date(String(values.license_expires_at)).toISOString() : null }); setMessage('Prawa pliku zapisane.'); refresh(); }
+    try {
+      await apiClient.patch(`/press/attachments/${attachment.id}/rights/`, {
+        ...values, allowed_media: form.getAll('allowed_media'), license_expires_at: values.license_expires_at || null,
+      });
+      setMessage('Prawa pliku zapisane.');
+      refresh();
+    }
     catch (failure) { setError(pressError(failure)); } finally { setBusy(false); }
   }
   return <details className="press-file-rights"><summary>Prawa pliku: {attachment.original_name}</summary><form className="press-form" onSubmit={save}>{error && <p role="alert" className="press-error">{error}</p>}{message && <p role="status">{message}</p>}<RightsFields rights={attachment} /><label>Autor<input name="author" maxLength={200} defaultValue={attachment.author} /></label><label>Wymagany podpis<input name="credit" maxLength={300} defaultValue={attachment.credit} /></label><label>Licencja pliku<textarea name="license" rows={3} maxLength={3000} defaultValue={attachment.license} /></label><button disabled={busy}><Save size={16} />Zapisz prawa pliku</button></form></details>;

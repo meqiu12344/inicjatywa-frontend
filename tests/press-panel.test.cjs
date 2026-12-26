@@ -47,6 +47,16 @@ function renderHub({ session, admin = false, flags = {}, query = '' }) {
 
 const journalist = { is_staff: false, can_submit: false, access: { status: 'approved' } };
 
+test('szczegóły podają dostępność, embargo i licencję w czasie warszawskim', () => {
+  const html = renderDetail({ material: {
+    ...material, available_from: '2098-12-24T23:15:02Z', embargo_until: '2099-07-04T10:15:43Z',
+    license_expires_at: '2099-12-04T10:30:13Z',
+  } });
+  assert.match(html, /25\.12\.2098, 00:15:02 \(Warszawa\)/);
+  assert.match(html, /04\.07\.2099, 12:15:43 \(Warszawa\)/);
+  assert.match(html, /04\.12\.2099, 11:30:13 \(Warszawa\)/);
+});
+
 test('approved journalist starts in the library with a separate saved list and preferences', () => {
   const html = renderHub({ session: journalist });
   for (const text of ['Biblioteka', 'LISTA PARTNERA', 'Zapisane', 'Powiadomienia i zainteresowania']) assert.ok(html.includes(text), text);
@@ -136,13 +146,16 @@ const material = {
 };
 
 function renderDetail(props) {
+  const pressTime = load('../../lib/pressTime.ts', {});
   const upload = load('AttachmentUpload.tsx', {
+    '@/lib/pressTime': pressTime,
     '@/lib/api/client': { apiClient: {} },
     '@/lib/api/press': { pressError: String },
     './PressFeedback': { Feedback: label('') },
     './WorkspacePanels': { RightsFields: label('') },
   });
   const { MaterialDetail } = load('MaterialDetail.tsx', {
+    '@/lib/pressTime': pressTime,
     '@/lib/pressRadio': load('../../lib/pressRadio.ts', {}),
     '@/lib/api/client': { apiClient: {} },
     '@/lib/api/press': { pressError: String, ...pressFlags, pressKinds: { release: 'Komunikat' }, pressMedia: { radio: 'Radio' } },

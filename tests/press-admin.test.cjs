@@ -20,6 +20,7 @@ function load(file, stubs = {}) {
 const polish = load('lib/utils/polish.ts');
 const feedback = load('components/press/PressFeedback.tsx', { '@/lib/utils/polish': polish });
 const radio = load('lib/pressRadio.ts');
+const pressTime = load('lib/pressTime.ts');
 
 async function reviewApplications(results, query = '') {
   const calls = [];
@@ -36,6 +37,7 @@ async function reviewApplications(results, query = '') {
     },
     '@/lib/api/client': { apiClient: { get: async (url, { params }) => ({ data: { url, ...params } }) } },
     '@/lib/api/press': press,
+    '@/lib/pressTime': pressTime,
     './PressFeedback': feedback,
     './MaterialLibrary': {}, './WorkspacePanels': {}, './PressPilot': {}, './PressCalendar': {}, './PressReports': {}, './InterestsPanel': {},
     './EditorialMail': { EditorialMail: () => null },
@@ -96,10 +98,11 @@ function render(component, props, data) {
     '@/stores/authStore': { useAuthStore: () => 1 },
     '@/lib/api/client': { apiClient: {} },
     '@/lib/api/press': {
-      pressKinds: {}, pressLocalDate: () => '', pressWorkflow: { review: 'Do weryfikacji', rejected: 'Do poprawy' },
+      pressKinds: {}, pressWorkflow: { review: 'Do weryfikacji', rejected: 'Do poprawy' },
       pressExtendedFeaturesEnabled: false,
     },
     '@/lib/pressRadio': radio,
+    '@/lib/pressTime': pressTime,
     '@/lib/utils/polish': polish,
     './PressFeedback': feedback,
     './InterestsPanel.module.css': { default: {} },

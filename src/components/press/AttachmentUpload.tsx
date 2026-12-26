@@ -4,6 +4,7 @@ import { FormEvent, useState } from 'react';
 import { ChevronDown, Paperclip, Upload } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { pressError, PressAttachment } from '@/lib/api/press';
+import { preparePressTimes } from '@/lib/pressTime';
 import { Feedback } from './PressFeedback';
 import { RightsFields } from './WorkspacePanels';
 
@@ -64,7 +65,7 @@ function fileRights(form: FormData) {
   return {
     ...Object.fromEntries(values),
     allowed_media: allowedMedia,
-    license_expires_at: expires ? new Date(String(expires)).toISOString() : null,
+    license_expires_at: expires || null,
   };
 }
 
@@ -90,6 +91,11 @@ export function AttachmentUpload({
     if (!(file instanceof File)) return;
     if (!file.size || file.size > 25 * 1024 * 1024) {
       setError('Wybierz niepusty plik o rozmiarze do 25 MB.');
+      return;
+    }
+    const timeError = preparePressTimes(values);
+    if (timeError) {
+      setError(timeError);
       return;
     }
     const rights = fileRights(values);

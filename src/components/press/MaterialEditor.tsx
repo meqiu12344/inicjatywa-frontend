@@ -11,11 +11,11 @@ import {
   pressError,
   pressExtendedFeaturesEnabled,
   pressKinds,
-  pressLocalDate,
   splitPressValues,
   PressMaterial,
   PressPage,
 } from '@/lib/api/press';
+import { preparePressTimes, pressLocalDate } from '@/lib/pressTime';
 import { AudienceFields, useRecipients } from './PressAudience';
 import { useMaterialGuard } from './useMaterialGuard';
 import { Feedback } from './PressFeedback';
@@ -253,6 +253,11 @@ export function MaterialEditor({
     event.preventDefault();
     if (busy || conflict || recipients.blocked) return;
     const form = new FormData(event.currentTarget);
+    const timeError = preparePressTimes(form, material);
+    if (timeError) {
+      setError(timeError);
+      return;
+    }
     const values = Object.fromEntries(form.entries());
     const payload = {
       ...values,
@@ -264,11 +269,9 @@ export function MaterialEditor({
         selected_partners: audience === 'selected' ? ids : [],
         urgent: values.urgent === 'on',
       } : {}),
-      license_expires_at: values.license_expires_at ? new Date(String(values.license_expires_at)).toISOString() : null,
-      embargo_until: values.embargo_until ? new Date(String(values.embargo_until)).toISOString() : null,
-      available_from: values.available_from
-        ? new Date(String(values.available_from)).toISOString()
-        : new Date().toISOString(),
+      license_expires_at: values.license_expires_at || null,
+      embargo_until: values.embargo_until || null,
+      available_from: values.available_from || new Date().toISOString(),
     };
     setBusy(true);
     setError('');
@@ -407,12 +410,13 @@ export function MaterialEditor({
         <div className="press-fields press-inline-fields">
           <label>
             Dostępny od
-            <input name="available_from" type="datetime-local" defaultValue={pressLocalDate(material?.available_from)} />
-            <small>Puste pole oznacza dostęp od teraz.</small>
+            <input name="available_from" type="datetime-local" step="1" defaultValue={pressLocalDate(material?.available_from)} />
+            <small>Czas w Warszawie. Puste pole oznacza dostęp od teraz.</small>
           </label>
           <label>
             Embargo do
-            <input name="embargo_until" type="datetime-local" defaultValue={pressLocalDate(material?.embargo_until)} />
+            <input name="embargo_until" type="datetime-local" step="1" defaultValue={pressLocalDate(material?.embargo_until)} />
+            <small>Czas w Warszawie.</small>
           </label>
           <label>
             Tryb embarga
