@@ -199,7 +199,7 @@ export default function EventRegistrationsPage() {
     setExporting(true);
     try {
       const file = await get<Blob>(`/events/${eventId}/registrations/export/`, {
-        responseType: 'blob', signal: request.signal,
+        responseType: 'blob', signal: request.signal, timeout: 120_000,
       });
       if (request.signal.aborted || useAuthStore.getState().user?.id !== user?.id) return;
       if (!validCsv(file)) throw new Error('Niepoprawny plik CSV');
