@@ -40,11 +40,11 @@ test('Pierwsze wyświetlenie korzysta z pięciu sekcji SSR, po minucie wracają 
   if (await reject.isVisible()) await reject.click();
   const latest = page.getByRole('region', { name: 'Najnowsze Wydarzenia' });
   await expect(latest).toBeAttached();
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
   expect(calls).toEqual([]);
 
   await page.clock.setFixedTime(new Date(start + 61_000));
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
   await expect.poll(() => [...calls].sort()).toEqual([...keys].sort());
   const last = latest.getByRole('heading', { name: 'Po odświeżeniu 14', exact: true });
   await expect(last).toBeAttached();
