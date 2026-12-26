@@ -1,22 +1,23 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
-import { format, parseISO } from 'date-fns';
-import { pl } from 'date-fns/locale';
+import { compactEventDate, warsawToday } from '@/lib/eventCalendar';
 import { LightPage, light, account } from '@/components/account/LightPage';
 import {
-  ArrowLeft, Users, Mail,
+  ArrowLeft, Users,
   Download, Search, CheckCircle, XCircle, Clock,
   Trash2, ChevronLeft, ChevronRight, Inbox, FileText,
-  Send, Loader2
+  Loader2
 } from 'lucide-react';
-import { get, post, patch, del, getErrorMessage } from '@/lib/api/client';
+import { get, patch, del, getErrorMessage } from '@/lib/api/client';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
+import { ParticipantMessage } from './ParticipantMessage';
+import { registrationSummary, validCsv, type StatusCounts } from './registrationActions';
 
 interface Registration {
   id: number;
@@ -51,6 +52,8 @@ interface Event {
 
 interface RegistrationsResponse {
   count: number;
+  active_count: number;
+  status_counts: StatusCounts;
   next: string | null;
   previous: string | null;
   results: Registration[];
@@ -71,9 +74,15 @@ export default function EventRegistrationsPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [actionLoading, setActionLoading] = useState<number | null>(null);
-  const [showMessageModal, setShowMessageModal] = useState(false);
-  const [messageSubject, setMessageSubject] = useState('');
-  const [messageBody, setMessageBody] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const exportRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    setExporting(false);
+    return () => {
+      exportRequest.current?.abort();
+      exportRequest.current = null;
+    };
+  }, [eventId, user?.id]);
   const pageSize = 10;
 
   // Pobierz dane wydarzenia
@@ -95,7 +104,7 @@ export default function EventRegistrationsPage() {
   // Pobierz rejestracje
   const { data: registrationsData, isLoading: registrationsLoading, isError: registrationsError } = useQuery({
     queryKey: ['event-registrations', eventId, user?.id, currentPage, statusFilter, searchQuery],
-    queryFn: () => {
+    queryFn: ({ signal }) => {
       const params = new URLSearchParams({
         page: currentPage.toString(),
         page_size: pageSize.toString(),
@@ -106,32 +115,17 @@ export default function EventRegistrationsPage() {
       if (searchQuery) {
         params.append('search', searchQuery);
       }
-      return get<RegistrationsResponse>(`/events/${eventId}/registrations/?${params}`);
+      return get<RegistrationsResponse>(`/events/${eventId}/registrations/?${params}`, { signal });
     },
     enabled: manual,
+    gcTime: 0,
+    retry: false,
   });
 
-  // Pobierz wszystkie rejestracje dla statystyk
-  const { data: allRegistrationsData } = useQuery({
-    queryKey: ['event-registrations-stats', eventId, user?.id],
-    queryFn: () => get<RegistrationsResponse>(`/events/${eventId}/registrations/?page_size=1000`),
-    enabled: manual,
-  });
-
+  const stats = registrationsError ? null : registrationSummary(registrationsData);
   const registrations = registrationsData?.results || [];
   const totalCount = registrationsData?.count || 0;
   const totalPages = Math.ceil(totalCount / pageSize);
-
-  // Statystyki
-  const stats = useMemo(() => {
-    const allRegs = allRegistrationsData?.results || [];
-    return {
-      total: allRegistrationsData?.count || 0,
-      confirmed: allRegs.filter(r => r.status === 'confirmed').length,
-      pending: allRegs.filter(r => r.status === 'pending').length,
-      cancelled: allRegs.filter(r => r.status === 'cancelled').length,
-    };
-  }, [allRegistrationsData]);
 
   // Mutacja aktualizacji statusu
   const updateStatusMutation = useMutation({
@@ -140,7 +134,6 @@ export default function EventRegistrationsPage() {
     onSuccess: () => {
       toast.success('Status zaktualizowany');
       queryClient.invalidateQueries({ queryKey: ['event-registrations'] });
-      queryClient.invalidateQueries({ queryKey: ['event-registrations-stats'] });
     },
     onError: (error) => {
       toast.error(getErrorMessage(error, 'Nie udało się zaktualizować statusu'));
@@ -173,7 +166,6 @@ export default function EventRegistrationsPage() {
     onSuccess: () => {
       toast.success('Rejestracja usunięta');
       queryClient.invalidateQueries({ queryKey: ['event-registrations'] });
-      queryClient.invalidateQueries({ queryKey: ['event-registrations-stats'] });
     },
     onError: (error) => {
       toast.error(getErrorMessage(error, 'Nie udało się usunąć rejestracji'));
@@ -182,34 +174,6 @@ export default function EventRegistrationsPage() {
       setActionLoading(null);
     },
   });
-
-  // Mutacja wysyłania wiadomości do uczestników
-  const sendMessageMutation = useMutation({
-    mutationFn: (data: { subject: string; message: string }) =>
-      post<{ message: string; success_count: number; fail_count: number }>(`/events/${eventId}/registrations/send-message/`, data),
-    onSuccess: (data) => {
-      toast.success(data.message);
-      setShowMessageModal(false);
-      setMessageSubject('');
-      setMessageBody('');
-    },
-    onError: (error: any) => {
-      const message = getErrorMessage(error, 'Nie udało się wysłać wiadomości');
-      toast.error(message);
-    },
-  });
-
-  const handleSendMessage = () => {
-    if (messageSubject.length < 5) {
-      toast.error('Temat wiadomości musi mieć co najmniej 5 znaków');
-      return;
-    }
-    if (messageBody.length < 20) {
-      toast.error('Treść wiadomości musi mieć co najmniej 20 znaków');
-      return;
-    }
-    sendMessageMutation.mutate({ subject: messageSubject, message: messageBody });
-  };
 
   const handleStatusUpdate = (registrationId: number, status: string) => {
     setActionLoading(registrationId);
@@ -227,28 +191,32 @@ export default function EventRegistrationsPage() {
     deleteRegistrationMutation.mutate(registrationId);
   };
 
-  // Export do CSV
-  const exportToCSV = () => {
-    const allRegs = allRegistrationsData?.results || [];
-    const headers = ['Imię i nazwisko', 'Email', 'Data rejestracji', 'Status', 'Obecność'];
-    const rows = allRegs.map(reg => [
-      `${reg.user.first_name || ''} ${reg.user.last_name || ''}`.trim() || reg.user.username,
-      reg.user.email,
-      format(parseISO(reg.registration_date), 'dd.MM.yyyy HH:mm'),
-      reg.status === 'confirmed' ? 'Potwierdzona' : reg.status === 'pending' ? 'Oczekująca' : 'Anulowana',
-      reg.attended ? 'Tak' : 'Nie'
-    ]);
-
-    const csvContent = [
-      headers.join(','),
-      ...rows.map(row => row.map(cell => `"${cell}"`).join(','))
-    ].join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `rejestracje-${event?.slug || eventId}-${new Date().toISOString().split('T')[0]}.csv`;
-    link.click();
+  // Pełną listę przygotowuje API po ponownym sprawdzeniu uprawnień organizatora.
+  const exportToCSV = async () => {
+    if (!stats?.total || exportRequest.current) return;
+    const request = new AbortController();
+    exportRequest.current = request;
+    setExporting(true);
+    try {
+      const file = await get<Blob>(`/events/${eventId}/registrations/export/`, {
+        responseType: 'blob', signal: request.signal,
+      });
+      if (request.signal.aborted || useAuthStore.getState().user?.id !== user?.id) return;
+      if (!validCsv(file)) throw new Error('Niepoprawny plik CSV');
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(file);
+      link.href = url;
+      link.download = `rejestracje-${event?.slug || eventId}-${warsawToday()}.csv`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      if (!request.signal.aborted) toast.error(getErrorMessage(error, 'Nie udało się pobrać pełnej listy. Spróbuj ponownie.'));
+    } finally {
+      if (exportRequest.current === request) {
+        exportRequest.current = null;
+        setExporting(false);
+      }
+    }
   };
 
   // Export do PDF (placeholder)
@@ -334,10 +302,10 @@ export default function EventRegistrationsPage() {
     : `/moje-wydarzenia/${eventId}/edytuj`;
 
   const summary = [
-    { label: 'Wszystkie', count: stats.total, icon: Users, tone: 'bg-sky-50 text-sky-800' },
-    { label: 'Potwierdzone', count: stats.confirmed, icon: CheckCircle, tone: 'bg-emerald-50 text-emerald-800' },
-    { label: 'Oczekujące', count: stats.pending, icon: Clock, tone: 'bg-amber-50 text-amber-800' },
-    { label: 'Anulowane', count: stats.cancelled, icon: XCircle, tone: 'bg-rose-50 text-rose-800' },
+    { label: 'Wszystkie', count: stats?.total, icon: Users, tone: 'bg-sky-50 text-sky-800' },
+    { label: 'Potwierdzone', count: stats?.confirmed, icon: CheckCircle, tone: 'bg-emerald-50 text-emerald-800' },
+    { label: 'Oczekujące', count: stats?.pending, icon: Clock, tone: 'bg-amber-50 text-amber-800' },
+    { label: 'Anulowane', count: stats?.cancelled, icon: XCircle, tone: 'bg-rose-50 text-rose-800' },
   ];
 
   const avatar = (registration: Registration) => (
@@ -360,7 +328,7 @@ export default function EventRegistrationsPage() {
       aria-label={`Obecność — ${getUserDisplayName(registration.user)}`}
       checked={registration.attended}
       onChange={(e) => handleAttendanceUpdate(registration.id, e.target.checked)}
-      disabled={actionLoading === registration.id}
+      disabled={registration.status === 'cancelled' || actionLoading === registration.id}
       className="h-5 w-5 shrink-0 cursor-pointer rounded accent-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
     />
   );
@@ -422,7 +390,7 @@ export default function EventRegistrationsPage() {
               <span className="col-span-2 row-start-2 text-xs text-slate-600 sm:text-sm sm:col-span-1 sm:col-start-2">{label}</span>
             </dt>
             <dd className="col-start-1 row-start-1 text-2xl font-bold tabular-nums sm:col-start-2">
-              {allRegistrationsData ? count : '—'}
+              {count ?? '—'}
             </dd>
           </div>
         ))}
@@ -455,16 +423,11 @@ export default function EventRegistrationsPage() {
             </select>
           </div>
           <div className="flex flex-wrap gap-2">
-            {stats.total > 0 && (
-              <button
-                onClick={() => setShowMessageModal(true)}
-                className={`${account.primary} w-full sm:w-auto`}
-              >
-                <Mail size={17} aria-hidden /> Wyślij wiadomość
-              </button>
-            )}
-            <button onClick={exportToCSV} className={`${account.secondary} flex-1 sm:flex-none`} title="Pobierz listę w formacie CSV">
-              <Download size={17} aria-hidden /> CSV
+            <ParticipantMessage key={`${eventId}-${user?.id}`} eventId={eventId} recipients={stats?.recipients} />
+            <button onClick={exportToCSV} disabled={exporting || !stats?.total}
+              className={`${account.secondary} flex-1 sm:flex-none`} title="Pobierz wszystkie rejestracje bez filtrów">
+              {exporting ? <Loader2 className="animate-spin" size={17} aria-hidden /> : <Download size={17} aria-hidden />}
+              {exporting ? 'Pobieranie…' : 'CSV'}
             </button>
             <button onClick={exportToPDF} className={`${account.secondary} flex-1 sm:flex-none`}>
               <FileText size={17} aria-hidden /> PDF <span className="text-xs font-normal">wkrótce</span>
@@ -472,12 +435,15 @@ export default function EventRegistrationsPage() {
           </div>
         </div>
 
+        {registrationsData && !registrationsError && !stats && (
+          <p role="alert" className={light.error}>Podsumowanie jest niedostępne. Odśwież stronę przed eksportem lub wysyłką.</p>
+        )}
         {registrationsLoading ? (
           <div role="status" className="border-t border-slate-200 px-4 py-10 text-center text-slate-600">
             <Loader2 className="mx-auto mb-3 animate-spin text-sky-700" aria-hidden />
             Ładowanie rejestracji…
           </div>
-        ) : registrationsError && !registrationsData ? (
+        ) : registrationsError ? (
           <div className="px-4 pb-4 sm:px-5">
             <p className={light.error} role="alert">Nie udało się pobrać listy uczestników. Odśwież stronę, aby spróbować ponownie.</p>
           </div>
@@ -521,7 +487,7 @@ export default function EventRegistrationsPage() {
                         </a>
                       </td>
                       <td className="px-2 py-4 text-slate-600">
-                        {format(parseISO(registration.registration_date), 'd MMMM yyyy', { locale: pl })}
+                        {compactEventDate(registration.registration_date)}
                       </td>
                       <td className="px-2 py-4">{getStatusBadge(registration.status)}</td>
                       <td className="px-2 py-4 text-center">{attendance(registration)}</td>
@@ -545,7 +511,7 @@ export default function EventRegistrationsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {getStatusBadge(registration.status)}
                     <span className="text-xs text-slate-600">
-                      {format(parseISO(registration.registration_date), 'd MMMM yyyy', { locale: pl })}
+                      {compactEventDate(registration.registration_date)}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -611,77 +577,6 @@ export default function EventRegistrationsPage() {
           </>
         )}
       </section>
-
-      {showMessageModal && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-3 sm:p-5">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="registration-message-title"
-            aria-describedby="registration-message-recipients"
-            className={`${light.panel} max-h-[92dvh] w-full max-w-lg overflow-y-auto shadow-xl`}
-          >
-            <h2 id="registration-message-title" className="mb-3 flex items-center gap-2 text-lg font-bold">
-              <Mail size={20} className="text-sky-700" aria-hidden />
-              Wyślij wiadomość do uczestników
-            </h2>
-            <p className={light.info} id="registration-message-recipients">
-              Wiadomość zostanie wysłana do {stats.total} uczestników
-            </p>
-            <div className={`${light.form} my-5`}>
-              <div>
-                <label htmlFor="registration-subject" className={light.label}>Temat wiadomości</label>
-                <input
-                  id="registration-subject"
-                  type="text"
-                  value={messageSubject}
-                  onChange={(e) => setMessageSubject(e.target.value)}
-                  placeholder="np. Ważna informacja dotycząca wydarzenia"
-                  aria-describedby="registration-subject-info"
-                  className={light.input}
-                />
-                <p id="registration-subject-info" className="mt-1 text-xs text-slate-600">Minimum 5 znaków</p>
-              </div>
-              <div>
-                <label htmlFor="registration-body" className={light.label}>Treść wiadomości</label>
-                <textarea
-                  id="registration-body"
-                  value={messageBody}
-                  onChange={(e) => setMessageBody(e.target.value)}
-                  placeholder="Napisz wiadomość do wszystkich uczestników..."
-                  aria-describedby="registration-body-info"
-                  rows={6}
-                  className={light.input}
-                />
-                <p id="registration-body-info" className="mt-1 text-xs text-slate-600">Minimum 20 znaków</p>
-              </div>
-            </div>
-            <div className={`${light.actions} justify-end`}>
-              <button
-                onClick={() => {
-                  setShowMessageModal(false);
-                  setMessageSubject('');
-                  setMessageBody('');
-                }}
-                className={account.secondary}
-              >
-                Anuluj
-              </button>
-              <button
-                onClick={handleSendMessage}
-                disabled={sendMessageMutation.isPending}
-                className={account.primary}
-              >
-                {sendMessageMutation.isPending ? (
-                  <><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Wysyłanie...</>
-                ) : (
-                  <><Send size={16} aria-hidden /> Wyślij wiadomość</>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </LightPage>
   );
 }
