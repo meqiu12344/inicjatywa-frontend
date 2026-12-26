@@ -10,6 +10,7 @@ import {
 import Link from 'next/link';
 import Image from 'next/image';
 import { apiClient } from '@/lib/api/client';
+import { UpcomingDate } from './UpcomingDate';
 import { EVENT_FORMS, ORGANIZER_FORMS, pluralPl } from '@/lib/utils/polish';
 
 interface Organizer {
@@ -21,6 +22,7 @@ interface Organizer {
   verified: boolean;
   events_count: number;
   upcoming_count: number;
+  next_upcoming_date?: string | null;
   average_rating: number | null;
   ratings_count: number;
   ranking_position: number | null;
@@ -96,6 +98,7 @@ function EventCounts({ organizer }: { organizer: Organizer }) {
         className={`text-xs rounded-lg px-2 py-1 ${organizer.upcoming_count ? 'text-emerald-800 bg-emerald-50' : 'bg-gray-50 text-gray-600'}`}>
         Nadchodzące <strong>{organizer.upcoming_count}</strong>
       </span>
+      {organizer.next_upcoming_date && <UpcomingDate day={organizer.next_upcoming_date} />}
     </div>
   );
 }

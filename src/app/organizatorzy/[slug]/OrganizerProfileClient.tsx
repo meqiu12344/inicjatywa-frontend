@@ -25,6 +25,7 @@ import { getDisplayStart, getPlaceLabel, getRemoteLabel } from '@/lib/eventUtils
 import { compactEventDate, eventStamp } from '@/lib/eventCalendar';
 import { EventPoster } from '@/components/events/EventPoster';
 import { EventListItem } from '@/types';
+import { UpcomingDate } from '../UpcomingDate';
 
 // Types
 interface Organizer {
@@ -45,6 +46,7 @@ interface Organizer {
   verified: boolean;
   events_count: number;
   upcoming_count: number;
+  next_upcoming_date?: string | null;
   followers_count: number;
   ranking_position: number | null;
   ranking_points: number | null;
@@ -84,7 +86,7 @@ interface ReviewsResponse {
 
 interface OrganizerProfilePageProps {
   initialOrganizer: Organizer;
-  initialEvents?: { results: EventListItem[] };
+  initialEvents?: { count: number; results: EventListItem[] };
   initialReviews?: ReviewsResponse;
 }
 
@@ -363,6 +365,7 @@ function Pagination({
     <div className="flex justify-center items-center gap-1 mt-6 flex-wrap">
       {currentPage > 1 && (
         <button
+          aria-label="Poprzednia strona"
           onClick={() => onPageChange(currentPage - 1)}
           className="p-2 text-blue-800 hover:bg-gray-100 rounded-lg transition-colors"
         >
@@ -376,6 +379,7 @@ function Pagination({
         ) : (
           <button
             key={page}
+            aria-current={page === currentPage ? 'page' : undefined}
             onClick={() => onPageChange(page)}
             className={`min-w-[36px] h-9 px-3 rounded-lg text-sm font-medium transition-colors ${
               page === currentPage
@@ -390,6 +394,7 @@ function Pagination({
       
       {currentPage < totalPages && (
         <button
+          aria-label="Następna strona"
           onClick={() => onPageChange(currentPage + 1)}
           className="p-2 text-blue-800 hover:bg-gray-100 rounded-lg transition-colors"
         >
@@ -426,17 +431,20 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
     refetchOnMount: query => query.state.isInvalidated || query.state.data !== initialOrganizer,
   });
 
-  // Fetch organizer events
-  const { data: eventsData, isLoading: isLoadingEvents } = useQuery({
-    queryKey: ['organizer-events', slug],
-    queryFn: async () => {
-      const response = await apiClient.get(`/events/`, {
-        params: { organizer: slug, page_size: 6, upcoming: true }
+  const [eventPage, setEventPage] = useState(1);
+  const eventPageSize = 6;
+  const { data: eventsData, isLoading: isLoadingEvents, isError: eventsError, refetch: retryEvents } = useQuery({
+    queryKey: ['organizer-events', slug, eventPage],
+    queryFn: async ({ signal }) => {
+      const response = await apiClient.get<{ count: number; results: EventListItem[] }>('/events/', {
+        params: { organizer: slug, page_size: eventPageSize, upcoming: true, page: eventPage },
+        signal,
       });
       return response.data;
     },
     enabled: !!organizer,
-    initialData: initialEvents,
+    initialData: eventPage === 1 ? initialEvents : undefined,
+    retry: false,
   });
 
   // Fetch reviews. can_add_review / user_review depend on who is asking, but the
@@ -646,6 +654,11 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
                   <p className="text-2xl font-bold text-white">{organizer.upcoming_count || 0}</p>
                   <p className="text-sm text-white/80">Nadchodzących</p>
                 </div>
+                {organizer.next_upcoming_date && (
+                  <div className="px-4 py-2 bg-white/10 rounded-xl flex items-center">
+                    <UpcomingDate day={organizer.next_upcoming_date} />
+                  </div>
+                )}
               </div>
 
               {/* Social Media Links */}
@@ -822,21 +835,12 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
           {/* Main Content (Right Column) */}
           <main className="lg:col-span-2 space-y-6">
             {/* Upcoming Events Section */}
-            <section className="bg-white rounded-xl shadow-sm p-6">
+            <section id="nadchodzace" aria-label="Nadchodzące wydarzenia" className="bg-white rounded-xl shadow-sm p-6 scroll-mt-24">
               <div className="flex items-center justify-between mb-6">
                 <h2 className="flex items-center gap-2 text-xl font-semibold text-blue-900">
                   <Calendar className="w-6 h-6" />
                   Nadchodzące wydarzenia
                 </h2>
-                {organizer.events_count > 6 && (
-                  <Link
-                    href={`/wydarzenia?organizer=${organizer.slug}`}
-                    className="text-blue-600 hover:text-blue-700 text-sm font-medium flex items-center gap-1"
-                  >
-                    Zobacz wszystkie
-                    <ChevronRight className="w-4 h-4" />
-                  </Link>
-                )}
               </div>
 
               {isLoadingEvents ? (
@@ -847,6 +851,13 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
                       <div className="h-4 bg-gray-200 rounded w-3/4" />
                     </div>
                   ))}
+                </div>
+              ) : eventsError ? (
+                <div role="alert" className="py-6 text-center">
+                  <p>Nie udało się pobrać nadchodzących wydarzeń.</p>
+                  <button type="button" className="p-3 text-blue-800 underline" onClick={() => retryEvents()}>
+                    Spróbuj ponownie
+                  </button>
                 </div>
               ) : events.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -888,7 +899,8 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
                           {(event.recurrence_label || !event.start_time_unknown) && (
                             <span className="flex items-center gap-1">
                               <Clock className="w-4 h-4" />
-                              {event.recurrence_label || eventStamp(getDisplayStart(event)).time}
+                              {[event.start_time_unknown ? '' : eventStamp(getDisplayStart(event)).time,
+                                event.recurrence_label].filter(Boolean).join(' · ')}
                             </span>
                           )}
                           {getPlaceLabel(event) ? (
@@ -924,6 +936,16 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
                   <p className="text-lg">Brak nadchodzących wydarzeń</p>
                 </div>
               )}
+              <nav aria-label="Strony nadchodzących wydarzeń">
+                <Pagination
+                  currentPage={eventPage}
+                  totalPages={Math.ceil((eventsData?.count ?? organizer.upcoming_count) / eventPageSize)}
+                  onPageChange={page => {
+                    setEventPage(page);
+                    document.getElementById('nadchodzace')?.scrollIntoView();
+                  }}
+                />
+              </nav>
             </section>
 
             {/* Reviews Section */}

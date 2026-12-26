@@ -8,9 +8,7 @@ interface PageProps { params: Promise<{ slug: string }>; }
 async function fetchApi(path: string): Promise<Response | null> {
   try {
     // The rank and its review counts must agree with the live directory.
-    return await fetch(`${getBackendUrl()}/api${path}`, path.startsWith('/organizers/')
-      ? { cache: 'no-store' }
-      : { next: { revalidate: 300 } });
+    return await fetch(`${getBackendUrl()}/api${path}`, { cache: 'no-store' });
   } catch {
     return null;
   }
@@ -43,7 +41,7 @@ export default async function OrganizerProfilePage({ params }: PageProps) {
   });
   const [organizer, events, reviews] = await Promise.all([
     getOrganizer(slug),
-    getData<{ results: EventListItem[] }>(`/events/?${eventsParams.toString()}`),
+    getData<{ count: number; results: EventListItem[] }>(`/events/?${eventsParams.toString()}`),
     getData(`/organizers/${encodeURIComponent(slug)}/reviews/?page=1`),
   ]);
 

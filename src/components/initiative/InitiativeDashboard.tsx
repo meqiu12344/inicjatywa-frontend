@@ -93,18 +93,36 @@ function Saved({ row, channels }: { row: Watch; channels: ReturnType<typeof remi
   const event = row.event;
   const disabled = update.isPending || toggle.isPending;
   const deliveryId = 'reminder-delivery-' + row.event_id;
+  const times = row.reminder_times ?? {};
+  const [now, setNow] = useState(Date.now);
+  const nextDeadline = Math.min(...Object.values(times).map(Date.parse).filter(time => time > now));
+  useEffect(() => {
+    if (!Number.isFinite(nextDeadline)) return;
+    // The dashboard refreshes once a minute. Disable the option at its actual deadline.
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(2_147_483_647, Math.max(0, nextDeadline - Date.now())));
+    return () => window.clearTimeout(timer);
+  }, [nextDeadline, now]);
+  const available = (hours: number) => Date.parse(times[hours]) > now;
+  const selected = row.reminder_hours && available(row.reminder_hours) ? times[row.reminder_hours] : null;
+  const hasOptions = Number.isFinite(nextDeadline);
   return (
     <article className={s.row} data-watch-row={row.event_id}>
-      {event ? <Meeting event={event} extra={event.past ? 'Zakończone' : undefined} /> :
+      {event ? <Meeting event={event} extra={event.past ? 'Zakończone' :
+        event.recurring && event.start && Date.parse(event.start) > now ? 'Następne spotkanie' : undefined} /> :
         <div className={s.info}><strong>{row.title}</strong><span>{row.cancelled ? 'Odwołane' : 'Obecnie niedostępne'}</span></div>}
       <div className={s.rowActions}>
         {event && !event.past && event.start && (
           <>
             <label>
               <Bell size={15} aria-hidden /> Przypomnienie
-              <select disabled={disabled} value={row.reminder_hours} aria-describedby={deliveryId}
+              <select disabled={disabled || (!row.reminder_hours && !hasOptions)} value={row.reminder_hours} aria-describedby={deliveryId}
                 onChange={e => {
                   const hours = Number(e.target.value);
+                  if (hours && !(Date.parse(times[hours]) > Date.now())) {
+                    setNow(Date.now());
+                    toast.error('Termin przypomnienia już minął.');
+                    return;
+                  }
                   update.mutate({ id: row.event_id, reminder_hours: hours }, {
                     onError: error => toast.error(getErrorMessage(error)),
                     onSuccess: () => toast.success(hours ? 'Zapisano termin przypomnienia.' : 'Wyłączono przypomnienie o tym wydarzeniu.'),
@@ -112,16 +130,22 @@ function Saved({ row, channels }: { row: Watch; channels: ReturnType<typeof remi
                 }}>
                 <option value="0">Wyłączone</option>
                 {(!event.start_time_unknown || row.reminder_hours === 1) &&
-                  <option value="1" disabled={event.start_time_unknown}>{event.start_time_unknown ? 'Brak godziny' : 'Godzinę wcześniej'}</option>}
-                <option value="24">Dzień wcześniej</option>
-                <option value="168">Tydzień wcześniej</option>
+                  <option value="1" disabled={!available(1)}>{event.start_time_unknown ? 'Brak godziny' : 'Godzinę wcześniej'}</option>}
+                <option value="24" disabled={!available(24)}>Dzień wcześniej</option>
+                <option value="168" disabled={!available(168)}>Tydzień wcześniej</option>
               </select>
             </label>
             <div className={s.delivery}>
               <span id={deliveryId}>
-                {event.start_time_unknown && row.reminder_hours === 1
-                  ? 'Brak godziny rozpoczęcia. Wybierz inny termin przypomnienia.'
-                  : <>{row.reminder_hours === 0 && 'Po wybraniu terminu · '}{channels.text}</>}
+                {selected ? (
+                  <>Przypomnienie <time dateTime={selected}>{when({ start: selected, start_time_unknown: false })}</time> (czas polski) · {channels.text}</>
+                ) : row.reminder_hours > 0 && event.start_time_unknown && row.reminder_hours === 1 ? (
+                  'Brak godziny rozpoczęcia. Wybierz inny termin przypomnienia.'
+                ) : !hasOptions ? (
+                  'Minęły wszystkie terminy przypomnienia o tym spotkaniu.'
+                ) : row.reminder_hours > 0 ? (
+                  'Wybrany termin przypomnienia już minął. Możesz wybrać inny.'
+                ) : <>Po wybraniu terminu · {channels.text}</>}
               </span>
               {channels.link && <a href="#przypomnienia">Ustawienia powiadomień <ArrowRight size={14} aria-hidden /></a>}
             </div>

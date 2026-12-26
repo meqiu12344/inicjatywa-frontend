@@ -26,6 +26,7 @@ export type Watch = {
   title: string;
   event: PersonalEvent | null;
   reminder_hours: number;
+  reminder_times: Record<string, string>;
   reminder_due: boolean;
   cancelled: boolean;
   changes: ('schedule' | 'place' | 'cancelled' | 'removed' | 'unavailable' | 'restored')[];
