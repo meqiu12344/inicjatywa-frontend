@@ -82,3 +82,28 @@
     from { opacity: 0.35; transform: translateY(9px); }
   }
 }
+
+/* Keep the same rows while waiting for the API, loading Leaflet and showing the map.
+   A long event description can still make the card taller. */
+.mapArea {
+  --map-height: clamp(290px, 44svh, 460px);
+  --card-height: 22rem;
+  min-height: calc(var(--map-height) + var(--card-height) + 2px);
+}
+.canvas {
+  width: 100%;
+  height: var(--map-height);
+}
+.preview {
+  min-height: var(--card-height);
+}
+@media (min-width: 64rem) {
+  .mapArea {
+    --map-height: 35rem;
+    --card-height: 0px;
+  }
+  .canvas {
+    height: 100%;
+    min-height: var(--map-height);
+  }
+}

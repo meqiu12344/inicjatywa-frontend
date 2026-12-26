@@ -126,7 +126,7 @@ export default function MapCanvas({ events, center, radius, selected, onPick }: 
   return (
     <div className="relative isolate z-0 min-w-0 overflow-hidden bg-sky-50">
       <div ref={host} role="region" aria-label="Interaktywna mapa wydarzeń"
-        className="h-[clamp(290px,44svh,460px)] w-full lg:h-full lg:min-h-[520px]" />
+        className={styles.canvas} />
       <button type="button" onClick={() => current.current && fit(current.current, events, center)}
         className="absolute top-3 right-3 z-[1000] inline-flex size-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-800 shadow-md hover:text-primary-700"
         title="Pokaż wszystkie wyniki na mapie" aria-label="Pokaż wszystkie wyniki na mapie"><Maximize2 size={18} aria-hidden /></button>

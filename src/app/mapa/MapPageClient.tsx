@@ -8,9 +8,9 @@ import { useAuthStore, useHydration } from '@/stores/authStore';
 import type { Point } from '@/lib/api/eventMap';
 import type { Radius } from '@/lib/api/homeDiscovery';
 import { EventScopes, RadiusPicker, ViewSwitch } from '@/components/initiative/AreaControls';
-import EventExplorer from '@/components/maps/events/EventExplorer';
+import EventExplorer, { MapPending } from '@/components/maps/events/EventExplorer';
 
-function SearchMap({ owner }: { owner?: number }) {
+function SearchMap({ owner, ready }: { owner?: number; ready: boolean }) {
   const [map, setMap] = useState(true);
   const [scope, setScope] = useState(defaultArea);
   const [draft, setDraft] = useState('');
@@ -86,8 +86,11 @@ function SearchMap({ owner }: { owner?: number }) {
       )}
       {problem && <p role="alert" className="mt-2 text-sm text-rose-800">{problem}</p>}
       <EventScopes scope={scope} change={setScope} />
-      <EventExplorer owner={owner} map={map} scope={scope} city={city} device={device} radius={radius}
-        changeRadius={setRadius} resetScope={() => setScope(defaultArea)} />
+      <h2 className="sr-only">Wyniki wyszukiwania wydarzeń</h2>
+      {ready ? (
+        <EventExplorer owner={owner} map={map} scope={scope} city={city} device={device} radius={radius}
+          changeRadius={setRadius} resetScope={() => setScope(defaultArea)} />
+      ) : <MapPending map={map} />}
       <p className="mt-4 text-xs leading-relaxed text-slate-500">
         Pokazujemy wydarzenia z podaną lokalizacją. Odległość mierzymy w linii prostej od centrum miejscowości lub wybranego położenia.
         {' '}Po kliknięciu „Moja lokalizacja” odległość obliczy Twoja przeglądarka. Położenia urządzenia nie zapisujemy na koncie.
@@ -99,5 +102,7 @@ function SearchMap({ owner }: { owner?: number }) {
 export default function MapPageClient() {
   const hydrated = useHydration();
   const owner = useAuthStore(state => state.isAuthenticated ? state.user?.id : undefined);
-  return hydrated ? <SearchMap key={owner ?? 'guest'} owner={owner} /> : <p role="status">Wczytuję mapę…</p>;
+  // The controls are public. Mount the personal query only after the account is known.
+  const currentOwner = hydrated ? owner : undefined;
+  return <SearchMap key={currentOwner ?? 'guest'} owner={currentOwner} ready={hydrated} />;
 }

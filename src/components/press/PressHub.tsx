@@ -136,9 +136,25 @@ function PartnerWorkspace({
   );
 }
 
+function GuestActions({ admin, query = '' }: { admin: boolean; query?: string }) {
+  const redirect = encodeURIComponent((admin ? '/admin/prasa' : '/dla-mediow') + (query ? '?' + query : ''));
+  return (
+    <div className="press-actions">
+      <Link className="press-primary" href={`/dla-mediow/logowanie?redirect=${redirect}`}>
+        Zaloguj się <ArrowRight size={17} aria-hidden />
+      </Link>
+      <Link href={`/dla-mediow/rejestracja?redirect=${redirect}`}>Utwórz konto</Link>
+    </div>
+  );
+}
+
+// Only the return link needs browser search parameters. Keep the public page in the initial HTML.
+function GuestActionsWithQuery({ admin }: { admin: boolean }) {
+  const query = useSearchParams();
+  return <GuestActions admin={admin} query={query.toString()} />;
+}
+
 export default function PressHub({ admin = false }: { admin?: boolean }) {
-  const query = useSearchParams().toString();
-  const redirect = encodeURIComponent((admin ? '/admin/prasa' : '/dla-mediow') + (query ? `?${query}` : ''));
   const hydrated = useHydration();
   const { user, isAuthenticated } = useAuthStore();
   const session = useQuery({
@@ -151,7 +167,7 @@ export default function PressHub({ admin = false }: { admin?: boolean }) {
     refetchOnMount: 'always',
   });
   const allowed = session.data?.is_staff || session.data?.access?.status === 'approved';
-  const guest = hydrated && (!isAuthenticated || !user);
+  const guest = hydrated ? !isAuthenticated || !user : !admin;
   return (
     <div className={guest ? 'press-hub press-guest' : 'press-hub'}>
       <header className="press-header">
@@ -160,12 +176,7 @@ export default function PressHub({ admin = false }: { admin?: boolean }) {
           <h1>IK Media Hub</h1>
           {guest && <>
             <p>Komunikaty, zdjęcia i nagrania z wydarzeń katolickich. Wybierz temat i pobierz materiały dla swojej redakcji.</p>
-            <div className="press-actions">
-              <Link className="press-primary" href={`/dla-mediow/logowanie?redirect=${redirect}`}>
-                Zaloguj się <ArrowRight size={17} aria-hidden />
-              </Link>
-              <Link href={`/dla-mediow/rejestracja?redirect=${redirect}`}>Utwórz konto</Link>
-            </div>
+            {hydrated ? <GuestActionsWithQuery admin={admin} /> : <GuestActions admin={admin} />}
           </>}
         </div>
         {!guest && session.data?.is_staff && (
@@ -175,9 +186,9 @@ export default function PressHub({ admin = false }: { admin?: boolean }) {
           </Link>
         )}
       </header>
-      {!hydrated ? (
+      {!hydrated && admin ? (
         <p role="status">Ładowanie…</p>
-      ) : !isAuthenticated || !user ? (
+      ) : !hydrated || !isAuthenticated || !user ? (
         <section className="press-welcome">
           <h2>Dostęp dla mediów</h2>
           <p>Masz już konto na portalu? Zaloguj się i złóż wniosek. Jeśli dopiero dołączasz, utwórz konto i potwierdź adres e-mail.</p>
