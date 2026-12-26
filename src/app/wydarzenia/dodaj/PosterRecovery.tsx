@@ -23,16 +23,22 @@ export function PosterRecovery({ status, file, onRetry, onSkip }: PosterRecovery
           </p>
         </div>
         <div>
-          <p className="break-all text-sm font-medium">Wybrany plik: {selected.name}</p>
-          <label htmlFor="replacement-poster" className="mt-2 block text-sm">Zmień plik (JPG, PNG lub WebP do 5 MB)</label>
+          <p aria-live="polite" className="break-all text-sm font-medium">Wybrany plik: {selected.name}</p>
           <input
             id="replacement-poster" type="file" accept="image/jpeg,image/png,image/webp"
-            className="mt-1 block w-full min-w-0 text-sm"
+            className="peer sr-only" aria-describedby="poster-formats"
             onChange={event => {
               const replacement = event.target.files?.[0];
               if (replacement) setSelected(replacement);
             }}
           />
+          <label
+            htmlFor="replacement-poster"
+            className="mt-1 inline-flex min-h-11 cursor-pointer items-center rounded font-semibold text-sky-800 underline underline-offset-4 peer-focus-visible:ring-2 peer-focus-visible:ring-sky-700"
+          >
+            Zmień plik
+          </label>
+          <span id="poster-formats" className="ml-2 text-sm text-slate-600">JPG, PNG lub WebP do 5 MB</span>
           {tooLarge && <p role="alert" className="text-sm text-red-700">Plik jest za duży. Wybierz mniejszy obraz.</p>}
         </div>
         <div className="flex flex-col gap-3">
