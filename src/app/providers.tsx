@@ -4,12 +4,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { useState, type ReactNode } from 'react';
 import { Toaster } from 'react-hot-toast';
+import { useEmailVerification } from '@/hooks/useEmailVerification';
 
 interface ProvidersProps {
   children: ReactNode;
 }
 
 export function Providers({ children }: ProvidersProps) {
+  useEmailVerification();
   const [queryClient] = useState(
     () =>
       new QueryClient({
