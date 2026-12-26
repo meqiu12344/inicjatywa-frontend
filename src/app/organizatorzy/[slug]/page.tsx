@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import OrganizerProfileClient from './OrganizerProfileClient';
 import { getBackendUrl } from '@/lib/env';
@@ -19,7 +20,7 @@ async function getData<T>(path: string): Promise<T | undefined> {
   return response?.ok ? (response.json() as Promise<T>) : undefined;
 }
 
-async function getOrganizer(slug: string): Promise<unknown | null> {
+const getOrganizer = cache(async (slug: string): Promise<{ name: string; slug: string } | null> => {
   const response = await fetchApi(`/organizers/${encodeURIComponent(slug)}/`);
 
   // Only a real 404 means the profile does not exist. Throttling (429), backend
@@ -30,6 +31,16 @@ async function getOrganizer(slug: string): Promise<unknown | null> {
     throw new Error(`Organizer API request failed for ${slug}`);
   }
   return response.json();
+});
+
+export async function generateMetadata({ params }: PageProps) {
+  const organizer = await getOrganizer((await params).slug);
+  if (!organizer) return { title: 'Nie znaleziono organizatora', robots: { index: false } };
+  return {
+    title: organizer.name + ' – profil organizatora',
+    description: 'Poznaj organizatora ' + organizer.name + '. Sprawdź najbliższe wydarzenia i opinie uczestników.',
+    alternates: { canonical: '/organizatorzy/' + encodeURIComponent(organizer.slug) },
+  };
 }
 
 export default async function OrganizerProfilePage({ params }: PageProps) {

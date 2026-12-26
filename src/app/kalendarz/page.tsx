@@ -32,6 +32,12 @@ async function getMonthEvents(month: Date) {
   }
 }
 
+export const metadata = {
+  title: 'Kalendarz wydarzeń katolickich',
+  description: 'Przejrzyj wydarzenia według dni i miesięcy. Sprawdź terminy pielgrzymek, rekolekcji i spotkań cyklicznych.',
+  alternates: { canonical: '/kalendarz' },
+};
+
 export default async function CalendarPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
   const today = warsawToday();

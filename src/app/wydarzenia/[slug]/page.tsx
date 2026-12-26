@@ -2,7 +2,8 @@ import { cache } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import EventPageClient from './EventPageClient';
-import { getBackendUrl } from '@/lib/env';
+import { getBackendUrl, getSiteUrl } from '@/lib/env';
+import { eventJsonLd, eventPath, plainDescription } from '@/lib/eventSeo';
 import type { Event } from '@/types';
 
 interface EventPageProps {
@@ -13,21 +14,15 @@ interface EventPageProps {
 // ale nie powinny trafić do wyszukiwarek.
 const INDEXABLE_STATUSES = new Set(['public', 'closed']);
 
-function plainDescription(event: Event): string {
-  const source = event.meta_description || event.description || '';
-  const text = source.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
-  return text.length > 160 ? `${text.slice(0, 157).trimEnd()}…` : text;
-}
-
 export async function generateMetadata({ params }: EventPageProps): Promise<Metadata> {
   const { slug } = await params;
   const event = await getEvent(slug).catch(() => null);
   if (!event) {
-    return { title: 'Nie znaleziono wydarzenia' };
+    return { title: 'Nie znaleziono wydarzenia', robots: { index: false, follow: false } };
   }
 
   const description = plainDescription(event);
-  const url = `/wydarzenia/${event.slug}`;
+  const url = eventPath(event);
   const image = [event.image, event.image_thumbnail].find((src) => src?.startsWith('http'));
   return {
     title: event.title,
@@ -46,7 +41,7 @@ export async function generateMetadata({ params }: EventPageProps): Promise<Meta
       description,
       ...(image ? { images: [image] } : {}),
     },
-    ...(INDEXABLE_STATUSES.has(event.status) ? {} : { robots: { index: false, follow: false } }),
+    ...(event.visible && INDEXABLE_STATUSES.has(event.status) ? {} : { robots: { index: false, follow: false } }),
   };
 }
 
@@ -101,5 +96,11 @@ export default async function EventPage({ params }: EventPageProps) {
     notFound();
   }
 
-  return <EventPageClient params={params} initialEvent={event} />;
+  const jsonLd = eventJsonLd(event, getSiteUrl());
+  return (
+    <>
+      {jsonLd && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />}
+      <EventPageClient params={params} initialEvent={event} />
+    </>
+  );
 }

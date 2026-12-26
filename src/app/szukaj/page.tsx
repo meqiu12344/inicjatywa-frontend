@@ -16,6 +16,11 @@ async function fetchData<T>(path: string): Promise<T | null> {
   }
 }
 
+export const metadata = {
+  title: 'Wyszukiwarka wydarzeń katolickich',
+  description: 'Wybierz miasto, zakres dat i temat. Znajdź wydarzenia w okolicy, spotkania online lub inicjatywy ogólnopolskie.',
+};
+
 export default async function SearchPage({ searchParams }: { searchParams: Promise<SearchParameters> }) {
   const parameters = await searchParams;
   const initialResultsKey = searchFiltersKey(searchFiltersFromParams(parameters));

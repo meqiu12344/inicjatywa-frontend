@@ -15,6 +15,12 @@ async function getOrganizers(): Promise<OrganizersResponse | undefined> {
   }
 }
 
+export const metadata = {
+  title: 'Organizatorzy wydarzeń katolickich',
+  description: 'Poznaj organizatorów, porównaj ich aktywność i sprawdź najbliższe spotkania na ich profilach.',
+  alternates: { canonical: '/organizatorzy' },
+};
+
 export default async function OrganizersListPage() {
   return <OrganizersListClient initialData={await getOrganizers()} />;
 }
