@@ -33,11 +33,18 @@ test.describe('Promocja wydarzenia', () => {
   });
 
   test('błąd po stronie płatności pokazuje komunikat zamiast przekierowania', async ({ page, seed }) => {
-    // Prawdziwe API z kluczem-atrapą Stripe: utworzenie sesji płatności się nie uda.
+    const failure = 'Nie udało się przejść do płatności. Spróbuj ponownie za chwilę.';
+    let requestedLevel: string | undefined;
+    await page.route('**/api/events/*/promote/', async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      requestedLevel = route.request().postDataJSON()?.level;
+      await route.fulfill({ status: 400, json: { error: failure } });
+    });
     await page.goto(`/moje-wydarzenia/${seed.events.pilgrimage.id}/promuj`);
     await page.getByRole('heading', { level: 3, name: 'Bronze' }).click();
     await page.getByRole('button', { name: /Kup promocję Bronze/ }).click();
-    await expect(page.getByRole('status').filter({ hasText: /płatno|promocj|Stripe/i }).first()).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: failure }).first()).toBeVisible();
+    expect(requestedLevel).toBe('bronze');
     await expect(page).toHaveURL(new RegExp(`/moje-wydarzenia/${seed.events.pilgrimage.id}/promuj$`));
   });
 
