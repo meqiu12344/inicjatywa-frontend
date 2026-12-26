@@ -1,29 +1,14 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Sparkles, Crown, Eye, MousePointer, TrendingUp } from 'lucide-react';
+import { PromotionReport } from '@/components/events/PromotionReport';
+import { ArrowLeft, Sparkles, Crown } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { apiClient, getErrorMessage } from '@/lib/api/client';
+import { getErrorMessage } from '@/lib/api/client';
 import { promotionLevel, promotionLogin, withPromotionPlan } from '@/lib/promotionSelection';
-import { PromotionOptions, useEventPromotion, levelColors } from '@/components/events/PromotionOptions';
+import { PromotionOptions, useEventPromotion } from '@/components/events/PromotionOptions';
 import { PromotionStatus } from '@/components/events/PromotionStatus';
-
-interface PromotionStats {
-  promotion: {
-    level: string;
-    start_date: string;
-    end_date: string;
-    days_remaining: number;
-    is_expired: boolean;
-  };
-  stats: {
-    impressions: number;
-    clicks: number;
-    ctr: number;
-  };
-}
 
 export default function PromoteEventPage() {
   const { id: eventId } = useParams<{ id: string }>();
@@ -31,14 +16,7 @@ export default function PromoteEventPage() {
   const { isAuthenticated, user, isLoading: authLoading } = useAuth();
   const { data: promoData, isLoading, error, refetch, isFetching } = useEventPromotion(eventId, isAuthenticated ? user?.id : undefined);
 
-  const { data: stats } = useQuery<PromotionStats>({
-    queryKey: ['event-promotion-stats', eventId, user?.id],
-    queryFn: async () => {
-      const response = await apiClient.get(`/events/${eventId}/promotion-stats/`);
-      return response.data;
-    },
-    enabled: isAuthenticated && !!eventId && promoData?.is_promoted === true,
-  });
+  const requestedReport = useSearchParams().get('raport');
 
   if (!authLoading && !isAuthenticated) {
     return (
@@ -72,6 +50,10 @@ export default function PromoteEventPage() {
   );
 
   const active = promoData.active_promotion;
+  const reportId = requestedReport !== null
+    ? Number(requestedReport)
+    : promoData.report_promotion_id ?? promoData.active_promotion?.promotion_id
+      ?? (promoData.promotion?.status === 'expired' ? promoData.promotion.promotion_id : undefined);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -96,48 +78,9 @@ export default function PromoteEventPage() {
           <PromotionStatus promotion={promoData.promotion} eventStatus={promoData.event_status} />
         </div>
 
-        {/* Active Promotion Info */}
-        {active && (
-          <div className={`mb-8 p-6 rounded-xl bg-gradient-to-r ${levelColors[active.level]} text-black`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xl font-bold">Statystyki promocji</h2>
-              <Link
-                href={`/moje-wydarzenia/${eventId}/statystyki`}
-                className="px-4 py-2 bg-white/20 hover:bg-white/30 rounded-lg text-sm font-medium"
-              >
-                Zobacz statystyki
-              </Link>
-            </div>
-            <p className="mt-3 text-sm">Dane z okresu tej promocji. Karta jest widoczna, gdy co najmniej połowa pozostaje na ekranie przez sekundę lub zostanie kliknięta. Widoczność i kliknięcia liczymy osobno, raz na 30 minut dla sesji lub konta. Wejścia w szczegóły są w statystykach wydarzenia.</p>
-
-            {/* Stats */}
-            {stats && (
-              <div className="grid gap-4 mt-6 sm:grid-cols-3">
-                <div className="bg-white/10 rounded-lg p-4">
-                  <div className="flex items-center gap-2 text-black/70 text-sm mb-1">
-                    <Eye className="w-4 h-4" />
-                    Widoczne karty promocji
-                  </div>
-                  <p className="text-2xl font-bold">{stats.stats.impressions}</p>
-                </div>
-                <div className="bg-white/10 rounded-lg p-4">
-                  <div className="flex items-center gap-2 text-black/70 text-sm mb-1">
-                    <MousePointer className="w-4 h-4" />
-                    Kliknięcia kart
-                  </div>
-                  <p className="text-2xl font-bold">{stats.stats.clicks}</p>
-                </div>
-                <div className="bg-white/10 rounded-lg p-4">
-                  <div className="flex items-center gap-2 text-black/70 text-sm mb-1">
-                    <TrendingUp className="w-4 h-4" />
-                    CTR
-                  </div>
-                  <p className="text-2xl font-bold">{stats.stats.ctr}%</p>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        {user?.id && reportId && Number.isSafeInteger(reportId) && reportId > 0 ? (
+          <PromotionReport eventId={eventId} userId={user.id} promotionId={reportId} />
+        ) : null}
 
         <PromotionOptions key={eventId} requested={requested} data={promoData} refresh={refetch} refreshing={isFetching} />
 

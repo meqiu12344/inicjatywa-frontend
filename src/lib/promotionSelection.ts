@@ -13,6 +13,7 @@ export type PromotionData = {
   event_title: string;
   event_status: EventStatus;
   is_promoted: boolean;
+  report_promotion_id?: number | null;
   active_promotion: PromotionStatus | null;
   promotion: PromotionStatus | null;
   pending_checkout?: boolean;
