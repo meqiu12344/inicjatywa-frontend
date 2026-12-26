@@ -216,12 +216,11 @@ test('region UI explains exclusion and only offers nationwide inclusion as an un
 
 test('selecting a different region cannot seed its query with the previous region results', async () => {
   const view = searchView('region=Pomorskie', { initialResults: { ...emptyResults, count: 1, results: [{ id: 1, title: 'Wydarzenie z Pomorza' }] } });
-  const previousQuery = { queryKey: view.options.queryKey };
   assert.ok(view.html.includes('Wydarzenie z Pomorza'));
   view.selectRegion('Dolnośląskie');
   assert.equal(view.options.queryKey[1].region, 'Dolnośląskie');
   assert.equal(view.options.initialData, undefined);
-  assert.equal(view.options.placeholderData({ results: [{ id: 1 }] }, previousQuery), undefined);
+  assert.equal(view.options.placeholderData, undefined);
   await view.options.queryFn();
   assert.equal(view.apiCalls[0].region, 'Dolnośląskie');
   assert.ok(!view.html.includes('Wydarzenie z Pomorza'));
@@ -289,9 +288,8 @@ test('Zapisana data ma pierwszeństwo przed nieaktualnym lub nieznanym skrótem 
 
 test('Skróty liczą daty według Warszawy również w otwartej karcie i podczas zmiany czasu', () => {
   const view = searchView('city=Kraków&page=3');
-  const previous = { queryKey: view.options.queryKey };
   view.click('Dziś');
-  assert.equal(view.options.placeholderData(emptyResults, previous), undefined);
+  assert.equal(view.options.placeholderData, undefined);
   assert.equal(view.options.queryKey[1].date_from, '2026-12-26');
   assert.equal(view.options.queryKey[1].page, 1);
   assert.match(view.url, /preset=today/);
@@ -531,4 +529,19 @@ test('Koszt udziału nie przypisuje wydarzeniom przez IK ceny zewnętrznej', () 
   for (const amount of ['?', 0, null, -1, Infinity]) assert.equal(price('paid', amount), 'Płatne');
   assert.doesNotMatch(price('platform', 12), /zł/);
   assert.match(price('unknown'), /Brak informacji/);
+});
+
+test('Błąd SSR nie inicjalizuje wyszukiwarki zerową liczbą wyników', async () => {
+  for (const response of [{ ok: false, status: 503 }, { ok: true, json: async () => { throw Error('JSON'); } }]) {
+    const load = loader({ '@/lib/env': { getBackendUrl: () => 'https://backend.example' } }, {
+      fetch: async () => response,
+    });
+    const Page = load('app/szukaj/page.tsx').default;
+    const element = await Page({ searchParams: Promise.resolve({ ordering: '-views_count' }) });
+    assert.equal(element.props.initialResults, null);
+    const view = searchView('ordering=-views_count', { initialResults: null });
+    assert.equal(view.options.initialData, undefined);
+    assert.equal(view.options.queryKey[1].ordering, '-views_count');
+    assert.match(view.html, /Najczęściej oglądane/);
+  }
 });
