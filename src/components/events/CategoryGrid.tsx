@@ -17,16 +17,16 @@ interface CategoryGridProps {
 
 // Category color palette for visual variety
 const categoryColors = [
-  'bg-primary-50 hover:bg-primary-100 text-primary-700 border-primary-200',
-  'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200',
-  'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200',
-  'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200',
-  'bg-purple-50 hover:bg-purple-100 text-purple-700 border-purple-200',
-  'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200',
-  'bg-cyan-50 hover:bg-cyan-100 text-cyan-700 border-cyan-200',
-  'bg-orange-50 hover:bg-orange-100 text-orange-700 border-orange-200',
-  'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200',
-  'bg-teal-50 hover:bg-teal-100 text-teal-700 border-teal-200',
+  'bg-primary-50 hover:bg-primary-100 text-primary-800 border-primary-200',
+  'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200',
+  'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200',
+  'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200',
+  'bg-purple-50 hover:bg-purple-100 text-purple-800 border-purple-200',
+  'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200',
+  'bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border-cyan-200',
+  'bg-orange-50 hover:bg-orange-100 text-orange-800 border-orange-200',
+  'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200',
+  'bg-teal-50 hover:bg-teal-100 text-teal-800 border-teal-200',
 ];
 
 export function CategoryGrid({ title, field, values, initialVisibleCount = 9 }: CategoryGridProps) {
@@ -52,7 +52,7 @@ export function CategoryGrid({ title, field, values, initialVisibleCount = 9 }: 
         {hasMore && (
           <button
             onClick={() => setShowAll(!showAll)}
-            className="text-primary-600 hover:text-primary-700 font-medium text-sm flex items-center gap-1 transition-colors"
+            className="text-primary-700 hover:text-primary-800 font-medium text-sm flex items-center gap-1 transition-colors"
           >
             {showAll ? 'Pokaż mniej' : 'Pokaż wszystkie'}
             <ChevronRight
@@ -77,7 +77,7 @@ export function CategoryGrid({ title, field, values, initialVisibleCount = 9 }: 
           >
             <span>{category.name}</span>
             {category.event_count !== undefined && category.event_count > 0 && (
-              <span className="block text-xs opacity-70 mt-0.5">
+              <span className="block text-xs text-slate-700 mt-0.5">
                 {category.event_count} {category.event_count === 1 ? 'wydarzenie' : (category.event_count % 10 >= 2 && category.event_count % 10 <= 4 && (category.event_count % 100 < 10 || category.event_count % 100 >= 20)) ? 'wydarzenia' : 'wydarzeń'}
               </span>
             )}
