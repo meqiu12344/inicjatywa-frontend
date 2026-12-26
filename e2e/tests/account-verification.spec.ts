@@ -49,12 +49,16 @@ with sqlite3.connect(sys.argv[1]) as db:
   const sent = () => mailbox.all().filter(mail => mail.to.includes(user.email) && /Potwierdź adres e-mail/.test(mail.subject)).length;
   expect(sent()).toBe(1);
   const endpoint = '**/api/auth/resend-verification/';
-  await page.route(endpoint, route => route.fulfill({ status: 429, json: {} }), { times: 1 });
+  const headers = {
+    'Access-Control-Allow-Origin': new URL(E2E.baseURL).origin,
+    'Access-Control-Allow-Credentials': 'true',
+  };
+  await page.route(endpoint, route => route.fulfill({ headers, status: 429, json: {} }), { times: 1 });
   await button.click();
   await expect(main.getByRole('alert')).toContainText('limit wysyłek');
   await expect(button).toBeDisabled();
   await page.reload();
-  await page.route(endpoint, route => route.fulfill({ status: 502, json: {} }), { times: 1 });
+  await page.route(endpoint, route => route.fulfill({ headers, status: 502, json: {} }), { times: 1 });
   await button.click();
   await expect(main.getByRole('alert')).toContainText('Nie udało się wysłać linku');
   expect(sent()).toBe(1);
