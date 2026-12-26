@@ -1,8 +1,20 @@
 import { randomUUID } from 'node:crypto';
+import type { Page } from '@playwright/test';
 import { E2E, storageStateFor } from '../support/env';
 import { expect, test } from '../support/fixtures';
 
 const simulation = process.env.E2E_TICKET_SALES === 'simulation';
+test.skip(!E2E.isLocal, 'Wyłącznie lokalne konta i przykładowe zamówienia.');
+
+const upcoming = (page: Page) => page.getByRole('navigation', { name: 'Widok biletów' })
+  .getByRole('button', { name: /^Nadchodzące i trwające\s+1$/ });
+
+async function checkPaidTicket(page: Page, code: string) {
+  await expect(page.getByRole('heading', { level: 1, name: 'Podgląd biletu' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Kod QR biletu' })).toBeVisible();
+  // Do komunikatów asercji nie przekazujemy wartości kodu.
+  await expect.poll(async () => (await page.getByRole('main').innerText()).includes(code)).toBe(true);
+}
 
 // Seed: wydarzenie „tickets” (bilety przez platformę, typ „Normalny” 30 zł) i opłacone zamówienie e2e_user.
 
@@ -30,20 +42,26 @@ test.describe('Bilety — kupujący', () => {
   });
 
   test('serwer blokuje zakup przy wyłączonej sprzedaży nawet z poprawnym koszykiem', async ({ api, seed }) => {
-    test.skip(!E2E.isLocal || simulation, 'Lokalna konfiguracja z wyłączoną sprzedażą');
+    test.skip(simulation, 'Lokalna konfiguracja z wyłączoną sprzedażą');
     const buyer = seed.users.user;
     const url = `/api/tickets/event/${seed.events.tickets.id}/`;
     const catalog = await api.get(url + 'types/');
     expect(catalog.checkout_enabled).toBe(false);
     expect(catalog.checkout_mode).toBe('disabled');
+    const type = catalog.ticket_types[0];
+    const cents = Math.round(Number(type.price) * 100);
+    expect(cents).toBe(3000);
+    expect(type.quantity_available).toBeGreaterThan(0);
     const response = await api.request.post(url + 'checkout/', {
       headers: { Authorization: `Bearer ${await api.token(buyer)}` },
       data: {
         email: buyer.email, first_name: buyer.firstName, last_name: buyer.lastName,
-        checkout_key: randomUUID(), items: [{ ticket_type_id: catalog.ticket_types[0].id, quantity: 1 }],
+        checkout_key: randomUUID(), expected_total_cents: cents,
+        items: [{ ticket_type_id: type.id, quantity: 1, expected_unit_price_cents: cents }],
       },
     });
     expect(response.status()).toBe(503);
+    expect((await response.json()).message).toBe('Zakup biletów jest tymczasowo wyłączony.');
     expect((await api.get(url + 'types/')).ticket_types[0].quantity_available)
       .toBe(catalog.ticket_types[0].quantity_available);
   });
@@ -55,7 +73,7 @@ test.describe('Bilety — kupujący', () => {
     await expect(success).toHaveCount(0);
 
     const number = 'TKT-E2E-PENDING';
-    await page.route(`**/api/tickets/order/${number}/`, route => route.fulfill({
+    await page.route(`**/api/tickets/order/${number}/?buyer=1`, route => route.fulfill({
       json: { order_number: number, event: seed.events.tickets, status: 'pending' },
     }));
     await page.goto(`/bilety/zakup/sukces?order_number=${number}`);
@@ -70,7 +88,8 @@ test.describe('Bilety — kupujący', () => {
 
   test('„Moje bilety” pokazuje opłacony bilet', async ({ page, seed }) => {
     await page.goto('/moje-bilety');
-    await expect(page.getByRole('button', { name: /^Nadchodzące 1/ })).toBeVisible();
+    await expect(upcoming(page)).toBeVisible();
+    await expect(upcoming(page)).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('heading', { level: 3, name: seed.events.tickets.title })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Pobierz bilet' })).toBeVisible();
 
@@ -80,9 +99,13 @@ test.describe('Bilety — kupujący', () => {
 
   test('strona wydarzenia prowadzi do posiadanego biletu', async ({ page, seed }) => {
     await page.goto(`/wydarzenia/${seed.events.tickets.slug}`);
-    await page.getByRole('link', { name: 'Zobacz bilet' }).click();
-    await expect(page).toHaveURL(/\/(bilety|moje-bilety)/);
-    await expect(page.getByText(seed.tickets.ticketCode).first()).toBeVisible();
+    await expect(page.getByText(/Ważne bilety ·/)).toContainText(/Ważne bilety ·\s*1$/);
+    await page.getByRole('link', { name: 'Otwórz moje bilety' }).click();
+    await expect(page).toHaveURL('/moje-bilety');
+    await expect(upcoming(page)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: seed.events.tickets.title })).toBeVisible();
+    await page.getByRole('link', { name: 'Szczegóły biletu' }).click();
+    await checkPaidTicket(page, seed.tickets.ticketCode);
   });
 
   test('historia pokazuje wykorzystanie biletu bez kodu QR', async ({ page, seed }) => {
@@ -104,14 +127,15 @@ test.describe('Bilety — kupujący', () => {
     await expect(page.getByRole('img', { name: 'Kod QR biletu' })).toHaveCount(0);
   });
 
-  test('błąd pobierania biletów nie udaje pustej historii', async ({ page }) => {
+  test('błąd pobierania biletów nie udaje pustej historii', async ({ page, seed }) => {
     await page.route('**/api/tickets/my/?history=1', route => route.fulfill({ status: 500, json: {} }));
     await page.goto('/moje-bilety');
     await expect(page.getByText('Nie udało się pobrać biletów.')).toBeVisible();
     await expect(page.getByText('Brak biletów', { exact: true })).toHaveCount(0);
     await page.unroute('**/api/tickets/my/?history=1');
     await page.getByRole('button', { name: 'Spróbuj ponownie' }).click();
-    await expect(page.getByRole('button', { name: /^Nadchodzące 1/ })).toBeVisible();
+    await expect(upcoming(page)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: seed.events.tickets.title })).toBeVisible();
   });
 
   test('anulowanie rezerwacji i kontrola oczekującej płatności', async ({ page, seed }) => {
@@ -137,8 +161,7 @@ test.describe('Bilety — kupujący', () => {
 
   test('podgląd biletu i szczegóły zamówienia', async ({ page, seed }) => {
     await page.goto(`/bilety/${seed.tickets.ticketCode}`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Podgląd biletu' })).toBeVisible();
-    await expect(page.getByText(seed.tickets.ticketCode).first()).toBeVisible();
+    await checkPaidTicket(page, seed.tickets.ticketCode);
 
     await page.goto(`/bilety/zamowienie/${seed.tickets.orderNumber}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Szczegóły zamówienia' })).toBeVisible();
@@ -176,36 +199,71 @@ test.describe('Bilety — dostęp', () => {
   test.describe('inny zalogowany użytkownik', () => {
     test.use({ storageState: storageStateFor('organizer') });
 
-    test('nie widzi cudzego biletu ani zamówienia', async ({ page, seed }) => {
+    test('nie widzi cudzego biletu ani zamówienia', async ({ page, seed, api }) => {
+      const headers = { Authorization: `Bearer ${await api.token(seed.users.organizer)}` };
+      const ticket = `/api/tickets/ticket/${seed.tickets.ticketCode}/`;
+      const order = `/api/tickets/order/${seed.tickets.orderNumber}/`;
+      const privateValues = [seed.tickets.ticketCode, seed.tickets.orderNumber, seed.users.user.email, seed.users.user.lastName];
+      const containsPrivateData = (text: string) => privateValues.some(value => text.includes(value));
+      for (const [url, status] of [[ticket, 403], [order, 403], [order + '?buyer=1', 404]] as const) {
+        const denied = await api.request.get(url, { headers });
+        expect(denied.status()).toBe(status);
+        expect(containsPrivateData(await denied.text())).toBe(false);
+      }
+      const main = page.getByRole('main');
       await page.goto(`/bilety/${seed.tickets.ticketCode}`);
-      await expect(page.getByRole('main').getByText('Nie znaleziono biletu.')).toBeVisible();
-      await expect(page.getByRole('main').getByText(seed.users.user.lastName)).toHaveCount(0);
+      await expect(main.getByText('Nie znaleziono biletu.')).toBeVisible();
+      expect(containsPrivateData(await main.innerText())).toBe(false);
+      await expect(main.getByRole('img', { name: 'Kod QR biletu' })).toHaveCount(0);
 
       await page.goto(`/bilety/zamowienie/${seed.tickets.orderNumber}`);
       await expect(page.getByRole('heading', { level: 1, name: 'Szczegóły zamówienia' })).toBeVisible();
+      await expect(main.getByRole('alert')).toContainText('Nie udało się pobrać zamówienia.');
       await expect(page.getByRole('link', { name: /Zgłoś zwrot|Zwróć zamówienie/ })).toHaveCount(0);
-      await expect(page.getByRole('main').getByText(seed.tickets.orderNumber)).toHaveCount(0);
+      expect(containsPrivateData(await main.innerText())).toBe(false);
+      await expect(main.getByRole('link', { name: 'Szczegóły biletu' })).toHaveCount(0);
     });
   });
 
-  test('API biletu wymaga zalogowania', async ({ api, seed }) => {
-    const response = await api.request.get(`/api/tickets/ticket/${seed.tickets.ticketCode}/`);
-    expect(response.status()).toBe(401);
+  test('API biletu i zamówienia wymaga zalogowania', async ({ api, seed }) => {
+    const ticket = `/api/tickets/ticket/${seed.tickets.ticketCode}/`;
+    const order = `/api/tickets/order/${seed.tickets.orderNumber}/`;
+    for (const url of [ticket, order, order + '?buyer=1']) {
+      const response = await api.request.get(url);
+      expect(response.status()).toBe(401);
+    }
   });
 });
 
 test.describe('Bilety — organizator', () => {
   test.use({ storageState: storageStateFor('organizer') });
 
-  test('podział kwot rozróżnia prowizję IK i szacunek przed wypłatą', async ({ page, seed }) => {
+  test('podział kwot odróżnia saldo brutto, prowizję IK i niepotwierdzoną wypłatę', async ({ page, seed }) => {
     const id = seed.events.tickets.id;
-    await page.route(`**/api/tickets/organizer/event/${id}/orders/`, route => route.fulfill({ json: {
-      total: 1, orders: [{ order_number: 'TKT-PLN', status: 'paid', subtotal: '200', total: '200',
-        service_fee: '0', platform_fee: '20', organizer_payout: '180', tickets: [] }],
+    const amounts = {
+      gross_cents: 20_000, refunded_cents: 0, after_refunds_cents: 20_000,
+      lost_dispute_cents: 0, after_disputes_cents: 20_000, fee_cents: 2_000,
+      charged_fee_cents: null, fee_returned_cents: null, stripe_cost_cents: null, stripe_refunded_cents: null,
+    };
+    await page.route(`**/api/tickets/organizer/event/${id}/orders/?page=1`, route => route.fulfill({ json: {
+      total: 1, page: 1, pages: 1, page_size: 25, event_title: seed.events.tickets.title,
+      settlement: { ...amounts, orders: 1, unchecked: 1, disputed: 0, in_progress: 0, review: 0 },
+      orders: [{ order_number: 'TKT-PLN', status: 'paid', subtotal: '200', total: '200',
+        created_at: '2026-12-01T10:00:00+01:00', service_fee: '0',
+        settlement: { ...amounts, review: false, disputed: false, in_progress: false, checked_at: null },
+        tickets: [{ id: 1, status: 'valid', ticket_type: { name: 'Normalny', price: '200.00' } }] }],
     } }));
     await page.goto(`/bilety/organizator/zarzadzaj/${id}/zamowienia`);
-    await expect(page.getByText('Prowizja IK').locator('..')).toContainText('20,00');
-    await expect(page.getByText('Szacowana kwota dla organizatora').locator('..')).toContainText('180,00');
+    const summary = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Rozliczenie sprzedaży' }) });
+    const amount = (name: string) => summary.getByText(name, { exact: true }).locator('..').locator('dd');
+    await expect(amount('Sprzedaż brutto')).toHaveText('200,00 zł');
+    await expect(amount('Saldo po zwrotach i sporach')).toHaveText('200,00 zł');
+    await expect(amount('Prowizja IK naliczona')).toHaveText('20,00 zł');
+    await expect(amount('Prowizja IK pobrana przez Stripe')).toHaveText('Do uzgodnienia');
+    await expect(amount('Opłaty Stripe za płatności')).toHaveText('Brak pełnych danych');
+    await expect(summary).toContainText('Saldo pokazujemy przed potrąceniem prowizji i kosztów płatności.');
+    await expect(page.getByText('Oczekuje na uzgodnienie ze Stripe.')).toBeVisible();
+    await expect(page.getByText(/180,00\s*zł/)).toHaveCount(0);
   });
 
   test('zarządzanie biletami pokazuje typ biletu i sprzedaż', async ({ page, seed }) => {
@@ -213,11 +271,36 @@ test.describe('Bilety — organizator', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Zarządzanie biletami' })).toBeVisible();
     await expect(page.getByText(seed.tickets.typeName, { exact: true })).toBeVisible();
     // Równoległy scenariusz symulacji na tym samym wydarzeniu może właśnie opłacać dwa bilety.
-    await expect(page.getByText(simulation ? /Sprzedane\s*[1-9]/ : /Sprzedane\s*1\b/).first()).toBeVisible();
+    const inventory = page.getByRole('region', { name: 'Dostępność biletów' });
+    const sold = inventory.getByText('Sprzedane', { exact: true }).locator('..').locator('dd');
+    await expect(sold).toHaveText(simulation ? /^[1-9]\d*$/ : '1');
 
-    await page.getByRole('link', { name: 'Zobacz zamówienia' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Zamówienia biletów' })).toBeVisible();
-    await expect(page.getByText(seed.tickets.orderNumber)).toBeVisible();
-    await expect(page.getByText(seed.tickets.ticketCode)).toBeVisible();
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'GET' &&
+        r.url().endsWith(`/api/tickets/organizer/event/${seed.events.tickets.id}/orders/?page=1`)),
+      page.getByRole('link', { name: 'Zobacz zamówienia' }).click(),
+    ]);
+    expect(response.status()).toBe(200);
+    const data = await response.json();
+    const order = data.orders.find((row: { order_number: string }) => row.order_number === seed.tickets.orderNumber);
+    expect(Boolean(order)).toBe(true);
+    expect(order.status).toBe('paid');
+    expect(order.tickets.length).toBe(1);
+    expect(order.tickets[0].ticket_type.name).toBe(seed.tickets.typeName);
+    expect(order.tickets[0].status).toBe('valid');
+    // Nawet właściciel wydarzenia nie powinien otrzymać kodu wejścia klienta z API.
+    const payload = JSON.stringify(data);
+    expect(/"(ticket_code|qr_code|attendee_email|attendee_name|email)"\s*:/.test(payload)).toBe(false);
+    expect(payload.includes(seed.tickets.ticketCode)).toBe(false);
+    expect(payload.includes(seed.users.user.email)).toBe(false);
+    await expect(page.getByRole('heading', { level: 1, name: 'Zamówienia i bilety' })).toBeVisible();
+    const main = page.getByRole('main');
+    await expect(main.getByRole('heading', { name: `Wszystkie zamówienia (${data.total})` })).toBeVisible();
+    await expect.poll(async () => (await main.innerText()).includes(seed.tickets.orderNumber)).toBe(true);
+    await expect(main.getByText(seed.tickets.typeName, { exact: true }).first()).toBeVisible();
+    await expect(main.getByText('Ważny', { exact: true }).first()).toBeVisible();
+    await expect(main.getByRole('img', { name: 'Kod QR biletu' })).toHaveCount(0);
+    expect((await main.innerHTML()).includes(seed.tickets.ticketCode)).toBe(false);
+    expect((await main.innerText()).includes(seed.users.user.email)).toBe(false);
   });
 });
