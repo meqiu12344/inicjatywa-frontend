@@ -182,7 +182,7 @@ body {
 }
 
 .ad-banner-label {
-  @apply absolute -top-4 left-0 text-[10px] font-medium uppercase tracking-widest text-slate-400 select-none;
+  @apply absolute -top-4 left-0 text-[10px] font-medium uppercase tracking-widest text-slate-600 select-none;
 }
 
 .ad-banner-content {
