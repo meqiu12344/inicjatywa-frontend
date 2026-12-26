@@ -51,6 +51,8 @@ interface EventRegistration {
 
 interface PromotionPurchase {
   id: number;
+  event_id?: number;
+  payment_status?: string;
   event_title: string;
   promotion_type: string;
   amount: string;
@@ -801,7 +803,14 @@ export default function ProfilePage() {
                       <tbody>
                         {purchaseHistory.map((purchase) => (
                           <tr key={purchase.id} className="border-b border-slate-200">
-                            <td className="py-3 px-4 text-slate-900">{purchase.event_title}</td>
+                            <td className="py-3 px-4 text-slate-900"><span>{purchase.event_title}</span>
+                              {purchase.event_id && purchase.status === 'expired' && purchase.payment_status === 'paid' && (
+                                <Link className="mt-1 block font-semibold text-sky-800 underline"
+                                  href={`/moje-wydarzenia/${purchase.event_id}/promuj?raport=${purchase.id}`}>
+                                  Wyniki promocji
+                                </Link>
+                              )}
+                            </td>
                             <td className="py-3 px-4 text-slate-700">{purchase.promotion_type}</td>
                             <td className="py-3 px-4 text-sky-700 font-medium">{purchase.amount} PLN</td>
                             <td className="py-3 px-4 text-slate-600 text-sm">

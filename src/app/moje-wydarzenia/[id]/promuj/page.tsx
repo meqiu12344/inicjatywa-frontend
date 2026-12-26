@@ -2,11 +2,12 @@
 
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { PromotionReport } from '@/components/events/PromotionReport';
 import { 
   ArrowLeft, Sparkles, Check, Crown, Medal, Star,
-  Clock, Eye, MousePointer, TrendingUp, Loader2
+  Clock, Loader2
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { apiClient, getErrorMessage } from '@/lib/api/client';
@@ -28,6 +29,7 @@ interface PromotionData {
   event_title: string;
   event_status: EventStatus;
   is_promoted: boolean;
+  report_promotion_id?: number | null;
   active_promotion: PromotionStatusData | null;
   promotion: PromotionStatusData | null;
   plans: PromotionPlan[];
@@ -37,21 +39,6 @@ interface PromotionData {
     price_difference: number;
     new_days: number;
   }[] | null;
-}
-
-interface PromotionStats {
-  promotion: {
-    level: string;
-    start_date: string;
-    end_date: string;
-    days_remaining: number;
-    is_expired: boolean;
-  };
-  stats: {
-    impressions: number;
-    clicks: number;
-    ctr: number;
-  };
 }
 
 const levelIcons = {
@@ -71,30 +58,23 @@ export default function PromoteEventPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const eventId = params.id as string;
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
 
   const { data: promoData, isLoading, error, refetch } = useQuery<PromotionData>({
-    queryKey: ['event-promotion', eventId],
+    queryKey: ['event-promotion', eventId, user?.id],
     queryFn: async () => {
       const response = await apiClient.get(`/events/${eventId}/promote/`);
       return response.data;
     },
-    enabled: isAuthenticated && !!eventId,
+    enabled: isAuthenticated && !!user?.id && !!eventId,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
     refetchInterval: 60000,
   });
 
-  const { data: stats } = useQuery<PromotionStats>({
-    queryKey: ['event-promotion-stats', eventId],
-    queryFn: async () => {
-      const response = await apiClient.get(`/events/${eventId}/promotion-stats/`);
-      return response.data;
-    },
-    enabled: isAuthenticated && !!eventId && promoData?.is_promoted === true,
-  });
+  const requestedReport = useSearchParams().get('raport');
 
   const promoteMutation = useMutation({
     mutationFn: async (level: string) => {
@@ -166,6 +146,10 @@ export default function PromoteEventPage() {
   );
 
   const hasActivePromotion = promoData.is_promoted && promoData.active_promotion;
+  const reportId = requestedReport !== null
+    ? Number(requestedReport)
+    : promoData.report_promotion_id ?? promoData.active_promotion?.promotion_id
+      ?? (promoData.promotion?.status === 'expired' ? promoData.promotion.promotion_id : undefined);
   const hasUpgradeOptions = hasActivePromotion && promoData.upgrade_options && promoData.upgrade_options.length > 0;
 
   return (
@@ -191,48 +175,9 @@ export default function PromoteEventPage() {
           <PromotionStatus promotion={promoData.promotion} eventStatus={promoData.event_status} />
         </div>
 
-        {/* Active Promotion Info */}
-        {hasActivePromotion && (
-          <div className={`mb-8 p-6 rounded-xl bg-gradient-to-r ${levelColors[promoData.active_promotion!.level as keyof typeof levelColors]} text-black`}>
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold">Statystyki promocji</h2>
-              <Link
-                href={`/moje-wydarzenia/${eventId}/statystyki`}
-                className="px-4 py-2 bg-white/20 hover:bg-white/30 rounded-lg text-sm font-medium"
-              >
-                Zobacz statystyki
-              </Link>
-            </div>
-            <p className="mt-3 text-sm">Dane z okresu tej promocji. Karta jest widoczna, gdy co najmniej połowa pozostaje na ekranie przez sekundę lub zostanie kliknięta. Widoczność i kliknięcia liczymy osobno, raz na 30 minut dla sesji lub konta. Wejścia w szczegóły są w statystykach wydarzenia.</p>
-
-            {/* Stats */}
-            {stats && (
-              <div className="grid grid-cols-3 gap-4 mt-6">
-                <div className="bg-white/10 rounded-lg p-4">
-                  <div className="flex items-center gap-2 text-black/70 text-sm mb-1">
-                    <Eye className="w-4 h-4" />
-                    Widoczne karty promocji
-                  </div>
-                  <p className="text-2xl font-bold">{stats.stats.impressions}</p>
-                </div>
-                <div className="bg-white/10 rounded-lg p-4">
-                  <div className="flex items-center gap-2 text-black/70 text-sm mb-1">
-                    <MousePointer className="w-4 h-4" />
-                    Kliknięcia kart
-                  </div>
-                  <p className="text-2xl font-bold">{stats.stats.clicks}</p>
-                </div>
-                <div className="bg-white/10 rounded-lg p-4">
-                  <div className="flex items-center gap-2 text-black/70 text-sm mb-1">
-                    <TrendingUp className="w-4 h-4" />
-                    CTR
-                  </div>
-                  <p className="text-2xl font-bold">{stats.stats.ctr}%</p>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        {user?.id && reportId && Number.isSafeInteger(reportId) && reportId > 0 ? (
+          <PromotionReport eventId={eventId} userId={user.id} promotionId={reportId} />
+        ) : null}
 
         {/* Upgrade Options — shown only when active promotion exists */}
         {hasUpgradeOptions && (
