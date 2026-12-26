@@ -81,7 +81,7 @@ export function Footer() {
                 href="https://www.facebook.com/inicjatywakatolicka"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-9 h-9 bg-slate-800 hover:bg-primary-600 rounded-lg flex items-center justify-center transition-colors"
+                className="w-9 h-9 bg-slate-800 hover:bg-primary-800 rounded-lg flex items-center justify-center transition-colors"
                 aria-label="Facebook"
               >
                 <Facebook className="w-4 h-4" />
@@ -90,7 +90,7 @@ export function Footer() {
                 href="https://www.instagram.com/inicjatywakatolicka/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-9 h-9 bg-slate-800 hover:bg-primary-600 rounded-lg flex items-center justify-center transition-colors"
+                className="w-9 h-9 bg-slate-800 hover:bg-primary-800 rounded-lg flex items-center justify-center transition-colors"
                 aria-label="Instagram"
               >
                 <Instagram className="w-4 h-4" />
@@ -99,14 +99,14 @@ export function Footer() {
                 href="https://www.youtube.com/@inicjatywakatolicka"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-9 h-9 bg-slate-800 hover:bg-primary-600 rounded-lg flex items-center justify-center transition-colors"
+                className="w-9 h-9 bg-slate-800 hover:bg-primary-800 rounded-lg flex items-center justify-center transition-colors"
                 aria-label="YouTube"
               >
                 <Youtube className="w-4 h-4" />
               </a>
               <a
                 href="mailto:media@inicjatywakatolicka.pl"
-                className="w-9 h-9 bg-slate-800 hover:bg-primary-600 rounded-lg flex items-center justify-center transition-colors"
+                className="w-9 h-9 bg-slate-800 hover:bg-primary-800 rounded-lg flex items-center justify-center transition-colors"
                 aria-label="Email"
               >
                 <Mail className="w-4 h-4" />
@@ -116,7 +116,7 @@ export function Footer() {
 
           {/* Links sections */}
           <div>
-            <h3 className="font-semibold text-white mb-4">Wydarzenia</h3>
+            <h2 className="font-semibold text-white mb-4">Wydarzenia</h2>
             <ul className="space-y-2">
               {footerLinks.wydarzenia.map((link) => (
                 <li key={link.name}>
@@ -133,7 +133,7 @@ export function Footer() {
           </div>
 
           <div>
-            <h3 className="font-semibold text-white mb-4">Informacje</h3>
+            <h2 className="font-semibold text-white mb-4">Informacje</h2>
             <ul className="space-y-2">
               {footerLinks.informacje.map((link) => (
                 <li key={link.name}>
@@ -160,7 +160,7 @@ export function Footer() {
           </div>
 
           <div>
-            <h3 className="font-semibold text-white mb-4">Dla organizatorów</h3>
+            <h2 className="font-semibold text-white mb-4">Dla organizatorów</h2>
             <ul className="space-y-2">
               {footerLinks.organizatorzy.map((link) => (
                 <li key={link.name}>
@@ -181,9 +181,9 @@ export function Footer() {
         <div className="mt-12 pt-8 border-t border-slate-800">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <h3 className="font-semibold text-white mb-1">
+              <h2 className="font-semibold text-white mb-1">
                 Bądź na bieżąco z wydarzeniami
-              </h3>
+              </h2>
               <p className="text-sm text-slate-400">
                 Zapisz się do newslettera i otrzymuj informacje o nadchodzących wydarzeniach.
               </p>
@@ -193,13 +193,14 @@ export function Footer() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                aria-label="Adres e-mail do newslettera"
                 placeholder="Twój adres email"
-                className="min-w-0 flex-1 px-4 py-2.5 bg-slate-800 border border-slate-700 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:border-primary-500"
+                className="min-w-0 flex-1 px-4 py-2.5 bg-slate-800 border border-slate-700 rounded-lg text-white placeholder:text-slate-400 focus:outline-none focus:border-primary-500"
               />
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="px-5 py-2.5 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white font-medium rounded-lg transition-colors"
+                className="px-5 py-2.5 bg-primary-700 hover:bg-primary-800 disabled:opacity-50 text-white font-medium rounded-lg transition-colors"
               >
                 {isSubmitting ? '...' : 'Zapisz się'}
               </button>
@@ -208,7 +209,7 @@ export function Footer() {
         </div>
 
         {/* Copyright */}
-        <div className="mt-8 pt-8 border-t border-slate-800 text-center text-sm text-slate-500">
+        <div className="mt-8 pt-8 border-t border-slate-800 text-center text-sm text-slate-400">
           <p>
             © {new Date().getFullYear()} Wydarzenia Katolickie. Wszelkie prawa zastrzeżone.
           </p>

@@ -104,24 +104,20 @@ function StarRatingInput({
   const [hoverValue, setHoverValue] = useState(0);
 
   return (
-    <div className="flex flex-row-reverse justify-end gap-1">
-      {[5, 4, 3, 2, 1].map((star) => (
-        <button
-          key={star}
-          type="button"
-          className="p-1 transition-colors"
+    <div className="flex">
+      {[1, 2, 3, 4, 5].map(star => (
+        <label key={star}
+          className="flex size-11 min-w-0 cursor-pointer items-center justify-center"
           onMouseEnter={() => setHoverValue(star)}
           onMouseLeave={() => setHoverValue(0)}
-          onClick={() => onChange(star)}
         >
-          <Star
-            className={`w-8 h-8 ${
-              (hoverValue || value) >= star
-                ? 'text-yellow-400 fill-yellow-400'
-                : 'text-gray-300'
-            } transition-colors`}
-          />
-        </button>
+          <input type="radio" name="rating" value={star} checked={value === star}
+            aria-label={`Ocena ${star} z 5`} required onChange={() => onChange(star)}
+            className="peer sr-only" />
+          <Star aria-hidden className={`size-8 rounded transition-colors peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-blue-800 ${
+            (hoverValue || value) >= star ? 'text-amber-700 fill-yellow-400' : 'text-gray-500'
+          }`} />
+        </label>
       ))}
     </div>
   );
@@ -136,7 +132,7 @@ function StarRating({ rating, size = 'md' }: { rating: number; size?: 'sm' | 'md
   };
 
   return (
-    <div className="flex gap-0.5">
+    <div role="img" aria-label={`Ocena ${rating.toLocaleString('pl-PL')} z 5`} className="flex gap-0.5">
       {[1, 2, 3, 4, 5].map((star) => (
         <Star
           key={star}
@@ -223,9 +219,9 @@ function ReviewItem({
             {initials}
           </div>
           <div>
-            <h5 className="font-medium text-gray-900">
+            <h3 className="font-medium text-gray-900">
               {review.user.first_name} {review.user.last_name.charAt(0)}.
-            </h5>
+            </h3>
             <span className="text-sm text-gray-500">
               {compactEventDate(review.created_at)}
             </span>
@@ -278,6 +274,7 @@ function ReviewItem({
           {showResponseForm ? (
             <div className="space-y-3">
               <textarea
+                aria-label="Odpowiedź na opinię"
                 value={responseText}
                 onChange={(e) => setResponseText(e.target.value)}
                 placeholder="Napisz odpowiedź na tę opinię..."
@@ -379,6 +376,7 @@ function Pagination({
         ) : (
           <button
             key={page}
+            aria-label={`Strona ${page}`}
             aria-current={page === currentPage ? 'page' : undefined}
             onClick={() => onPageChange(page)}
             className={`min-w-[36px] h-9 px-3 rounded-lg text-sm font-medium transition-colors ${
@@ -518,6 +516,9 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
 
   const handlePageChange = useCallback((page: number) => {
     router.push(`/organizatorzy/${slug}?review_page=${page}#opinie`, { scroll: false });
+    const section = document.getElementById('opinie');
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView();
   }, [router, slug]);
 
   const handleSubmitReview = (e: React.FormEvent) => {
@@ -728,13 +729,13 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
       <div className="container mx-auto px-4 py-8">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Sidebar (Left Column) */}
-          <aside className="lg:col-span-1 space-y-6">
+          <aside aria-label="Informacje o organizatorze" className="lg:col-span-1 space-y-6">
             {/* About Card */}
             <div className="bg-white rounded-xl shadow-sm p-6">
-              <h3 className="flex items-center gap-2 text-lg font-semibold text-blue-900 mb-4">
+              <h2 className="flex items-center gap-2 text-lg font-semibold text-blue-900 mb-4">
                 <MessageCircle className="w-5 h-5" />
                 O organizatorze
-              </h3>
+              </h2>
               <div className="prose prose-gray prose-sm max-w-none">
                 <p className="text-gray-600 whitespace-pre-line leading-relaxed">
                   {organizer.description || 'Brak opisu.'}
@@ -745,10 +746,10 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
             {/* Contact Card */}
             {(organizer.email || organizer.phone || organizer.website) && (
               <div className="bg-white rounded-xl shadow-sm p-6">
-                <h3 className="flex items-center gap-2 text-lg font-semibold text-blue-900 mb-4">
+                <h2 className="flex items-center gap-2 text-lg font-semibold text-blue-900 mb-4">
                   <Phone className="w-5 h-5" />
                   Kontakt
-                </h3>
+                </h2>
                 <ul className="space-y-3">
                   {organizer.email && (
                     <li>
@@ -796,10 +797,10 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
             {/* Categories Card */}
             {organizer.categories && organizer.categories.length > 0 && (
               <div className="bg-white rounded-xl shadow-sm p-6">
-                <h3 className="flex items-center gap-2 text-lg font-semibold text-blue-900 mb-4">
+                <h2 className="flex items-center gap-2 text-lg font-semibold text-blue-900 mb-4">
                   <Tag className="w-5 h-5" />
                   Rodzaje wydarzeń
-                </h3>
+                </h2>
                 <div className="flex flex-wrap gap-2">
                   {organizer.categories.map((category) => category.slug ? (
                     <Link
@@ -833,9 +834,9 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
           </aside>
 
           {/* Main Content (Right Column) */}
-          <main className="lg:col-span-2 space-y-6">
+          <div className="lg:col-span-2 space-y-6">
             {/* Upcoming Events Section */}
-            <section id="nadchodzace" aria-label="Nadchodzące wydarzenia" className="bg-white rounded-xl shadow-sm p-6 scroll-mt-24">
+            <section id="nadchodzace" tabIndex={-1} aria-label="Nadchodzące wydarzenia" className="bg-white rounded-xl shadow-sm p-6 scroll-mt-24">
               <div className="flex items-center justify-between mb-6">
                 <h2 className="flex items-center gap-2 text-xl font-semibold text-blue-900">
                   <Calendar className="w-6 h-6" />
@@ -892,9 +893,9 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
                             </span>
                           )}
                         </div>
-                        <h4 className="font-semibold text-gray-900 line-clamp-2 group-hover:text-blue-600 transition-colors">
+                        <h3 className="font-semibold text-gray-900 line-clamp-2 group-hover:text-blue-600 transition-colors">
                           {event.title}
-                        </h4>
+                        </h3>
                         <div className="flex items-center gap-4 mt-2 text-sm text-gray-500">
                           {(event.recurrence_label || !event.start_time_unknown) && (
                             <span className="flex items-center gap-1">
@@ -942,14 +943,16 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
                   totalPages={Math.ceil((eventsData?.count ?? organizer.upcoming_count) / eventPageSize)}
                   onPageChange={page => {
                     setEventPage(page);
-                    document.getElementById('nadchodzace')?.scrollIntoView();
+                    const section = document.getElementById('nadchodzace');
+                    section?.focus({ preventScroll: true });
+                    section?.scrollIntoView();
                   }}
                 />
               </nav>
             </section>
 
             {/* Reviews Section */}
-            <section id="opinie" className="bg-white rounded-xl shadow-sm p-6">
+            <section id="opinie" tabIndex={-1} aria-label="Opinie o organizatorze" className="scroll-mt-24 bg-white rounded-xl shadow-sm p-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                 <h2 className="flex items-center gap-2 text-xl font-semibold text-blue-900">
                   <Star className="w-6 h-6" />
@@ -979,17 +982,15 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
               {isAuthenticated ? (
                 canAddReview ? (
                   <div className="bg-gray-50 rounded-xl p-6 mb-6">
-                    <h4 className="flex items-center gap-2 font-semibold text-blue-900 mb-4">
+                    <h3 className="flex items-center gap-2 font-semibold text-blue-900 mb-4">
                       <Edit className="w-5 h-5" />
                       Dodaj swoją opinię
-                    </h4>
+                    </h3>
                     <form onSubmit={handleSubmitReview}>
-                      <div className="mb-4">
-                        <label className="block text-sm font-medium text-gray-700 mb-2">
-                          Twoja ocena:
-                        </label>
+                      <fieldset className="mb-4 min-w-0">
+                        <legend className="mb-2 text-sm font-medium text-gray-700">Twoja ocena</legend>
                         <StarRatingInput value={rating} onChange={setRating} />
-                      </div>
+                      </fieldset>
                       <div className="mb-4">
                         <label htmlFor="comment" className="block text-sm font-medium text-gray-700 mb-2">
                           Twoja opinia:
@@ -1082,11 +1083,13 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
                   </div>
                   
                   {reviewsData && reviewsData.total_pages > 1 && (
-                    <Pagination
-                      currentPage={reviewsData.current_page}
-                      totalPages={reviewsData.total_pages}
-                      onPageChange={handlePageChange}
-                    />
+                    <nav aria-label="Strony opinii">
+                      <Pagination
+                        currentPage={reviewsData.current_page}
+                        totalPages={reviewsData.total_pages}
+                        onPageChange={handlePageChange}
+                      />
+                    </nav>
                   )}
                 </>
               ) : (
@@ -1099,7 +1102,7 @@ export default function OrganizerProfilePage({ initialOrganizer, initialEvents, 
                 </div>
               )}
             </section>
-          </main>
+          </div>
         </div>
       </div>
     </div>

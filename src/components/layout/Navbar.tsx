@@ -132,8 +132,8 @@ export function Navbar() {
   const unread = isAuthenticated && !isLoading ? initiative?.unread ?? 0 : 0;
 
   return (
-    <header className="sticky top-0 z-[1001] bg-white/95 min-[900px]:backdrop-blur-sm border-b border-slate-200">
-      <nav className="max-w-7xl 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 2xl:px-12">
+    <header className="sticky top-0 z-[1001] bg-white border-b border-slate-200">
+      <nav aria-label="Nawigacja główna" className="max-w-7xl 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 2xl:px-12">
         <div className="flex items-center justify-between h-[var(--ik-nav-height)]">
           {/* Logo */}
           <Link href="/" className="flex items-center shrink-0 transition-transform duration-200 hover:opacity-90 active:scale-95">
@@ -155,7 +155,7 @@ export function Navbar() {
                 href={item.href}
                 prefetch={item.prefetch}
                 aria-current={pathname === item.href ? 'page' : undefined}
-                className="px-2 xl:px-4 py-3 text-sm font-medium text-slate-600 hover:text-primary-600 hover:bg-primary-50 aria-[current=page]:bg-primary-50 aria-[current=page]:text-primary-700 rounded-lg transition-colors"
+                className="px-2 xl:px-4 py-3 text-sm font-medium text-slate-600 hover:text-primary-700 hover:bg-primary-50 aria-[current=page]:bg-primary-50 aria-[current=page]:text-primary-700 rounded-lg transition-colors"
               >
                 {item.name}
               </Link>
@@ -235,7 +235,7 @@ export function Navbar() {
                     className="flex items-center gap-2 p-2 hover:bg-slate-100 rounded-lg transition-colors"
                   >
                     <div className="relative w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center">
-                      <User className="w-4 h-4 text-primary-600" />
+                      <User className="w-4 h-4 text-primary-700" />
                       {unread > 0 && (
                         <span
                           className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-white bg-rose-600"
@@ -270,7 +270,7 @@ export function Navbar() {
                     {!isOrganizer && (
                       <Link
                         href="/zostan-organizatorem"
-                        className="block px-4 py-2 text-sm text-primary-600 hover:bg-primary-50"
+                        className="block px-4 py-2 text-sm text-primary-700 hover:bg-primary-50"
                       >
                         Zostań organizatorem
                       </Link>
@@ -280,7 +280,7 @@ export function Navbar() {
                         <hr className="my-1 border-slate-200" />
                         <Link
                           href="/admin"
-                          className="block px-4 py-2 text-sm text-orange-600 hover:bg-orange-50"
+                          className="block px-4 py-2 text-sm text-orange-700 hover:bg-orange-50"
                         >
                           Panel admina
                         </Link>
@@ -289,7 +289,7 @@ export function Navbar() {
                     <hr className="my-1 border-slate-200" />
                     <button
                       onClick={() => logout()}
-                      className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50"
+                      className="w-full text-left px-4 py-2 text-sm text-red-700 hover:bg-red-50"
                     >
                       Wyloguj się
                     </button>
@@ -377,7 +377,7 @@ export function Navbar() {
                 <Link
                   href="/wydarzenia/dodaj"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-3 px-4 py-3 text-base font-medium text-primary-600 hover:bg-primary-50 rounded-lg"
+                  className="flex items-center gap-3 px-4 py-3 text-base font-medium text-primary-700 hover:bg-primary-50 rounded-lg"
                 >
                   <Plus className="w-5 h-5" />
                   Dodaj wydarzenie
@@ -406,7 +406,7 @@ export function Navbar() {
                 <Link
                   href="/zostan-organizatorem"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="block px-4 py-3 text-base text-primary-600 hover:bg-primary-50 rounded-lg"
+                  className="block px-4 py-3 text-base text-primary-700 hover:bg-primary-50 rounded-lg"
                 >
                   Zostań organizatorem
                 </Link>
@@ -416,7 +416,7 @@ export function Navbar() {
                   <Link
                     href="/admin/wnioski-organizatorow"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center justify-between gap-3 px-4 py-3 text-base text-orange-600 hover:bg-orange-50 rounded-lg"
+                    className="flex items-center justify-between gap-3 px-4 py-3 text-base text-orange-700 hover:bg-orange-50 rounded-lg"
                   >
                     Nowe wnioski
                     {adminNotifications.pending_count > 0 && (
@@ -428,7 +428,7 @@ export function Navbar() {
                   <Link
                     href="/admin/wydarzenia"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center justify-between gap-3 px-4 py-3 text-base text-orange-600 hover:bg-orange-50 rounded-lg"
+                    className="flex items-center justify-between gap-3 px-4 py-3 text-base text-orange-700 hover:bg-orange-50 rounded-lg"
                   >
                     Wydarzenia do zatwierdzenia
                     {pendingEventNotifications.pending_count > 0 && (
@@ -440,7 +440,7 @@ export function Navbar() {
                   <Link
                     href="/admin"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="block px-4 py-3 text-base text-orange-600 hover:bg-orange-50 rounded-lg"
+                    className="block px-4 py-3 text-base text-orange-700 hover:bg-orange-50 rounded-lg"
                   >
                     Panel admina
                   </Link>
@@ -451,7 +451,7 @@ export function Navbar() {
                   logout();
                   setMobileMenuOpen(false);
                 }}
-                className="w-full text-left px-4 py-3 text-base text-red-600 hover:bg-red-50 rounded-lg"
+                className="w-full text-left px-4 py-3 text-base text-red-700 hover:bg-red-50 rounded-lg"
               >
                 Wyloguj się
               </button>
