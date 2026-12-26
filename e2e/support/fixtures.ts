@@ -87,7 +87,7 @@ export async function loginViaUi(page: Page, { email, password }: Credentials, r
   await page.goto(redirect ? `/logowanie?redirect=${encodeURIComponent(redirect)}` : '/logowanie');
   const submit = page.getByRole('button', { name: 'Zaloguj się' });
   await waitForHydration(submit);
-  await page.getByLabel('Email lub nazwa użytkownika').fill(email);
+  await page.getByLabel('E-mail lub nazwa użytkownika').fill(email);
   await page.getByLabel('Hasło', { exact: true }).fill(password);
   await submit.click();
   // Pod obciążeniem (kilka workerów, jeden proces runserver) przejście po logowaniu bywa wolne.
