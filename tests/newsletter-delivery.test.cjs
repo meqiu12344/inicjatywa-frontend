@@ -67,7 +67,7 @@ test('odświeżona historia ma pierwszeństwo przed historycznym wynikiem ponowi
 });
 
 test('odrzucone sprawdzenie wcześniejszej próby nie odblokowuje nowej wysyłki', async () => {
-  for (const request of [{ title: 'Zapowiedź', content: '<p>Koncert</p>' }, { retry_id: partial.id }]) {
+  for (const request of [{ title: 'Zapowiedź', content: '<p>Koncert</p>' }, { retry_id: partial.id }, { draft_id: sent.id, version: 'a'.repeat(64) }]) {
     const calls = [];
     const mutation = { isError: false };
     const { useNewsletterSend } = load(mutation, {

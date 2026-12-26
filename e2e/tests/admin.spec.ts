@@ -115,7 +115,7 @@ test.describe('Panel admina', () => {
       await page.keyboard.type('Treść szkicu przygotowanego w teście E2E.');
       await page.getByRole('button', { name: 'Podgląd' }).click();
       await expect(page.getByRole('heading', { name: title })).toBeVisible();
-      await expect(page.getByText('Treść szkicu przygotowanego w teście E2E.')).toBeVisible();
+      await expect(page.frameLocator('iframe[title="Podgląd treści newslettera"]').getByText('Treść szkicu przygotowanego w teście E2E.')).toBeVisible();
       await page.getByRole('button', { name: 'Edycja' }).click();
       await page.getByRole('button', { name: 'Zapisz szkic' }).click();
       await expect(page.getByText('Zapisano szkic')).toBeVisible();
