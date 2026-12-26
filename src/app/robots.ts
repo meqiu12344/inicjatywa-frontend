@@ -1,11 +1,12 @@
 import type { MetadataRoute } from 'next';
-import { IS_TEST_ENV } from '@/lib/env';
+import { getSiteUrl, IS_TEST_ENV } from '@/lib/env';
 
 export default function robots(): MetadataRoute.Robots {
   if (IS_TEST_ENV) {
     return { rules: { userAgent: '*', disallow: '/' } };
   }
   return {
+    sitemap: getSiteUrl() + '/sitemap.xml',
     rules: {
       userAgent: '*',
       allow: '/',

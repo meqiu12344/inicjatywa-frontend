@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { LightPage, account, light } from '@/components/account/LightPage';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -5,15 +6,26 @@ import { ArrowLeft } from 'lucide-react';
 import { newsletterApi, NewsletterApiError, NEWSLETTER_ARCHIVE_PATH } from '@/lib/api/newsletter';
 import { NewsletterDate } from '@/components/newsletter/NewsletterArchiveList';
 
-export const metadata = { title: 'Newsletter — Archiwum Inicjatywy Katolickiej' };
+type Props = { params: Promise<{ id: string }> };
 
-export default async function ArchivedNewsletterPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+const getIssue = cache(async (id: string) => {
   if (!/^\d+$/.test(id) || Number(id) < 1 || !Number.isSafeInteger(Number(id))) notFound();
-  const newsletter = await newsletterApi.detail(id).catch(error => {
+  return newsletterApi.detail(id).catch(error => {
     if (error instanceof NewsletterApiError && error.status === 404) notFound();
     throw error;
   });
+});
+
+export async function generateMetadata({ params }: Props) {
+  const issue = await getIssue((await params).id);
+  return {
+    title: issue.title + ' – newsletter',
+    description: 'Przeczytaj wydanie „' + issue.title + '” w archiwum newslettera Inicjatywy Katolickiej.',
+  };
+}
+
+export default async function ArchivedNewsletterPage({ params }: Props) {
+  const newsletter = await getIssue((await params).id);
 
   return (
     <LightPage

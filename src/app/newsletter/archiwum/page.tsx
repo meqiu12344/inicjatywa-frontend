@@ -5,7 +5,10 @@ import { ArrowLeft, ArrowRight, Mail } from 'lucide-react';
 import { newsletterApi, NewsletterApiError, NEWSLETTER_ARCHIVE_PATH } from '@/lib/api/newsletter';
 import { NewsletterArchiveList } from '@/components/newsletter/NewsletterArchiveList';
 
-export const metadata = { title: 'Archiwum newsletterów — Inicjatywa Katolicka' };
+export const metadata = {
+  title: 'Archiwum newslettera',
+  description: 'Przeczytaj wcześniejsze wydania newslettera i wróć do polecanych wydarzeń, ogłoszeń i inicjatyw.',
+};
 
 export default async function NewsletterArchivePage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const { page: rawPage = '1' } = await searchParams;
