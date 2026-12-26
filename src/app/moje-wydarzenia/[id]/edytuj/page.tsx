@@ -34,6 +34,8 @@ import {
   shouldAutoReopen,
   getEffectiveStatus
 } from '@/lib/eventUtils';
+import { foreignCountry, selectedPoint, venueFields, venuePatch, type VenueFields } from '@/lib/eventLocation';
+import { VenueCoordinates, VenueCountry } from '@/components/events/VenueFields';
 import { OrganizerEventStatus } from '@/components/events/OrganizerEventStatus';
 import { EditTicketPanel, TicketStripeRequirement, useTicketStripeStatus } from '@/components/events/TicketStripeRequirement';
 import { LOCATION_TYPE_ICONS } from '@/components/events/locationTypeIcons';
@@ -44,7 +46,7 @@ import { DEFAULT_IK_CARD_VARIANT, EventGraphicPicker } from '@/components/events
 
 const CKEditorWrapper = dynamic(() => import('@/components/CKEditorWrapper'), { ssr: false });
 
-interface EditEventFormData {
+interface EditEventFormData extends VenueFields {
   title: string;
   description: string;
   event_type: EventType;
@@ -62,12 +64,6 @@ interface EditEventFormData {
   recurrence_weekdays: number[];
   location_type: LocationType;
   online_link: string;
-  location_address: string;
-  location_city: string;
-  location_postal_code: string;
-  location_region: string;
-  location_lat: number | null;
-  location_lng: number | null;
   ticket_price: number | null;
   ticket_url: string;
   participant_limit: number | null;
@@ -89,8 +85,6 @@ export default function EditEventPage({ params }: Props) {
   const [activeTab, setActiveTab] = useState<'basic' | 'tickets' | 'stats'>('basic');
   const [description, setDescription] = useState('');
   const [signupUrl, setSignupUrl] = useState('');
-  const [locationType, setLocationType] = useState<'poland' | 'foreign'>('poland');
-  const [showManualCoords, setShowManualCoords] = useState(false);
   const [locationQuery, setLocationQuery] = useState('');
   const [locationResults, setLocationResults] = useState<any[]>([]);
   const [isSearchingLocation, setIsSearchingLocation] = useState(false);
@@ -174,12 +168,7 @@ export default function EditEventPage({ params }: Props) {
       recurrence_weekdays: [],
       location_type: 'onsite',
       online_link: '',
-      location_address: '',
-      location_city: '',
-      location_postal_code: '',
-      location_region: '',
-      location_lat: null,
-      location_lng: null,
+      ...venueFields(),
       ticket_price: null,
       ticket_url: '',
       participant_limit: null,
@@ -192,6 +181,7 @@ export default function EditEventPage({ params }: Props) {
   const watchEventType = watch('event_type');
   const watchRecurrence = watch('recurrence');
   const watchRecurrenceWeekdays = watch('recurrence_weekdays');
+  const locationType = watch('location_country')?.toUpperCase() === 'PL' ? 'poland' : 'foreign';
   const watchLocationType = watch('location_type');
   const watchOnlineEvent = needsOnlineLink(watchLocationType);
   const watchNeedsVenue = needsVenue(watchLocationType);
@@ -291,25 +281,18 @@ export default function EditEventPage({ params }: Props) {
     const availableToTime = typeof rawAvailableTo === 'string' && rawAvailableTo.includes('T')
       ? rawAvailableTo.slice(11, 16)
       : (typeof (event as any).available_to_time === 'string' ? (event as any).available_to_time : '');
-    const country = event.location?.country?.toLowerCase();
-    const isPoland = !country || ['pl', 'poland', 'polska'].includes(country);
     const registration = acceptsRegistration(event.event_type)
       ? splitRegistration(event.description || '')
       : { description: event.description, url: '' };
     setDescription(registration.description);
     setSignupUrl(registration.url);
-    setLocationType(isPoland ? 'poland' : 'foreign');
     // Podgląd zapisanego plakatu; Karta IK ma własny podgląd generowany z danych wydarzenia.
     setGraphicType(event.graphic_type ?? 'poster');
     setIkCardVariant(event.ik_card_variant || DEFAULT_IK_CARD_VARIANT);
     if (event.image && event.graphic_type !== 'ik_card') {
       setImagePreview(event.image);
     }
-    if (event.location?.address || event.location?.city) {
-      setLocationQuery(
-        [event.location?.address, event.location?.city].filter(Boolean).join(', ')
-      );
-    }
+    setLocationQuery('');
     reset({
       title: event.title,
       description: registration.description,
@@ -329,12 +312,7 @@ export default function EditEventPage({ params }: Props) {
       recurrence_weekdays: event.recurrence_weekdays ?? [],
       location_type: getLocationType(event),
       online_link: event.online_link || '',
-      location_address: event.location?.address || '',
-      location_city: event.location?.city || '',
-      location_postal_code: event.location?.postal_code || '',
-      location_region: event.location?.region || '',
-      location_lat: event.location?.latitude ?? null,
-      location_lng: event.location?.longitude ?? null,
+      ...venueFields(event.location),
       ticket_price: event.ticket_price !== undefined && event.ticket_price !== null ? Number(event.ticket_price) : null,
       ticket_url: event.ticket_url || '',
       participant_limit: event.participant_limit || null,
@@ -489,16 +467,16 @@ export default function EditEventPage({ params }: Props) {
     const street = [address.road, address.house_number].filter(Boolean).join(' ');
     const postal = address.postcode || '';
     const region = address.state || '';
-    const parsedLat = item.lat !== undefined ? parseFloat(item.lat) : NaN;
-    const parsedLng = item.lon !== undefined ? parseFloat(item.lon) : NaN;
+    const { lat, lng } = selectedPoint(item);
 
     setValue('location_address', street);
     setValue('location_city', city);
     setValue('location_postal_code', postal);
     setValue('location_region', region);
-    if (Number.isFinite(parsedLat)) setValue('location_lat', parsedLat);
-    if (Number.isFinite(parsedLng)) setValue('location_lng', parsedLng);
-    setLocationQuery(item.display_name || `${street}, ${city}`);
+    if (address.country_code) setValue('location_country', address.country_code.toUpperCase());
+    setValue('location_lat', lat);
+    setValue('location_lng', lng);
+    setLocationQuery('');
     setLocationResults([]);
   };
 
@@ -570,14 +548,7 @@ export default function EditEventPage({ params }: Props) {
         location_type: data.location_type,
         online_event: needsOnlineLink(data.location_type),
         online_link: needsOnlineLink(data.location_type) ? (data.online_link || undefined) : undefined,
-        location: needsVenue(data.location_type) ? {
-          address: data.location_address || undefined,
-          city: data.location_city,
-          postal_code: data.location_postal_code || undefined,
-          region: data.location_region || undefined,
-          latitude: data.location_lat ?? undefined,
-          longitude: data.location_lng ?? undefined,
-        } : undefined,
+        location: needsVenue(data.location_type) ? venuePatch(data) : undefined,
         ...externalTicketPatch(event?.event_type, data),
         // Brak miejsc można oznaczyć ręcznie bez kasowania limitu uczestników.
         participant_limit: data.participant_limit || null,
@@ -880,7 +851,7 @@ export default function EditEventPage({ params }: Props) {
                       <div className="flex gap-3">
                         <button
                           type="button"
-                          onClick={() => setLocationType('poland')}
+                          onClick={() => setValue('location_country', 'PL')}
                           className={`flex items-center gap-2 px-4 py-2 rounded-lg border ${
                             locationType === 'poland'
                               ? 'border-primary-500 bg-primary-50 text-primary-700'
@@ -892,7 +863,7 @@ export default function EditEventPage({ params }: Props) {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setLocationType('foreign')}
+                          onClick={() => setValue('location_country', foreignCountry(event?.location))}
                           className={`flex items-center gap-2 px-4 py-2 rounded-lg border ${
                             locationType === 'foreign'
                               ? 'border-primary-500 bg-primary-50 text-primary-700'
@@ -904,6 +875,7 @@ export default function EditEventPage({ params }: Props) {
                         </button>
                       </div>
 
+                      {locationType === 'foreign' && <VenueCountry field={register('location_country')} />}
                       <div className="relative">
                         <label className="block text-sm font-medium text-gray-700 mb-2">Wyszukaj adres</label>
                         <input
@@ -1049,82 +1021,14 @@ export default function EditEventPage({ params }: Props) {
                         </div>
                       </div>
 
-                      {/* Ręczne współrzędne – gdy adresu nie da się znaleźć na mapie */}
-                      <div className="mt-4">
-                        <button
-                          type="button"
-                          onClick={() => setShowManualCoords((v) => !v)}
-                          className="text-sm text-primary-600 hover:text-primary-700 underline"
-                        >
-                          {showManualCoords
-                            ? 'Ukryj ręczne współrzędne'
-                            : 'Nie możesz znaleźć adresu? Wpisz współrzędne ręcznie'}
-                        </button>
-
-                        {showManualCoords && (
-                          <div className="mt-3 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-                            <p className="text-sm text-gray-600 mb-3">
-                              Otwórz miejsce w Mapach Google, kliknij na nim prawym przyciskiem
-                              i wybierz współrzędne, aby je skopiować, a następnie wklej je poniżej
-                              (np. <span className="font-mono">49.6210, 20.2540</span>).
-                            </p>
-
-                            <div className="mb-3">
-                              <label className="block text-sm font-medium text-gray-700 mb-2">
-                                Wklej współrzędne z Map Google
-                              </label>
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                className="input w-full"
-                                placeholder="np. 49.6210, 20.2540"
-                                onChange={(e) => {
-                                  const match = e.target.value.match(
-                                    /(-?\d{1,3}(?:[.,]\d+)?)\s*[,; ]\s*(-?\d{1,3}(?:[.,]\d+)?)/
-                                  );
-                                  if (match) {
-                                    const lat = parseFloat(match[1].replace(',', '.'));
-                                    const lng = parseFloat(match[2].replace(',', '.'));
-                                    if (Number.isFinite(lat)) setValue('location_lat', lat);
-                                    if (Number.isFinite(lng)) setValue('location_lng', lng);
-                                  }
-                                }}
-                              />
-                            </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                              <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-2">
-                                  Szerokość (latitude)
-                                </label>
-                                <input
-                                  type="number"
-                                  step="any"
-                                  {...register('location_lat', { valueAsNumber: true })}
-                                  className="input w-full"
-                                  placeholder="np. 49.6210"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-2">
-                                  Długość (longitude)
-                                </label>
-                                <input
-                                  type="number"
-                                  step="any"
-                                  {...register('location_lng', { valueAsNumber: true })}
-                                  className="input w-full"
-                                  placeholder="np. 20.2540"
-                                />
-                              </div>
-                            </div>
-                            <p className="text-xs text-gray-500 mt-2">
-                              Współrzędne są opcjonalne – pomagają dokładnie pokazać wydarzenie
-                              na mapie, gdy adres nie zostanie rozpoznany automatycznie.
-                            </p>
-                          </div>
-                        )}
-                      </div>
+                      <VenueCoordinates
+                        latitude={register('location_lat', { valueAsNumber: true })}
+                        longitude={register('location_lng', { valueAsNumber: true })}
+                        onPoint={(lat, lng) => {
+                          setValue('location_lat', lat);
+                          setValue('location_lng', lng);
+                        }}
+                      />
                     </div>
                   )}
 

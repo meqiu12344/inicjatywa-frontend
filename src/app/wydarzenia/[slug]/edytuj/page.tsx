@@ -23,12 +23,14 @@ import { getBackendUrl, getPublicApiBaseUrl } from '@/lib/env';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 import { LOCATION_TYPE_CHOICES, buildEventEnd, buildEventStart, getLocationType, getLocationTypeLabel, externalTicketPatch, needsOnlineLink, needsVenue } from '@/lib/eventUtils';
+import { foreignCountry, selectedPoint, venueFields, venuePatch, type VenueFields } from '@/lib/eventLocation';
+import { VenueCoordinates, VenueCountry } from '@/components/events/VenueFields';
 import { LOCATION_TYPE_ICONS } from '@/components/events/locationTypeIcons';
 import { ClassificationChoice, ClassificationField, Event, EventType, GraphicType, LocationType, RecurrenceRule } from '@/types';
 import { RecurrenceFields } from '@/components/events/RecurrenceFields';
 import { DEFAULT_IK_CARD_VARIANT, EventGraphicPicker } from '@/components/events/EventGraphicPicker';
 
-interface EventFormData {
+interface EventFormData extends VenueFields {
   title: string;
   description: string;
   event_type: EventType;
@@ -43,10 +45,6 @@ interface EventFormData {
   available_from_time: string;
   available_to_date: string;
   available_to_time: string;
-  location_address: string;
-  location_city: string;
-  location_postal_code: string;
-  location_region: string;
   participant_limit: number | null;
   is_limited: boolean;
   is_fully_booked: boolean;
@@ -76,7 +74,6 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
   const [locationQuery, setLocationQuery] = useState('');
   const [locationResults, setLocationResults] = useState<any[]>([]);
   const [isSearchingLocation, setIsSearchingLocation] = useState(false);
-  const [locationType, setLocationType] = useState<'poland' | 'foreign'>('poland');
   const [eventId, setEventId] = useState<number | null>(null);
 
   const API_BASE = (typeof window !== 'undefined') ? getPublicApiBaseUrl() : getBackendUrl();
@@ -122,10 +119,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
       available_from_time: '09:00',
       available_to_date: '',
       available_to_time: '23:59',
-      location_address: '',
-      location_city: '',
-      location_postal_code: '',
-      location_region: '',
+      ...venueFields(),
       participant_limit: null,
       is_limited: true,
       is_fully_booked: false,
@@ -139,6 +133,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
 
   const watchAll = watch();
   const watchEventType = watch('event_type');
+  const locationType = watch('location_country')?.toUpperCase() === 'PL' ? 'poland' : 'foreign';
   const watchLocationType = watch('location_type');
   const watchOnlineEvent = needsOnlineLink(watchLocationType);
   const watchNeedsVenue = needsVenue(watchLocationType);
@@ -186,14 +181,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
         setImagePreview(event.image);
       }
 
-      // Set location query for display
-      if (event.location) {
-        const locationParts = [
-          event.location.address,
-          event.location.city,
-        ].filter(Boolean);
-        setLocationQuery(locationParts.join(', '));
-      }
+      setLocationQuery('');
 
       // Wydarzenia sprzed nowego podziału mogą nie mieć Rodzaju — formularz poprosi o wybór przed zapisem.
       setClassification(choiceFromEvent(event));
@@ -215,10 +203,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
         available_from_time: availableFrom ? format(availableFrom, 'HH:mm') : '09:00',
         available_to_date: availableTo ? format(availableTo, 'yyyy-MM-dd') : '',
         available_to_time: availableTo ? format(availableTo, 'HH:mm') : '23:59',
-        location_address: event.location?.address || '',
-        location_city: event.location?.city || '',
-        location_postal_code: event.location?.postal_code || '',
-        location_region: event.location?.region || '',
+        ...venueFields(event.location),
         participant_limit: event.participant_limit || null,
         is_limited: event.is_limited ?? true,
         is_fully_booked: event.is_fully_booked || false,
@@ -303,12 +288,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
         ...buildEventStart(data.start_date, data.start_time),
         // Przy wydarzeniu stałym nie ruszamy zapisanego zakończenia.
         ...(data.is_permanent ? {} : buildEventEnd(data.start_date, data.end_date, data.end_time)),
-        location: needsVenue(data.location_type) ? {
-          address: data.location_address,
-          city: data.location_city,
-          postal_code: data.location_postal_code,
-          region: data.location_region,
-        } : undefined,
+        location: needsVenue(data.location_type) ? venuePatch(data) : undefined,
         participant_limit: data.is_limited ? undefined : data.participant_limit,
         is_limited: data.is_limited,
         is_fully_booked: data.is_fully_booked,
@@ -476,12 +456,16 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
     const street = [address.road, address.house_number].filter(Boolean).join(' ');
     const postal = address.postcode || '';
     const region = address.state || '';
+    const { lat, lng } = selectedPoint(item);
 
     setValue('location_address', street);
     setValue('location_city', city);
     setValue('location_postal_code', postal);
     setValue('location_region', region);
-    setLocationQuery(item.display_name || `${street}, ${city}`);
+    if (address.country_code) setValue('location_country', address.country_code.toUpperCase());
+    setValue('location_lat', lat);
+    setValue('location_lng', lng);
+    setLocationQuery('');
     setLocationResults([]);
   };
 
@@ -1052,7 +1036,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                           name="locationType"
                           value="poland"
                           checked={locationType === 'poland'}
-                          onChange={() => setLocationType('poland')}
+                          onChange={() => setValue('location_country', 'PL')}
                           className="sr-only"
                         />
                         <MapPin className="w-6 h-6 text-primary-500" />
@@ -1067,7 +1051,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                           name="locationType"
                           value="foreign"
                           checked={locationType === 'foreign'}
-                          onChange={() => setLocationType('foreign')}
+                          onChange={() => setValue('location_country', foreignCountry(event?.location))}
                           className="sr-only"
                         />
                         <Globe className="w-6 h-6 text-primary-500" />
@@ -1075,6 +1059,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                       </label>
                     </div>
 
+                    {locationType === 'foreign' && <VenueCountry field={register('location_country')} />}
                     {/* Location Search */}
                     <div className="relative">
                       <label className="block text-sm font-semibold text-gray-700 mb-2">
@@ -1144,6 +1129,14 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                         />
                       </div>
                     </div>
+                  <VenueCoordinates
+                    latitude={register('location_lat', { valueAsNumber: true })}
+                    longitude={register('location_lng', { valueAsNumber: true })}
+                    onPoint={(lat, lng) => {
+                      setValue('location_lat', lat);
+                      setValue('location_lng', lng);
+                    }}
+                  />
                   </>
                 )}
               </div>
