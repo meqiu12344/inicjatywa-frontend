@@ -46,6 +46,21 @@ Gdy komputer jest zajęty innymi programami (gry, komunikatory, aktualizacje), u
 Konta z seeda (hasło `E2e-Haslo-2026!`): `user@e2e.test`, `organizer@e2e.test`,
 `admin@e2e.test`, `unverified@e2e.test`. Wszystkie dane są w `e2e/.run/seed.json`.
 
+## Bilety i logowanie w dwóch trybach
+
+W katalogu strony uruchom `npm run test:e2e:tickets`. Przy osobnych katalogach roboczych Git ustaw najpierw `E2E_BACKEND_DIR` na katalog właściwego `manage.py` i w razie potrzeby `E2E_PYTHON` na interpreter przygotowanego środowiska Django. Potrzebujesz zainstalowanych zależności strony i Chromium. Pozostaw wolne lokalne porty. Skrypt nie używa działających wcześniej serwerów i odmawia startu z `E2E_BASE_URL` albo `E2E_API_URL`.
+
+Każdy przebieg uruchamia lokalne usługi, odtwarza bazę SQLite w `e2e/.run/` z przykładowymi danymi i loguje przez formularz uczestnika, organizatora oraz administratora. Korzysta z jednego workera Playwright bez automatycznych powtórek. Zewnętrzne strony Stripe zastępują atrapy. Nie podawaj prawdziwych danych ani kluczy.
+
+| Tryb | Scenariusze do zaliczenia | Spodziewane pominięcia |
+| --- | --- | --- |
+| `disabled` | 12 wspólnych i 2 kontrole odmowy zakupu, łącznie 14 | 8 prób symulacji |
+| `simulation` | 12 wspólnych, 4 atrapy odpowiedzi Stripe i 4 zakupy w lokalnym symulatorze, łącznie 20 | 2 kontrole wyłączonej sprzedaży |
+
+Warunkiem sukcesu jest **22/22 różnych scenariuszy** w odpowiednich trybach. Trzy logowania na tryb liczymy osobno. Skrypt sprawdza wyniki obu plików i sumę unikalnych przypadków, więc próby pominiętej w obu trybach nie zaliczy jako udanej. Przy dodawaniu scenariusza zaktualizuj oczekiwane liczby w `e2e/scripts/tickets.mjs`.
+
+Przy błędzie sprawdź nazwę trybu, lokalizację scenariusza i stan usługi. Jeśli pierwszy przebieg nie przejdzie, skrypt kończy pracę błędem przed symulacją. Zestaw nie zapisuje raportu z treścią asercji, nagrań, śladów ani zrzutów ekranu. Nie dołączaj do raportów katalogów sesji i lokalnych danych. Wynik SQLite nie rozstrzyga współbieżności rezerwacji i wejść na MariaDB.
+
 ## Smoke na produkcji / teście
 
 Testy oznaczone `@smoke` tylko czytają (bez logowania, bez założeń o danych):
