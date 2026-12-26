@@ -1,4 +1,5 @@
 import { get, post, patch, del, PaginatedResponse } from '@/lib/api/client';
+import { readConsent } from '@/lib/consent';
 import type {
   Event, EventListItem, EventFilters, CreateEventData, Category, ClassificationDimension, IkCardVariant,
 } from '@/types';
@@ -193,7 +194,8 @@ export const eventsApi = {
   
   // Register for event
   registerForEvent: async (eventId: number): Promise<{ message: string }> => {
-    return post<{ message: string }>(`${EVENTS_BASE}/${eventId}/register/`);
+    const config = readConsent()?.analytics ? { headers: { 'X-IK-Analytics': '1' } } : undefined;
+    return post<{ message: string }>(`${EVENTS_BASE}/${eventId}/register/`, undefined, config);
   },
   
   // Cancel registration
@@ -233,13 +235,18 @@ export const eventsApi = {
 
   // Record impressions for promoted events (fire-and-forget)
   recordImpressions: (promotionIds: number[]): void => {
-    if (!promotionIds.length) return;
-    post(`${EVENTS_BASE}/record-impression/`, { promotion_ids: promotionIds }).catch(() => {});
+    if (!promotionIds.length || !readConsent()?.analytics) return;
+    post(`${EVENTS_BASE}/record-impression/`, { promotion_ids: promotionIds }, {
+      headers: { 'X-IK-Analytics': '1' },
+    }).catch(() => {});
   },
 
   // Record a click on a promoted event (fire-and-forget)
   recordClick: (promotionId: number): void => {
-    post(`${EVENTS_BASE}/record-click/`, { promotion_id: promotionId }).catch(() => {});
+    if (!readConsent()?.analytics) return;
+    post(`${EVENTS_BASE}/record-click/`, { promotion_id: promotionId }, {
+      headers: { 'X-IK-Analytics': '1' },
+    }).catch(() => {});
   },
 
   // Update registration (attendance/status)

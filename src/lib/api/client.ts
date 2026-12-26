@@ -2,6 +2,7 @@ import axios, { AxiosError, AxiosRequestConfig, AxiosResponse } from 'axios';
 import { useAuthStore } from '@/stores/authStore';
 import { expiredLoginHref } from '@/lib/auth/returnPath';
 import { getBackendUrl, getPublicApiBaseUrl } from '@/lib/env';
+import { readConsent } from '@/lib/consent';
 
 const isServer = typeof window === 'undefined';
 const API_URL = isServer
@@ -51,6 +52,15 @@ apiClient.interceptors.request.use(
 
     // Apache on shared hosting blocks PUT/PATCH/DELETE - tunnel via POST + header
     const method = config.method?.toUpperCase();
+    // Po odświeżeniu sesji Axios może ponowić żądanie już po wycofaniu zgody.
+    // Zapis na wydarzenie nadal musi działać, ale bez rejestracji statystyki.
+    if (config.headers['X-IK-Analytics'] === '1' && !readConsent()?.analytics) {
+      if (method === 'POST' && /^\/api\/events\/\d+\/register\/$/.test(config.url ?? '')) {
+        delete config.headers['X-IK-Analytics'];
+      } else {
+        throw new axios.CanceledError('Wycofano zgodę na pomiar.');
+      }
+    }
     if (method && ['PUT', 'PATCH', 'DELETE'].includes(method)) {
       config.headers['X-HTTP-Method-Override'] = method;
       config.method = 'post';
