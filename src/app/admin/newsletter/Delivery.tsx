@@ -20,7 +20,8 @@ export interface DeliveryHistory extends Delivery {
   created_at: string;
 }
 
-type SendRequest = { title: string; content: string } | { retry_id: number };
+type SendRequest = { title: string; content: string } | { retry_id: number }
+  | { draft_id: number; version: string };
 type SendAttempt = { body: SendRequest & { send_key: string }; replay: boolean };
 
 // Samo HTTP 200 lub licznik ze starszego API nie potwierdzają pełnej wysyłki.
@@ -41,7 +42,8 @@ export function useNewsletterSend() {
   const mutation = useMutation({
     mutationFn: async ({ body: request }: SendAttempt) => {
       const result = await post<Delivery>('/newsletter/admin/send/', request, { timeout: 120_000 });
-      if (!validDelivery(result) || ('retry_id' in request && result.id !== request.retry_id)) {
+      if (!validDelivery(result) || ('retry_id' in request && result.id !== request.retry_id)
+        || ('draft_id' in request && result.id !== request.draft_id)) {
         throw new UnknownDelivery();
       }
       return result;

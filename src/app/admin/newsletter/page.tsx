@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { format, parseISO } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import { 
-  ArrowLeft, Mail, Users, Send, FileText, Plus,
+  ArrowLeft, Mail, Users, FileText, Plus,
   Search, Trash2, Edit,
   CheckCircle, XCircle, Clock
 } from 'lucide-react';
@@ -20,6 +20,7 @@ interface Newsletter {
   title: string;
   status: string;
   newsletter_type: string;
+  editable: boolean;
   created_at: string;
   scheduled_for: string | null;
   sent_at: string | null;
@@ -121,7 +122,8 @@ function NewslettersTab({ userId }: { userId: number }) {
     gcTime: 0,
   });
 
-  const newsletters: Newsletter[] = data?.drafts ?? [];
+  const needle = searchQuery.trim().toLocaleLowerCase('pl');
+  const newsletters = (data?.drafts ?? []).filter(draft => draft.title.toLocaleLowerCase('pl').includes(needle));
 
   return (
     <div className="space-y-6">
@@ -130,8 +132,9 @@ function NewslettersTab({ userId }: { userId: number }) {
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
           <input
-            type="text"
-            placeholder="Szukaj newsletterów..."
+            type="search"
+            aria-label="Szukaj szkiców po tytule"
+            placeholder="Szukaj szkiców po tytule"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg"
@@ -155,6 +158,44 @@ function NewslettersTab({ userId }: { userId: number }) {
         </div>
       )}
       {isLoading && <p role="status">Pobieranie newsletterów…</p>}
+      {!isLoading && !isError && (
+        <section aria-labelledby="newsletter-drafts" className="space-y-3">
+          <h2 id="newsletter-drafts" className="text-xl font-semibold text-gray-900">Szkice</h2>
+          <div className="rounded-xl border border-gray-200 bg-white shadow-sm divide-y divide-gray-200">
+            {newsletters.length === 0 && (
+              <div role="status" className="p-6 text-center">
+                <Mail className="mx-auto mb-2 h-8 w-8 text-gray-400" aria-hidden />
+                {needle ? (
+                  <>
+                    <p>Brak pasujących szkiców.</p>
+                    <button type="button" className="p-2 text-sky-800 underline" onClick={() => setSearchQuery('')}>
+                      Wyczyść wyszukiwanie
+                    </button>
+                  </>
+                ) : <p>Brak szkiców.</p>}
+              </div>
+            )}
+            {newsletters.map(newsletter => (
+              <article key={newsletter.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="min-w-0">
+                  <h3 className="break-words font-medium text-gray-900">{newsletter.title}</h3>
+                  <p className="text-sm text-slate-600">
+                    Szkic nr {newsletter.id}
+                    {newsletter.created_at && <> · <time dateTime={newsletter.created_at}>{compactEventDate(newsletter.created_at)}</time></>}
+                  </p>
+                </div>
+                {newsletter.editable && newsletter.status === 'draft' ? (
+                  <Link href={`/admin/newsletter/${newsletter.id}`}
+                    aria-label={`Edytuj szkic nr ${newsletter.id} — ${newsletter.title}`}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-sky-50 px-4 font-medium text-sky-900 hover:bg-sky-100">
+                    <Edit className="h-5 w-5" aria-hidden /> Edytuj szkic
+                  </Link>
+                ) : <span className="text-sm text-slate-600">Poza ręczną wysyłką</span>}
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
       {!isError && data?.history && (
         <section aria-labelledby="newsletter-history" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -179,69 +220,6 @@ function NewslettersTab({ userId }: { userId: number }) {
           ))}
         </section>
       )}
-      {!isLoading && !isError && <>
-        <h2 className="text-xl font-semibold text-gray-900">Szkice</h2>
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200">
-          {newsletters.length === 0 ? (
-            <div className="p-12 text-center">
-              <Mail className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-              <h3 className="text-lg font-medium text-gray-900 mb-2">Brak szkiców</h3>
-              <p className="text-gray-500 mb-4">
-                Nie ma zapisanych szkiców.
-              </p>
-              <Link
-                href="/admin/newsletter/nowy"
-                className="inline-flex items-center gap-2 bg-primary-600 text-white px-4 py-2 rounded-lg hover:bg-primary-700"
-              >
-                <Plus className="h-5 w-5" />
-                Utwórz newsletter
-              </Link>
-            </div>
-          ) : (
-            <div className="divide-y divide-gray-200">
-              {newsletters.map((newsletter) => (
-                <div key={newsletter.id} className="p-6 hover:bg-gray-50">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="font-medium text-gray-900">{newsletter.title}</h3>
-                      <div className="flex items-center gap-4 mt-1 text-sm text-gray-500">
-                        {/* Bez daty format() rzuca RangeError i wywraca całą stronę. */}
-                        {newsletter.created_at && (
-                          <span>
-                            {format(parseISO(newsletter.created_at), 'd MMM yyyy', { locale: pl })}
-                          </span>
-                        )}
-                        <span className={`px-2 py-0.5 rounded-full text-xs ${
-                          newsletter.status === 'sent' ? 'bg-green-100 text-green-800' :
-                          newsletter.status === 'scheduled' ? 'bg-blue-100 text-blue-800' :
-                          'bg-gray-100 text-gray-800'
-                        }`}>
-                          {newsletter.status === 'sent' ? 'Wysłany' :
-                           newsletter.status === 'scheduled' ? 'Zaplanowany' :
-                           newsletter.status === 'draft' ? 'Szkic' : newsletter.status}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {newsletter.status === 'draft' && (
-                        <button className="p-2 text-green-600 hover:bg-green-50 rounded-lg">
-                          <Send className="h-5 w-5" />
-                        </button>
-                      )}
-                      <button className="p-2 text-gray-600 hover:bg-gray-100 rounded-lg">
-                        <Edit className="h-5 w-5" />
-                      </button>
-                      <button className="p-2 text-red-600 hover:bg-red-50 rounded-lg">
-                        <Trash2 className="h-5 w-5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </>}
     </div>
   );
 }
