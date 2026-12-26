@@ -67,3 +67,41 @@ test('brak odpowiedzi zachowuje klucz próby, 101 błędów nie wyświetla sukce
   expect(attempts[2]).toEqual({ retry_id: failed.id, send_key: expect.any(String) });
   expect(attempts[2].send_key).not.toBe(attempts[0].send_key);
 });
+
+for (const fromHistory of [false, true]) {
+  test(`timeout i późniejsze 429 zachowują klucz aż do potwierdzenia – ${fromHistory ? 'historia' : 'formularz'}`, async ({ page }) => {
+    const attempts: Record<string, unknown>[] = [];
+    await page.route(sendRoute, async route => {
+      attempts.push(route.request().postDataJSON());
+      if (attempts.length === 1) return route.abort('timedout');
+      if (attempts.length === 2) return route.fulfill({ status: 429, json: { detail: 'Spróbuj później.' } });
+      await route.fulfill({ json: sent });
+    });
+    if (fromHistory) {
+      await page.route('**/api/newsletter/admin/drafts/', route => route.fulfill({
+        json: { drafts: [], history: [{ title, created_at: '2026-12-26T14:00:00+01:00', ...(attempts.length < 3 ? partial : sent) }] },
+      }));
+      await page.goto('/admin/newsletter');
+      await page.getByRole('button', { name: retryText }).click();
+    } else {
+      await page.goto('/admin/newsletter/nowy');
+      await page.getByLabel('Tytuł newslettera').fill(title);
+      await page.locator('.ck-editor__editable').fill('Przykładowa treść newslettera.');
+      await page.getByRole('button', { name: 'Wyślij newsletter' }).click();
+    }
+
+    const replay = page.getByRole('button', { name: 'Ponów tę samą próbę' });
+    await expect(replay).toBeVisible();
+    await Promise.all([page.waitForResponse(r => r.url().endsWith('/admin/send/') && r.status() === 429), replay.click()]);
+    await expect(page.getByRole('button', { name: 'Wyślij newsletter' })).toHaveCount(0);
+    await replay.click();
+    await expect(page.getByText('Przekazano wszystkie wiadomości do wysyłki')).toBeVisible();
+    await expect(replay).toHaveCount(0);
+    expect(attempts).toHaveLength(3);
+    expect(attempts[0]).toMatchObject(fromHistory
+      ? { retry_id: partial.id, send_key: expect.any(String) }
+      : { title, send_key: expect.any(String) });
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(attempts[2]).toEqual(attempts[0]);
+  });
+}

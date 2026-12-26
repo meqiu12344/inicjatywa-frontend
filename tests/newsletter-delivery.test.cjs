@@ -11,10 +11,11 @@ const code = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function load(mutation = {}) {
+function load(mutation = {}, overrides = {}) {
   const deps = {
     '@/lib/api/client': {},
     '@tanstack/react-query': { useQueryClient: () => ({}), useMutation: () => mutation },
+    ...overrides,
   };
   const mod = {};
   new Function('exports', 'require', code)(mod, key => deps[key] ?? require(key));
@@ -63,4 +64,45 @@ test('odświeżona historia ma pierwszeństwo przed historycznym wynikiem ponowi
   assert.match(render(sent, true, { data: partial }), /Przekazano wszystkie/);
   assert.match(render(partial, false, { data: sent }), /Przekazano wszystkie/);
   assert.doesNotMatch(render({ ...partial, status: 'sending' }), /Ponów tylko/);
+});
+
+test('odrzucone sprawdzenie wcześniejszej próby nie odblokowuje nowej wysyłki', async () => {
+  for (const request of [{ title: 'Zapowiedź', content: '<p>Koncert</p>' }, { retry_id: partial.id }]) {
+    const calls = [];
+    const mutation = { isError: false };
+    const { useNewsletterSend } = load(mutation, {
+      react: { useRef: current => ({ current }) },
+      '@/lib/api/client': {
+        getErrorMessage: () => 'Odmowa',
+        post: async (_path, body) => {
+          calls.push(body);
+          if (calls.length === 1) throw new Error('timeout');
+          if (calls.length === 2) throw { isAxiosError: true, response: { status: 429 } };
+          return sent;
+        },
+      },
+      '@tanstack/react-query': {
+        useQueryClient: () => ({ invalidateQueries: async () => {} }),
+        useMutation: options => ({
+          ...mutation,
+          mutate(variables) {
+            mutation.variables = variables;
+            mutation.settled = options.mutationFn(variables).then(
+              data => Object.assign(mutation, { data, error: null, isError: false }),
+              error => Object.assign(mutation, { error, isError: true }),
+            ).finally(options.onSettled);
+          },
+        }),
+      },
+    });
+    for (let n = 0; n < 3; n++) {
+      const send = useNewsletterSend();
+      assert.equal(send.uncertain, n > 0);
+      send.submit(request);
+      await mutation.settled;
+    }
+    assert.ok(calls[0].send_key);
+    assert.deepEqual(calls, Array(3).fill({ ...request, send_key: calls[0].send_key }));
+    assert.equal(useNewsletterSend().result, sent);
+  }
 });
