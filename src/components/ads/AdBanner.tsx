@@ -58,6 +58,8 @@ export default function AdBanner({ id, className = '' }: AdBannerProps) {
                 <img
                   ref={imageRef}
                   src={imageSrc}
+                  loading="lazy"
+                  decoding="async"
                   alt={ad.altText || ad.name}
                   className="w-full object-contain"
                   style={{ display: 'block' }}
@@ -67,6 +69,8 @@ export default function AdBanner({ id, className = '' }: AdBannerProps) {
               <img
                 ref={imageRef}
                 src={imageSrc}
+                loading="lazy"
+                decoding="async"
                 alt={ad.altText || ad.name}
                 className="w-full object-contain"
                 style={{ display: 'block' }}

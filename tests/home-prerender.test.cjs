@@ -36,8 +36,8 @@ test('HTML zamiast danych jednej sekcji nie zatrzymuje budowania strony główne
     return Response.json([{ id: 7 }]);
   });
   const { props: { data } } = await home();
-  assert.equal(data.promotedEvents.length, 0);
-  assert.equal(data.goldEvents.length, 0);
+  assert.equal(data.promotedEvents, null);
+  assert.equal(data.goldEvents, null);
   assert.equal(data.latestEvents[0].id, 7);
   assert.equal(data.classification[0].id, 8);
 });
