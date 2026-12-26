@@ -9,10 +9,12 @@ import { E2E } from './e2e/support/env';
  * frontendu. Z E2E_BASE_URL biegną tylko testy @smoke (odczyt, bez logowania) na wskazanym adresie.
  */
 const isCI = !!process.env.CI;
+const ticketSuite = process.env.E2E_TICKET_SUITE === '1';
 
 export default defineConfig({
   testDir: './e2e/tests',
   outputDir: './test-results',
+  preserveOutput: ticketSuite ? 'never' : 'always',
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
@@ -27,11 +29,11 @@ export default defineConfig({
     baseURL: E2E.baseURL,
     locale: 'pl-PL',
     timezoneId: 'Europe/Warsaw',
-    trace: 'retain-on-failure',
-    screenshot: 'only-on-failure',
+    trace: ticketSuite ? 'off' : 'retain-on-failure',
+    screenshot: ticketSuite ? 'off' : 'only-on-failure',
     // Nagrywanie wideo każdego testu (ffmpeg) kosztuje CPU, a przy obciążonej maszynie zamykanie
     // kontekstu potrafiło przekroczyć limit czasu testu. Lokalnie wystarcza trace (ma zrzuty ekranu).
-    video: isCI ? 'retain-on-failure' : 'off',
+    video: isCI && !ticketSuite ? 'retain-on-failure' : 'off',
   },
   projects: [
     {
@@ -57,7 +59,7 @@ export default defineConfig({
           command: 'node e2e/scripts/backend.mjs',
           url: `${E2E.apiURL}/api/classification/`,
           timeout: 5 * 60_000,
-          reuseExistingServer: !isCI,
+          reuseExistingServer: !isCI && !ticketSuite,
           stdout: 'pipe',
           stderr: 'pipe',
         },
@@ -65,7 +67,7 @@ export default defineConfig({
           command: 'node e2e/scripts/frontend.mjs',
           url: E2E.baseURL,
           timeout: 10 * 60_000,
-          reuseExistingServer: !isCI,
+          reuseExistingServer: !isCI && !ticketSuite,
           stdout: 'pipe',
           stderr: 'pipe',
         },
