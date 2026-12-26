@@ -13,7 +13,7 @@ for (const [timezoneId, width] of [['Europe/Warsaw', 1366], ['America/New_York',
       await page.goto('/szukaj?date_from=2026-12-24&date_to=2026-12-24&preset=today');
       const today = page.getByRole('button', { name: 'Dziś', exact: true });
       await expect(today).toHaveAttribute('aria-pressed', 'false');
-      await expect(page.getByText(/od 24 gru.*do 24 gru/i)).toBeVisible();
+      await expect(page.getByText('24 gru 2026', { exact: true })).toBeVisible();
       await expect.poll(() => new URL(page.url()).searchParams.get('date_from')).toBe('2026-12-24');
       await today.click();
       await expect(today).toHaveAttribute('aria-pressed', 'true');
