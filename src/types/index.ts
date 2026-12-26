@@ -342,6 +342,8 @@ export interface CreateEventData {
     postal_code?: string;
     region?: string;
     country?: string;
+    latitude?: number;
+    longitude?: number;
   };
   organizer?: string;
   organizer_website?: string;
