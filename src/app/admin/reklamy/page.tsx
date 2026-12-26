@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef, DragEvent } from 'react';
+import { useState, useRef, DragEvent } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/useAuth';
 import { adsApi, Ad, AdSlot, AdType } from '@/lib/api/ads';
@@ -430,16 +431,17 @@ function SlotCard({ slot, ads, onAssign }: SlotCardProps) {
 
       <div className="flex items-center gap-2">
         <select
-          className="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+          aria-label={slot.label}
+          className="min-w-0 flex-1 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
           value={slot.adId ?? ''}
           onChange={(e) => onAssign(slot.id, e.target.value || null)}
         >
           <option value="">— Brak reklamy —</option>
           {ads
-            .filter((a) => a.active)
+            .filter((a) => a.active || a.id === slot.adId)
             .map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name} ({AD_TYPE_LABELS[a.type]})
+              <option key={a.id} value={a.id} disabled={!a.active}>
+                {a.name} ({AD_TYPE_LABELS[a.type]}){!a.active && ' — nieaktywna'}
               </option>
             ))}
         </select>
@@ -528,18 +530,28 @@ function AdRow({ ad, slots, onEdit, onDelete, onToggle }: AdRowProps) {
 export default function AdsAdminPage() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
 
-  const [ads, setAds] = useState<Ad[]>([]);
-  const [slots, setSlots] = useState<AdSlot[]>([]);
   const [modalAd, setModalAd] = useState<Ad | null | undefined>(undefined);
   const [activeTab, setActiveTab] = useState<'slots' | 'library'>('slots');
 
-  const reload = useCallback(async () => {
-    const [loadedAds, loadedSlots] = await Promise.all([adsApi.getAds(), adsApi.getSlots()]);
-    setAds(loadedAds);
-    setSlots(loadedSlots);
-  }, []);
+  const { data, isFetching, isError, refetch } = useQuery({
+    queryKey: ['admin-ads', user?.id],
+    enabled: !authLoading && isAuthenticated && !!user?.is_staff,
+    queryFn: async () => {
+      const ads = await adsApi.getAds();
+      return { ads, slots: await adsApi.getSlots(ads) };
+    },
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 
-  useEffect(() => { reload().catch(() => {}); }, [reload]);
+  const { mutate, isPending: saving, error: saveError } = useMutation({
+    mutationFn: (operation: () => Promise<void>) => operation(),
+    // Nawet po błędzie drugiego zapisu miejsce mogło już zostać zwolnione.
+    onSettled: async () => { await refetch(); },
+  });
 
   if (authLoading) {
     return (
@@ -561,22 +573,39 @@ export default function AdsAdminPage() {
     );
   }
 
-  const handleAssign = async (slotId: string, adId: string | null) => {
-    await adsApi.assignAd(slotId, adId);
-    await reload();
+  if (saving || isFetching || isError || !data) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 py-8">
+        <Link href="/admin" className="text-indigo-600 hover:text-indigo-800">Panel administracyjny</Link>
+        <h1 className="my-4 text-2xl font-bold text-gray-900">Zarządzanie reklamami</h1>
+        {isError && !isFetching && !saving ? (
+          <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-gray-900">
+            <p>Nie udało się pobrać pełnej listy reklam. Nie można ustalić, które miejsca są zajęte.</p>
+            <button type="button" className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-white" onClick={() => void refetch()}>
+              Spróbuj ponownie
+            </button>
+          </div>
+        ) : (
+          <p role="status">{saving ? 'Aktualizuję reklamy…' : 'Wczytuję reklamy i przypisania…'}</p>
+        )}
+      </div>
+    );
+  }
+  const { ads, slots } = data;
+  const handleAssign = (slotId: string, adId: string | null) => {
+    const expected = slots.find(slot => slot.id === slotId)?.adId;
+    mutate(() => adsApi.assignAd(slotId, adId, expected));
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = (id: string) => {
     if (!confirm('Na pewno usunąć tę reklamę?')) return;
-    await adsApi.deleteAd(id);
-    await reload();
+    mutate(() => adsApi.deleteAd(id));
   };
 
-  const handleToggle = async (id: string) => {
+  const handleToggle = (id: string) => {
     const ad = ads.find((a) => a.id === id);
     if (!ad) return;
-    await adsApi.updateAd(id, { active: !ad.active });
-    await reload();
+    mutate(async () => { await adsApi.updateAd(id, { active: !ad.active }); });
   };
 
   const activeCount = ads.filter((a) => a.active).length;
@@ -612,6 +641,12 @@ export default function AdsAdminPage() {
             </button>
           </div>
         </div>
+
+        {saveError && (
+          <p role="alert" className="mb-4 rounded-xl bg-amber-50 p-4 text-gray-900">
+            {getErrorMessage(saveError, 'Nie udało się zapisać zmiany. Sprawdź aktualne przypisania.')}
+          </p>
+        )}
 
         {/* Stats */}
         <div className="grid grid-cols-3 gap-4 mb-6">
@@ -696,7 +731,7 @@ export default function AdsAdminPage() {
         <AdModal
           ad={modalAd}
           onClose={() => setModalAd(undefined)}
-          onSave={async () => { setModalAd(undefined); await reload(); }}
+          onSave={async () => { setModalAd(undefined); await refetch(); }}
         />
       )}
     </div>

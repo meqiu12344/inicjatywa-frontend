@@ -1,4 +1,4 @@
-import { apiClient } from '@/lib/api/client';
+import { apiClient, type PaginatedResponse } from '@/lib/api/client';
 
 export type AdType = 'image' | 'html' | 'google_adsense';
 
@@ -86,15 +86,41 @@ async function buildFormData(data: Partial<Ad>): Promise<FormData> {
 }
 
 async function getAllAds(): Promise<Ad[]> {
-  const { data } = await apiClient.get<ApiAdvertisement[] | { results: ApiAdvertisement[] }>('/advertisements/admin/');
-  return (Array.isArray(data) ? data : data.results).map(toAd);
+  const ads: Ad[] = [];
+  const seen = new Set<number>();
+  const incomplete = 'Nie udało się odczytać pełnej listy reklam.';
+  let total: number | undefined;
+
+  // DRF numeruje strony od 1. Nie przekazuj tokenu sesji pod adres podany w next.
+  for (let page = 1; ; page++) {
+    const { data } = await apiClient.get<ApiAdvertisement[] | PaginatedResponse<ApiAdvertisement>>(
+      '/advertisements/admin/', { params: { page } },
+    );
+    if (Array.isArray(data)) {
+      if (page !== 1) throw new Error(incomplete);
+      return data.map(toAd);
+    }
+    if (!Array.isArray(data?.results) || !Number.isSafeInteger(data.count) || data.count < 0 ||
+        (total !== undefined && data.count !== total)) throw new Error(incomplete);
+    total = data.count;
+    for (const row of data.results) {
+      if (!Number.isSafeInteger(row?.id) || seen.has(row.id)) throw new Error(incomplete);
+      seen.add(row.id);
+      ads.push(toAd(row));
+    }
+    if (!data.next) {
+      if (ads.length !== total) throw new Error(incomplete);
+      return ads;
+    }
+    if (!data.results.length || ads.length >= total) throw new Error(incomplete);
+  }
 }
 
 export const adsApi = {
   getAds: getAllAds,
 
-  async getSlots(): Promise<AdSlot[]> {
-    const ads = await getAllAds();
+  async getSlots(library?: Ad[]): Promise<AdSlot[]> {
+    const ads = library ?? await getAllAds();
     return DEFAULT_SLOTS.map((slot) => ({ ...slot, adId: ads.find((ad) => ad.slotId === slot.id)?.id || null }));
   },
 
@@ -112,10 +138,17 @@ export const adsApi = {
     await apiClient.delete(`/advertisements/admin/${id}/`);
   },
 
-  async assignAd(slotId: string, adId: string | null): Promise<void> {
+  async assignAd(slotId: string, adId: string | null, expectedId?: string | null): Promise<void> {
     const ads = await getAllAds();
     const current = ads.find((ad) => ad.slotId === slotId);
-    if (current && current.id !== adId) await this.updateAd(current.id, { slotId: null });
+    if (expectedId !== undefined && (current?.id ?? null) !== expectedId) {
+      throw new Error('Zmieniono przypisanie w innym oknie. Sprawdź aktualne dane.');
+    }
+    if (current?.id === adId) return;
+    if (adId && !ads.some(ad => ad.id === adId && ad.active)) {
+      throw new Error('Wybrana reklama nie jest już dostępna.');
+    }
+    if (current) await this.updateAd(current.id, { slotId: null });
     if (adId) await this.updateAd(adId, { slotId });
   },
 
