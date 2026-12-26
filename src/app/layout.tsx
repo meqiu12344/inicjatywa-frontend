@@ -4,6 +4,7 @@ import "./globals.css";
 import { Providers } from "./providers";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
+import { ConsentBanner } from "@/components/analytics/ConsentBanner";
 import { MarketingTags } from "@/components/analytics/MarketingTags";
 import { ComingSoonCounter } from "../components/ComingSoonCounter";
 import { IS_TEST_ENV, getSiteUrl } from "@/lib/env";
@@ -61,9 +62,8 @@ export default function RootLayout({
           <div className="bg-amber-400 px-4 py-1 text-center text-sm font-semibold text-amber-950">
             Środowisko testowe — dane nie są prawdziwe, płatności działają w trybie testowym
           </div>
-        ) : (
-          <MarketingTags />
-        )}
+        ) : null}
+        <MarketingTags />
         <Providers>
           <Navbar />
           
@@ -71,6 +71,7 @@ export default function RootLayout({
             {children}
           </main>
           <Footer />
+          <ConsentBanner />
         </Providers>
       </body>
     </html>

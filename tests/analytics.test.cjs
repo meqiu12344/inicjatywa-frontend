@@ -15,61 +15,122 @@ function load(source, globals = {}) {
   return exports;
 }
 
-const commands = (window) => Array.from(window.dataLayer, (entry) => Array.from(entry));
+const commands = (window) => Array.from(window.dataLayer ?? [], (entry) => Array.from(entry));
 
-test('one shared initialization configures GA4 and Ads, without manual page views', () => {
-  const window = {};
-  const analytics = load('analytics.ts', { window });
-  analytics.initializeGoogleTag();
-  analytics.initializeGoogleTag();
-  assert.deepEqual(commands(window).map((entry) => entry.slice(0, 2)), [
-    ['js', window.dataLayer[0][1]],
-    ['config', 'AW-17728216196'],
-    ['config', 'G-Y2T7MLDZX1'],
-  ]);
+function google(choice, env = {}, initial = {}) {
+  const sources = new Map();
+  const window = {
+    ...initial,
+    location: { hostname: 'inicjatywakatolicka.pl', pathname: '/szukaj', search: '', reload() {} },
+    sessionStorage: { removeItem() {} },
+  };
+  const document = {
+    cookie: '',
+    getElementById: id => sources.get(id),
+    createElement: () => ({}),
+    head: { appendChild: node => sources.set(node.id, node.src) },
+  };
+  const analytics = load('analytics.ts', {
+    process: { env: { NEXT_PUBLIC_APP_ENV: 'production', ...env } },
+    require(name) {
+      assert.equal(name, '@/lib/consent');
+      return { readConsent: () => choice };
+    },
+    window, document,
+  });
+  return { window, sources, analytics, change: next => { choice = next; analytics.syncMarketingTags(); } };
+}
+
+test('brak decyzji i odmowa nie tworzą kolejki ani skryptów, również po kliknięciu reklamy', () => {
+  for (const choice of [null, { analytics: false, marketing: false }]) {
+    const { analytics, window, sources } = google(choice);
+    analytics.syncMarketingTags();
+    analytics.trackAdvertisement('advertisement_click', { id: '1', slotId: 'banner' });
+    assert.equal(window.gtag, undefined);
+    assert.equal(window.fbq, undefined);
+    assert.equal(window.dataLayer, undefined);
+    assert.equal(sources.size, 0);
+  }
 });
 
-test('an early advertisement event is queued after config and targets only GA4', () => {
-  const window = {};
-  const analytics = load('analytics.ts', { window });
+test('sama analityka uruchamia tylko GA4 i wysyła wyłącznie dozwolone parametry reklamy', () => {
+  const { analytics, window, sources } = google({ analytics: true, marketing: false });
+  analytics.syncMarketingTags();
+  analytics.syncMarketingTags();
   analytics.trackAdvertisement('advertisement_click', {
     id: '42', slotId: 'ad-banner-1', campaignId: 'campaign-1', advertiserId: 'partner-1',
     advertiser_contact: 'private@example.com',
   });
-  analytics.initializeGoogleTag();
-  const events = commands(window);
-  assert.equal(events.length, 4);
-  assert.equal(events[3][1], 'advertisement_click');
-  assert.deepEqual(JSON.parse(JSON.stringify(events[3][2])), {
+  const calls = commands(window);
+  assert.deepEqual(calls.map(c => c.slice(0, 2)), [
+    ['consent', 'default'], ['consent', 'update'], ['js', calls[2][1]], ['config', 'G-Y2T7MLDZX1'],
+    ['event', 'advertisement_click'],
+  ]);
+  assert.equal(calls[0][2].analytics_storage, 'denied');
+  assert.equal(calls[1][2].analytics_storage, 'granted');
+  assert.equal(calls[1][2].ad_storage, 'denied');
+  assert.equal(window.fbq, undefined);
+  assert.equal(sources.size, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[4][2])), {
     send_to: 'G-Y2T7MLDZX1', transport_type: 'beacon', ad_id: '42', ad_slot: 'ad-banner-1',
     ad_campaign_id: 'campaign-1', ad_advertiser_id: 'partner-1',
   });
 });
 
-test('existing queue is preserved and blank campaign IDs are omitted', () => {
-  const window = { dataLayer: [['existing']] };
-  const analytics = load('analytics.ts', { window });
+test('sam marketing ładuje Ads i Meta, rozszerzenie o GA nie powiela konfiguracji', () => {
+  const h = google({ analytics: false, marketing: true });
+  h.analytics.syncMarketingTags();
+  h.analytics.trackAdvertisement('advertisement_click', { id: '1', slotId: 'slot' });
+  assert.match(h.sources.get('gtag-src'), /id=AW-/);
+  assert.match(h.sources.get('meta-pixel'), /facebook\.net/);
+  assert.deepEqual(commands(h.window).filter(c => c[0] === 'config').map(c => c[1]), ['AW-17728216196']);
+  assert.equal(commands(h.window).filter(c => c[0] === 'event').length, 0);
+  assert.equal(commands(h.window)[1][2].analytics_storage, 'denied');
+  h.change({ analytics: true, marketing: true });
+  h.analytics.syncMarketingTags();
+  assert.equal(h.sources.size, 2);
+  assert.deepEqual(commands(h.window).filter(c => c[0] === 'config').map(c => c[1]), ['AW-17728216196', 'G-Y2T7MLDZX1']);
+  assert.equal(h.window.fbq.queue.length, 2);
+});
+
+test('cofnięcie blokuje kolejne zdarzenia i usuwa aktywny kontekst strony', () => {
+  const h = google({ analytics: true, marketing: true });
+  let reloads = 0;
+  h.window.location.reload = () => { reloads++; };
+  h.analytics.syncMarketingTags();
+  h.change({ analytics: false, marketing: false });
+  h.analytics.trackAdvertisement('advertisement_click', { id: '1', slotId: 'banner' });
+  assert.equal(h.window['ga-disable-G-Y2T7MLDZX1'], true);
+  assert.equal(h.window.fbq.queue.at(-1)[1], 'revoke');
+  assert.equal(commands(h.window).filter(c => c[0] === 'event').length, 0);
+  assert.equal(reloads, 1);
+});
+
+test('ustawienia środowiska nadpisują identyfikator, puste identyfikatory kampanii są pomijane', () => {
+  const { window, analytics } = google({ analytics: true, marketing: false },
+    { NEXT_PUBLIC_GA_MEASUREMENT_ID: 'G-TEST12345' }, { dataLayer: [['existing']] });
+  analytics.syncMarketingTags();
   analytics.trackAdvertisement('advertisement_impression', { id: '1', slotId: 'ad-popup-entry' });
   assert.equal(window.dataLayer[0][0], 'existing');
   const payload = commands(window).at(-1)[2];
+  assert.equal(payload.send_to, 'G-TEST12345');
   assert.equal('ad_campaign_id' in payload, false);
   assert.equal('ad_advertiser_id' in payload, false);
 });
 
-test('public environment settings override the measurement ID', () => {
-  const window = {};
-  const analytics = load('analytics.ts', { window, process: { env: { NEXT_PUBLIC_GA_MEASUREMENT_ID: 'G-TEST12345' } } });
-  analytics.trackAdvertisement('advertisement_click', { id: '1', slotId: 'ad-banner-2' });
-  assert.equal(commands(window)[2][1], 'G-TEST12345');
-  assert.equal(commands(window)[3][2].send_to, 'G-TEST12345');
-});
-
-test('server rendering does not create browser globals or send events', () => {
-  const analytics = load('analytics.ts');
-  assert.doesNotThrow(() => {
-    analytics.initializeGoogleTag();
-    analytics.trackAdvertisement('advertisement_click', { id: '1', slotId: 'test' });
-  });
+test('SSR, test i prywatne linki nigdy nie ładują narzędzi marketingowych', () => {
+  const choices = { analytics: true, marketing: true };
+  for (const pathname of ['/bilety/skaner/12', '/newsletter/zarzadzaj/test', '/resetuj-haslo']) {
+    const h = google(choices);
+    h.window.location.pathname = pathname;
+    h.analytics.syncMarketingTags();
+    assert.equal(h.sources.size, 0);
+  }
+  const demo = google(choices, { NEXT_PUBLIC_APP_ENV: 'test' });
+  demo.analytics.syncMarketingTags();
+  assert.equal(demo.sources.size, 0);
+  const api = load('analytics.ts', { require: () => ({ readConsent: () => null }) });
+  assert.doesNotThrow(() => { api.syncMarketingTags(); api.trackAdvertisement('advertisement_click', { id: '1', slotId: 'ad' }); });
 });
 
 test('public advertisement data preserves campaign, advertiser and slot IDs', async () => {
