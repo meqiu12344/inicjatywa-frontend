@@ -65,9 +65,10 @@ export default function RootLayout({
         ) : null}
         <MarketingTags />
         <Providers>
+          <a href="#main-content" className="skip-link">Przejdź do treści</a>
           <Navbar />
           
-          <main className="">
+          <main id="main-content" tabIndex={-1} className="scroll-mt-[var(--ik-nav-height)]">
             {children}
           </main>
           <Footer />

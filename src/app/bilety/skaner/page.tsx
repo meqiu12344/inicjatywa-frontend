@@ -54,9 +54,9 @@ export default function ScannerHome() {
   }, []);
 
   return (
-    <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
+    <div className="min-h-screen bg-gray-950 px-5 py-12 text-white">
       <section className="mx-auto max-w-md space-y-5 rounded-2xl bg-gray-900 p-6 ring-1 ring-gray-700">
-        <ScanLine className="size-10 text-indigo-300" />
+        <ScanLine className="size-10 text-indigo-300" aria-hidden />
         <h1 className="text-2xl font-semibold">Wybierz wydarzenie</h1>
         {gates.map(({ eventId, action, pending }) => <a key={eventId} href={'/bilety/skaner/' + eventId}
           className="block rounded-lg bg-indigo-600 p-3 text-center">
@@ -73,6 +73,6 @@ export default function ScannerHome() {
           <button type="submit" className="w-full rounded-lg bg-indigo-600 p-3 font-semibold">Przejdź do skanera</button>
         </form>
       </section>
-    </main>
+    </div>
   );
 }

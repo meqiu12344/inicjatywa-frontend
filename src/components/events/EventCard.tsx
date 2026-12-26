@@ -92,13 +92,13 @@ export function EventCard({ event, featured = false }: EventCardProps) {
           </div>
 
           {/* Date */}
-          <div className="flex items-center gap-2 text-sm text-primary-600 font-medium mb-2">
+          <div className="flex items-center gap-2 text-sm text-primary-700 font-medium mb-2">
             <Calendar className="w-4 h-4" />
             <span>{dateDisplay}</span>
           </div>
 
           {/* Title */}
-          <h3 className="font-display font-semibold text-lg text-slate-900 mb-2 line-clamp-2 group-hover:text-primary-600 transition-colors">
+          <h3 className="font-display font-semibold text-lg text-slate-900 mb-2 line-clamp-2 group-hover:text-primary-700 transition-colors">
             {event.title}
           </h3>
 

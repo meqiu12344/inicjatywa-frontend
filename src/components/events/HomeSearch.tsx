@@ -62,7 +62,7 @@ export function HomeSearch() {
               className="h-full min-h-12 w-full rounded-xl border border-white/30 bg-white/10 py-3 pl-10 pr-2 text-base text-white placeholder-slate-300 backdrop-blur-md focus:ring-2 focus:ring-primary-300" />
           </div>
           <button type="submit" aria-label="Szukaj" onMouseDown={e => e.preventDefault()}
-            className="inline-flex min-w-12 items-center justify-center gap-2 rounded-xl bg-primary-600 px-3 py-3 font-semibold hover:bg-primary-700 sm:px-6">
+            className="inline-flex min-w-12 items-center justify-center gap-2 rounded-xl bg-primary-700 px-3 py-3 font-semibold text-white hover:bg-primary-800 sm:px-6">
             <span className="hidden min-[380px]:inline">Szukaj</span>
             <Search className="size-5 min-[380px]:hidden" aria-hidden />
             <ArrowRight className="hidden size-5 sm:block" aria-hidden />

@@ -801,18 +801,19 @@ function GateScanner({ eventId }: { eventId: number }) {
     );
   }
 
-  if (!Number.isSafeInteger(eventId) || eventId < 1) return <p>Nieprawidłowy numer wydarzenia.</p>;
+  if (!Number.isSafeInteger(eventId) || eventId < 1) return <h1>Nieprawidłowy numer wydarzenia.</h1>;
 
   if (storageBlocked) return (
-    <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
+    <div className="min-h-screen bg-gray-950 px-5 py-12 text-white">
+      <h1 className="mx-auto mb-4 max-w-md text-2xl font-semibold">Skaner biletów</h1>
       <p className="mx-auto max-w-md" role="alert">{pairingMessages.storage}</p>
-    </main>
+    </div>
   );
 
   if (pairingCode) {
     const problem = pendingCount ? 'pending' : gateToken ? 'connected' : pairingError;
     return (
-      <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
+      <div className="min-h-screen bg-gray-950 px-5 py-12 text-white">
         <section className="mx-auto max-w-md space-y-5 rounded-2xl bg-gray-900 p-6 ring-1 ring-gray-700">
           <ScanLine className="h-10 w-10 text-indigo-300" aria-hidden />
           <h1 className="text-2xl font-semibold">Połącz telefon z bramką</h1>
@@ -833,13 +834,13 @@ function GateScanner({ eventId }: { eventId: number }) {
             {problem ? 'Wróć do skanera' : 'Anuluj'}
           </button>
         </section>
-      </main>
+      </div>
     );
   }
 
   if (handedOff && signedIn) {
     return (
-      <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
+      <div className="min-h-screen bg-gray-950 px-5 py-12 text-white">
         <section className="mx-auto max-w-md space-y-4 rounded-2xl bg-gray-900 p-6 ring-1 ring-gray-700">
           <CheckCircle className="h-10 w-10 text-emerald-300" />
           <h1 className="text-2xl font-semibold">Skany przekazane</h1>
@@ -852,14 +853,14 @@ function GateScanner({ eventId }: { eventId: number }) {
           <button type="button" className="w-full rounded-lg border border-gray-600 p-3"
             onClick={() => { setPhase('setup'); setHandedOff(false); }}>Ustaw nową bramkę</button>
         </section>
-      </main>
+      </div>
     );
   }
 
   if (!gateToken && pendingCount > 0) {
     const returnTo = encodeURIComponent(`/bilety/skaner/${eventId}`);
     return (
-      <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
+      <div className="min-h-screen bg-gray-950 px-5 py-12 text-white">
         <section className="mx-auto max-w-md space-y-4 rounded-2xl bg-gray-900 p-6 ring-1 ring-gray-700">
           <ScanLine className="h-10 w-10 text-amber-300" />
           <h1 className="text-2xl font-semibold">Niewysłane skany ({pendingCount})</h1>
@@ -880,16 +881,16 @@ function GateScanner({ eventId }: { eventId: number }) {
           {!isOnline && <p className="text-amber-300">Połącz urządzenie z internetem.</p>}
           <p className="text-sm text-gray-300">Loguj się tylko na zaufanym urządzeniu. Wyloguj się przed oddaniem go obsłudze.</p>
         </section>
-      </main>
+      </div>
     );
   }
 
   if (expired && !retryPairing) {
     return (
-      <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
+      <div className="min-h-screen bg-gray-950 px-5 py-12 text-white">
         <section className="mx-auto max-w-md space-y-4 rounded-2xl bg-gray-900 p-6 ring-1 ring-gray-700">
           <Ban className="h-10 w-10 text-amber-300" aria-hidden />
-          <h1 className="text-2xl font-semibold" role="status">Dostęp do bramki wygasł</h1>
+          <h1 className="text-2xl font-semibold" aria-live="polite">Dostęp do bramki wygasł</h1>
           <p>Wydarzenie #{eventId} zakończyło się. Skaner nie przyjmuje już nowych wejść.</p>
           {pendingCount > 0 ? <>
             <p className="text-amber-300">Niewysłane skany ({pendingCount})</p>
@@ -910,13 +911,13 @@ function GateScanner({ eventId }: { eventId: number }) {
           </>}
           {syncWarning && <p role="alert" className="text-amber-300">{syncWarning}</p>}
         </section>
-      </main>
+      </div>
     );
   }
 
   if ((!isOrganizer || expired) && !gateToken) {
     return (
-      <main className="min-h-screen bg-gray-950 px-5 py-12 text-white">
+      <div className="min-h-screen bg-gray-950 px-5 py-12 text-white">
         <form className="mx-auto max-w-md space-y-5 rounded-2xl bg-gray-900 p-6 ring-1 ring-gray-700"
           onSubmit={(e) => { e.preventDefault(); void handleSaveGateToken(); }}>
           <ScanLine className="h-10 w-10 text-indigo-300" />
@@ -935,7 +936,7 @@ function GateScanner({ eventId }: { eventId: number }) {
           </button>
           <p className="text-sm text-gray-400">Token zostanie zapisany na tym urządzeniu. Po pracy wyślij skany i odłącz bramkę w ustawieniach skanera.</p>
         </form>
-      </main>
+      </div>
     );
   }
 

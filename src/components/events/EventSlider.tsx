@@ -34,12 +34,12 @@ function getPriceDisplay(event: EventListItem) {
     return { text, className: 'text-slate-700' };
   }
   if (event.event_type === 'voluntary') {
-    return { text: 'Dobrowolna opłata', className: 'text-emerald-600', icon: Heart };
+    return { text: 'Dobrowolna opłata', className: 'text-emerald-700', icon: Heart };
   }
   if (event.event_type === 'ask_organizer') {
-    return { text: 'Cena: zapytaj Organizatora', className: 'text-amber-600' };
+    return { text: 'Cena: zapytaj Organizatora', className: 'text-amber-700' };
   }
-  return event.event_type === 'free' ? { text: 'Bezpłatne', className: 'text-primary-600' } : null;
+  return event.event_type === 'free' ? { text: 'Bezpłatne', className: 'text-primary-700' } : null;
 }
 
 // Slider Event Card Component
@@ -109,7 +109,7 @@ function SliderEventCard({ event }: { event: EventListItem }) {
 
         {/* Content */}
         <div className="p-4">
-          <h3 className="font-semibold text-slate-900 line-clamp-2 group-hover:text-primary-600 transition-colors mb-2">
+          <h3 className="font-semibold text-slate-900 line-clamp-2 group-hover:text-primary-700 transition-colors mb-2">
             {event.title}
           </h3>
           {price && (
@@ -223,7 +223,7 @@ export function EventSlider({
         {viewAllLink && (!promoted || uniqueEvents.length >= 5) && (
           <Link
             href={viewAllLink}
-            className="text-primary-600 hover:text-primary-700 font-medium text-sm flex items-center gap-1"
+            className="text-primary-700 hover:text-primary-800 font-medium text-sm flex items-center gap-1"
           >
             Zobacz wszystkie
             <ChevronRight className="w-4 h-4" />
