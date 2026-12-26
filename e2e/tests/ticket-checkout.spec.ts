@@ -1,6 +1,11 @@
 import { storageStateFor, E2E } from '../support/env';
 import { expect, test } from '../support/fixtures';
 
+test.beforeEach(async ({ page }) => {
+  // Późniejsze atrapy mają pierwszeństwo. Inne adresy Stripe nie wychodzą do sieci.
+  await page.route(url => url.hostname === 'stripe.com' || url.hostname.endsWith('.stripe.com'), route => route.abort());
+});
+
 test.describe('Bilety ze Stripe – lokalne odpowiedzi testowe', () => {
   test.skip(!E2E.isLocal || process.env.E2E_TICKET_SALES !== 'simulation', 'Tylko lokalny frontend testowy');
   test.use({ storageState: storageStateFor('organizer') });
@@ -55,14 +60,17 @@ test.describe('Bilety ze Stripe – lokalne odpowiedzi testowe', () => {
     const url = 'https://accounts.stripe.com/setup/s/test';
     const id = seed.events.tickets.id;
     await page.route(`**/api/tickets/organizer/event/${id}/`, route => route.fulfill({
-      json: { ticket_types: [], checkout_mode: 'stripe_test', stripe_connected: false, can_manage_payouts: true },
+      json: {
+        ticket_types: [], checkout_mode: 'stripe_test', stripe_connected: false, can_manage_payouts: true,
+        stripe_required: true, can_configure_tickets: false, has_signups: false,
+      },
     }));
     let refreshed = 0;
     await page.route('**/api/tickets/organizer/payouts/**', route => {
       if (new URL(route.request().url()).searchParams.get('refresh') === 'true') refreshed++;
       const ready = refreshed > 1;
       return route.fulfill({ json: {
-        checkout_mode: 'stripe_test', stripe_available: true,
+        checkout_mode: 'stripe_test', connect_mode: 'stripe_test', stripe_available: true,
         payout_account: refreshed ? {
           connected: true, is_ready: ready, details_submitted: true, charges_enabled: true, payouts_enabled: ready,
         } : null,
@@ -74,13 +82,24 @@ test.describe('Bilety ze Stripe – lokalne odpowiedzi testowe', () => {
       route.fulfill({ contentType: 'text/html', body: '<h1>Stripe Connect (test)</h1>' }));
 
     await page.goto(`/bilety/organizator/zarzadzaj/${id}`);
-    await page.getByRole('link', { name: 'Skonfiguruj testowe konto Stripe' }).click();
+    await expect(page.getByRole('heading', { name: 'Najpierw skonfiguruj konto Stripe' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Dodaj typ biletu' })).toHaveCount(0);
+    const payouts = page.getByRole('link', { name: 'Otwórz panel wypłat' });
+    await expect(payouts).toHaveAttribute('href', `/bilety/organizator/wyplaty?event=${id}`);
+    await payouts.click();
+    await expect(page.getByText(/Tryb testowy\. W formularzu Stripe/)).toBeVisible();
     await page.getByRole('button', { name: 'Połącz konto Stripe' }).click();
     await expect(page).toHaveURL(url);
+    await expect(page.getByRole('heading', { name: 'Stripe Connect (test)' })).toBeVisible();
     await page.goto('/bilety/organizator/wyplaty?success=true');
     await expect(page.getByText(/Konto czeka na aktywację/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Kontynuuj w Stripe' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Wróć do sprzedaży · ' + seed.events.tickets.title }))
+      .toHaveAttribute('href', `/bilety/organizator/centrum?event=${id}`);
+    expect(refreshed).toBe(1);
     await page.getByRole('button', { name: 'Odśwież status' }).click();
     await expect(page.getByText(/Konto jest gotowe do przyjmowania płatności testowych/)).toBeVisible();
+    expect(refreshed).toBe(2);
     await expect(page.getByRole('button', { name: 'Kontynuuj w Stripe' })).toHaveCount(0);
   });
 
@@ -103,15 +122,32 @@ test.describe('Bilety ze Stripe – lokalne odpowiedzi testowe', () => {
     await page.goto(`/bilety/zakup/${id}`);
     const normal = page.getByRole('spinbutton', { name: /Liczba biletów.*Normalny/ });
     const reduced = page.getByRole('spinbutton', { name: /Liczba biletów.*Ulgowy/ });
+    const next = page.getByRole('button', { name: 'Przejdź do podsumowania' });
     const submit = page.getByRole('button', { name: 'Przejdź do płatności testowej Stripe' });
     for (const amount of [100, 110]) {
+      // Po odmowie 409 użytkownik musi samodzielnie wybrać bilety po aktualnej cenie.
+      await expect(normal).toHaveValue('0');
+      await expect(reduced).toHaveValue('0');
+      await expect(next).toBeDisabled();
       await normal.fill('2');
-      await expect(reduced).toBeDisabled();
+      await expect(reduced).toHaveAttribute('max', '0');
+      await expect(next).toBeEnabled();
+      // Pole przyjmuje ręczny wpis ponad limit. Koszyk zachowuje go do poprawy i zatrzymuje przejście.
+      await reduced.fill('1');
+      await expect(page.getByRole('alert').filter({ hasText: 'Wybrano więcej biletów niż jest wolnych miejsc' })).toBeVisible();
+      await expect(normal).toHaveValue('2');
+      await expect(reduced).toHaveValue('1');
+      await expect(next).toBeDisabled();
+      await reduced.fill('0');
       await normal.fill('1');
       await expect(reduced).toHaveAttribute('max', '1');
       await reduced.fill('1');
-      await page.getByRole('button', { name: 'Przejdź do podsumowania' }).click();
+      await expect(normal).toHaveAttribute('max', '1');
+      await expect(page.getByText(new RegExp(`Suma: ${amount + 50},00`))).toBeVisible();
+      await expect(next).toBeEnabled();
+      await next.click();
       await expect(page.getByText(new RegExp(`Razem.*${amount + 50},00`))).toBeVisible();
+      expect(attempts).toHaveLength(amount === 100 ? 0 : 1);
       await page.getByLabel('Imię', { exact: true }).fill('Anna');
       await page.getByLabel('Nazwisko', { exact: true }).fill('Testowa');
       await submit.click();
@@ -159,7 +195,8 @@ test.describe('Bilety ze Stripe – lokalne odpowiedzi testowe', () => {
 });
 
 test.describe('Symulacja zakupu biletów', () => {
-  test.describe.configure({ mode: 'serial' });
+  // Wspólna pula wymaga kolejności, ale błąd jednej ścieżki nie powinien pomijać kolejnych.
+  test.describe.configure({ mode: 'default' });
   test.skip(!E2E.isLocal || process.env.E2E_TICKET_SALES !== 'simulation', 'Tylko lokalna symulacja');
   test.use({ storageState: storageStateFor('organizer') });
 
@@ -200,7 +237,6 @@ test.describe('Symulacja zakupu biletów', () => {
       if (result === 'Zakup udany!') {
         await expect(page.getByText(/60,00\s*zł/).first()).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-        await page.screenshot({ path: test.info().outputPath('symulacja.png'), fullPage: true });
       }
       await page.getByRole('button', { name: button }).click();
       await expect(page.getByRole('heading', { name: result })).toBeVisible();
