@@ -1,7 +1,7 @@
 import OrganizersListClient from './OrganizersListClient';
 import { getBackendUrl } from '@/lib/env';
 
-export const revalidate = 300;
+export const dynamic = 'force-dynamic';
 
 interface Organizer {
   id: number;
@@ -11,6 +11,8 @@ interface Organizer {
   description: string | null;
   verified: boolean;
   events_count: number;
+  upcoming_count: number;
+  next_upcoming_date?: string | null;
   average_rating: number | null;
   ratings_count: number;
   ranking_position?: number;
@@ -29,7 +31,7 @@ const EMPTY_RESPONSE: OrganizersResponse = { count: 0, next: null, previous: nul
 async function getOrganizers(): Promise<OrganizersResponse> {
   try {
     const response = await fetch(`${getBackendUrl()}/api/organizers/?page=1&page_size=12&ordering=ranking`, {
-      next: { revalidate },
+      cache: 'no-store',
     });
     return response.ok ? (await response.json() as OrganizersResponse) : EMPTY_RESPONSE;
   } catch {

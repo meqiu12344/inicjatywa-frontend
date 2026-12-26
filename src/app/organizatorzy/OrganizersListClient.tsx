@@ -10,6 +10,7 @@ import {
 import Link from 'next/link';
 import Image from 'next/image';
 import { apiClient } from '@/lib/api/client';
+import { UpcomingDate } from './UpcomingDate';
 import { ORGANIZER_FORMS, pluralPl } from '@/lib/utils/polish';
 
 interface Organizer {
@@ -20,10 +21,23 @@ interface Organizer {
   description: string | null;
   verified: boolean;
   events_count: number;
+  upcoming_count: number;
+  next_upcoming_date?: string | null;
   average_rating: number | null;
   ratings_count: number;
   ranking_position?: number;
   created_at: string;
+}
+
+function UpcomingEvents({ organizer }: { organizer: Organizer }) {
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-600">
+      <span data-upcoming-count={organizer.upcoming_count} className="rounded-lg bg-emerald-50 px-2 py-1 text-emerald-800">
+        Nadchodzące <strong>{organizer.upcoming_count}</strong>
+      </span>
+      {organizer.next_upcoming_date && <UpcomingDate day={organizer.next_upcoming_date} />}
+    </div>
+  );
 }
 
 interface OrganizersResponse {
@@ -301,6 +315,7 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
                   return (
                     <div
                       key={organizer.id}
+                      data-organizer-id={organizer.id}
                       className="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-lg hover:border-primary-200 transition-all duration-300 overflow-hidden group"
                     >
                       <div className="p-6">
@@ -352,6 +367,8 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
                           </span>
                         </div>
 
+                        <UpcomingEvents organizer={organizer} />
+
                         {/* Description */}
                         <p className="text-sm text-gray-500 line-clamp-2 mb-4">
                           {truncateDescription(organizer.description, 80)}
@@ -388,6 +405,7 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
                   return (
                     <div
                       key={organizer.id}
+                      data-organizer-id={organizer.id}
                       className="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-lg hover:border-primary-200 transition-all duration-300 p-6 group"
                     >
                       <div className="flex flex-col md:flex-row md:items-center gap-4">
@@ -432,6 +450,7 @@ export default function OrganizersListPage({ initialData }: OrganizersListPagePr
                             </div>
                           </div>
 
+                          <UpcomingEvents organizer={organizer} />
                           <p className="text-sm text-gray-500 line-clamp-2">
                             {truncateDescription(organizer.description, 150)}
                           </p>
