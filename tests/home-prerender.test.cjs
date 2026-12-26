@@ -48,6 +48,6 @@ test('strony katalogowe obsługują HTML zwrócony z kodem 200', async () => {
   assert.equal(organizers.props.initialData.results.length, 0);
   const search = await loadPage('szukaj', html)({ searchParams: Promise.resolve({}) });
   assert.equal(search.props.today, '2026-12-26');
-  assert.equal(search.props.initialResults.results.length, 0);
+  assert.equal(search.props.initialResults, null);
   assert.equal(search.props.initialClassification.length, 0);
 });
