@@ -10,7 +10,8 @@ export async function GET() {
   });
   try {
     const response = await fetch(getBackendUrl() + '/sitemap.xml', {
-      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(12000),
+      // Workers obsługuje tryb manual. Odpowiedź 3xx odrzucamy poniżej bez przejścia pod nowy adres.
+      cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(12000),
       headers: { Accept: 'application/xml' },
     });
     if (!response.ok || !/^(application|text)\/xml\b/i.test(response.headers.get('content-type') || '')) {
