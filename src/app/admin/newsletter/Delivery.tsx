@@ -21,6 +21,7 @@ export interface DeliveryHistory extends Delivery {
 }
 
 type SendRequest = { title: string; content: string } | { retry_id: number };
+type SendAttempt = { body: SendRequest & { send_key: string }; replay: boolean };
 
 // Samo HTTP 200 lub licznik ze starszego API nie potwierdzają pełnej wysyłki.
 export function validDelivery(item: Delivery): boolean {
@@ -38,7 +39,7 @@ export function useNewsletterSend() {
   const client = useQueryClient();
   const busy = useRef(false);
   const mutation = useMutation({
-    mutationFn: async (request: SendRequest & { send_key: string }) => {
+    mutationFn: async ({ body: request }: SendAttempt) => {
       const result = await post<Delivery>('/newsletter/admin/send/', request, { timeout: 120_000 });
       if (!validDelivery(result) || ('retry_id' in request && result.id !== request.retry_id)) {
         throw new UnknownDelivery();
@@ -56,7 +57,8 @@ export function useNewsletterSend() {
   const { error, variables } = mutation;
   const code = isAxiosError(error) ? error.response?.status : undefined;
   const rejected = code != null && code >= 400 && code < 500 && code !== 409 && code !== 408;
-  const uncertain = mutation.isError && !rejected;
+  // Odmowa przy sprawdzaniu (np. 429) nic nie mówi o wyniku pierwotnego żądania.
+  const uncertain = mutation.isError && (!rejected || variables?.replay === true);
   const message = uncertain
     ? 'Nie udało się potwierdzić wyniku. Sprawdź historię wysyłek przed rozpoczęciem nowej próby.'
     : mutation.isError ? getErrorMessage(error, 'Nie udało się rozpocząć wysyłki.') : null;
@@ -64,9 +66,9 @@ export function useNewsletterSend() {
   function submit(request: SendRequest) {
     if (busy.current || error instanceof UnknownDelivery) return;
     // Po utracie odpowiedzi ponawiamy dokładnie tę samą próbę, łącznie z jej kluczem.
-    const body = uncertain && variables ? variables : { ...request, send_key: crypto.randomUUID() };
+    const body = uncertain && variables ? variables.body : { ...request, send_key: crypto.randomUUID() };
     busy.current = true;
-    mutation.mutate(body);
+    mutation.mutate({ body, replay: uncertain });
   }
   return {
     submit, message, uncertain, pending: mutation.isPending, result: mutation.data,
@@ -96,18 +98,20 @@ export function DeliveryPanel({ delivery, history = false }: { delivery: Deliver
         <p>Przyjęte do wysyłki: {item.sent_count} z {item.total} · Błędy: {item.fail_count} · Pominięte: {item.skipped_count}</p>
       </div>
       {!history && <p>Przyjęcie do wysyłki nie potwierdza odbioru wiadomości.</p>}
-      {retry.message && <p role="alert">{retry.message}</p>}
+      {item.retryable && retry.message && <p role="alert">{retry.message}</p>}
       {canRetry && (
         <button
           type="button" disabled={retry.pending}
           className="rounded-lg bg-sky-800 px-4 py-2.5 font-medium text-white hover:bg-sky-900 disabled:opacity-60"
           onClick={() => {
-            if (confirm('Ponowić tylko nieudane wysyłki tego wydania do nadal aktywnych i potwierdzonych odbiorców?')) {
+            if (confirm(retry.uncertain
+              ? 'Sprawdzić wynik z zachowaniem identyfikatora poprzedniej próby?'
+              : 'Ponowić tylko nieudane wysyłki tego wydania do nadal aktywnych i potwierdzonych odbiorców?')) {
               retry.submit({ retry_id: item.id });
             }
           }}
         >
-          {retry.pending ? 'Ponawianie…' : 'Ponów tylko nieudane wysyłki'}
+          {retry.pending ? 'Ponawianie…' : retry.uncertain ? 'Ponów tę samą próbę' : 'Ponów tylko nieudane wysyłki'}
         </button>
       )}
     </div>
