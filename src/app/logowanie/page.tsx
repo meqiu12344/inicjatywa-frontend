@@ -8,6 +8,9 @@ import { useForm } from 'react-hook-form';
 import { Eye, EyeOff, Mail, Lock, LogIn, Loader2, AlertCircle, CheckCircle2, MailWarning } from 'lucide-react';
 import ReCAPTCHA from 'react-google-recaptcha';
 import { useAuth } from '@/hooks/useAuth';
+import { isAxiosError } from 'axios';
+import { currentSession } from '@/hooks/useEmailVerification';
+import { authApi } from '@/lib/api/auth';
 import { activationDestination, authHref, authReturnPath, isPaymentReturn, organizerIntent, recoveryDestination, rememberActivation } from '@/lib/auth/returnPath';
 import { getErrorMessage } from '@/lib/api/client';
 import toast from 'react-hot-toast';
@@ -22,10 +25,55 @@ function extractErrorMessage(error: unknown): string {
   return getErrorMessage(error, 'Nie udało się zalogować. Spróbuj ponownie.');
 }
 
+function ExpiredVerification({ owner, email, verified, destination }: {
+  owner: number;
+  email: string;
+  verified: boolean;
+  destination: string;
+}) {
+  const [state, setState] = useState<'ready' | 'sending' | 'sent' | 'error' | 'limited'>('ready');
+
+  async function resend() {
+    if (!currentSession(owner)) return setState('error');
+    setState('sending');
+    try {
+      await authApi.resendVerification();
+      if (currentSession(owner)) setState('sent');
+    } catch (error) {
+      setState(isAxiosError(error) && error.response?.status === 429 ? 'limited' : 'error');
+    }
+  }
+
+  return (
+    <AuthShell variant="login" title={verified ? 'Adres e-mail jest już potwierdzony' : 'Link weryfikacyjny wygasł'}>
+      <div className={auth.form}>
+        <p className="break-words">
+          Adres zalogowanego konta to <strong>{email}</strong>. Jeśli wiadomość dotyczy innego konta,
+          wyloguj się i otwórz link ponownie.
+        </p>
+        {!verified && (state === 'sent' ? (
+          <p role="status" className={auth.success}>Sprawdź pocztę i folder Spam. Otwórz link z najnowszej wiadomości.</p>
+        ) : (
+          <>
+            {state === 'limited' && <p role="alert" className={auth.warning}>Osiągnięto limit wysyłek. Spróbuj ponownie później.</p>}
+            {state === 'error' && <p role="alert" className={auth.error}>Nie udało się wysłać linku. Spróbuj ponownie.</p>}
+            <button type="button" className={auth.submit} disabled={state === 'sending' || state === 'limited'} onClick={resend}>
+              {state === 'sending' ? 'Wysyłanie…' : 'Wyślij nowy link'}
+            </button>
+          </>
+        ))}
+        <Link className={auth.alt} href={destination === '/' ? '/profil' : destination}>
+          {destination === '/' ? 'Przejdź do profilu' : 'Kontynuuj'}
+        </Link>
+      </div>
+    </AuthShell>
+  );
+}
+
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { login, isLoggingIn, isAuthenticated, isLoading } = useAuth();
+  const { user, profile, login, isLoggingIn, isAuthenticated, isLoading } = useAuth();
   const recaptchaSiteKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY;
   const isRecaptchaEnabled = Boolean(recaptchaSiteKey);
 
@@ -54,6 +102,7 @@ function LoginContent() {
   const reason = searchParams.get('reason');
   const [activation, setActivation] = useState<string | null>(null);
   const fromEmail = verified === 'success' && explicit === '/';
+  const expired = verified === 'expired';
   const redirectUrl = fromEmail ? activation ?? '/' : explicit;
   const registrationHref = authHref('/rejestracja', redirectUrl);
   const isAddEventRedirect = organizerIntent(redirectUrl);
@@ -63,18 +112,16 @@ function LoginContent() {
   }, [fromEmail]);
 
   useEffect(() => {
-    if (isAuthenticated && !isLoading && (!fromEmail || activation !== null)) {
+    if (isAuthenticated && !isLoading && !expired && (!fromEmail || activation !== null)) {
       if (isAddEventRedirect) rememberActivation('/');
       router.replace(redirectUrl);
     }
-  }, [isAuthenticated, isLoading, router, redirectUrl, fromEmail, activation, isAddEventRedirect]);
+  }, [isAuthenticated, isLoading, router, redirectUrl, fromEmail, activation, isAddEventRedirect, expired]);
 
   // Show toast for email verification & registration status (only once per arrival)
   useEffect(() => {
-    if (verified === 'success') {
+    if (verified === 'success' && !isAuthenticated) {
       toast.success('Twój adres e-mail został zweryfikowany! Możesz się teraz zalogować.');
-    } else if (verified === 'expired') {
-      toast('Link weryfikacyjny wygasł. Zarejestruj się ponownie.', { icon: '⚠️' });
     } else if (verified === 'failed') {
       toast.error('Link weryfikacyjny jest nieprawidłowy lub został już użyty.');
     }
@@ -154,7 +201,11 @@ function LoginContent() {
     return <AuthLoading />;
   }
 
-  // Don't render form if authenticated (will redirect)
+  if (expired && isAuthenticated && user) {
+    return <ExpiredVerification key={user.id} owner={user.id} email={user.email}
+      verified={profile?.email_verified === true} destination={redirectUrl} />;
+  }
+
   if (isAuthenticated) {
     return null;
   }
@@ -169,7 +220,7 @@ function LoginContent() {
           ? 'Wydarzenia dodają zatwierdzeni organizatorzy. Po zalogowaniu otworzymy formularz wydarzenia, wniosek lub jego status.'
           : 'Witaj ponownie! Zaloguj się do swojego konta.'}
     >
-      {isAddEventRedirect && (
+      {isAddEventRedirect && !expired && (
         <nav className="mb-5 grid gap-2 sm:grid-cols-2" aria-label="Konto organizatora">
           <button type="button" className={auth.submit} aria-current="page"
             onClick={() => document.getElementById('email')?.focus()}>
@@ -188,15 +239,11 @@ function LoginContent() {
             </p>
           </div>
         )}
-        {verified === 'expired' && (
+        {expired && (
           <div role="status" className={auth.warning}>
             <AlertCircle aria-hidden="true" />
             <p className="text-sm">
-              Link weryfikacyjny wygasł.{' '}
-              <Link href={registrationHref} className="underline hover:no-underline">
-                Zarejestruj się ponownie
-              </Link>
-              .
+              Link weryfikacyjny wygasł. Zaloguj się na istniejące konto, aby wysłać nowy link na swój adres e-mail.
             </p>
           </div>
         )}
@@ -353,12 +400,14 @@ function LoginContent() {
           )}
         </button>
       </form>
-      <div className={auth.switch}>
-        Nie masz konta?{' '}
-        <Link href={registrationHref} className={auth.link}>
-          Stwórz je teraz
-        </Link>
-      </div>
+      {!expired && (
+        <div className={auth.switch}>
+          Nie masz konta?{' '}
+          <Link href={registrationHref} className={auth.link}>
+            Stwórz je teraz
+          </Link>
+        </div>
+      )}
     </AuthShell>
   );
 }

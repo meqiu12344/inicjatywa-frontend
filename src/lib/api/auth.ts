@@ -75,9 +75,13 @@ export const authApi = {
    * Get current authenticated user (uses JWT)
    * Django returns: { user, profile }
    */
-  getCurrentUser: async (): Promise<CurrentUserResponse> => {
-    const response = await apiClient.get<CurrentUserResponse>('/auth/me/');
+  getCurrentUser: async ({ signal }: { signal?: AbortSignal } = {}): Promise<CurrentUserResponse> => {
+    const response = await apiClient.get<CurrentUserResponse>('/auth/me/', { signal });
     return response.data;
+  },
+
+  resendVerification: async (): Promise<void> => {
+    await apiClient.post('/auth/resend-verification/');
   },
 
   /**
