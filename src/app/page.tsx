@@ -4,13 +4,10 @@ import type { ClassificationDimension, EventListItem } from '@/types';
 
 export const revalidate = 60;
 
-const EMPTY_HOME_PAGE_DATA: HomePageData = {
-  goldEvents: [],
-  promotedEvents: [],
-  latestEvents: [],
-  top10Events: [],
-  categorySliders: [],
-  classification: [],
+export const metadata = {
+  title: 'Wydarzenia katolickie w Polsce',
+  description: 'Znajdź rekolekcje, pielgrzymki i koncerty. Zobacz, co dzieje się w Twojej okolicy i w całej Polsce.',
+  alternates: { canonical: '/' },
 };
 
 async function fetchPublicData<T>(path: string): Promise<T | null> {
@@ -19,7 +16,7 @@ async function fetchPublicData<T>(path: string): Promise<T | null> {
       next: { revalidate },
     });
 
-    return response.ok ? (response.json() as Promise<T>) : null;
+    return response.ok ? (await response.json() as T) : null;
   } catch {
     return null;
   }
@@ -31,17 +28,18 @@ async function getHomePageData(): Promise<HomePageData> {
     fetchPublicData<EventListItem[]>('/events/promoted/'),
     fetchPublicData<EventListItem[]>('/events/latest/?limit=15'),
     fetchPublicData<EventListItem[]>('/events/top10/'),
-    fetchPublicData<HomePageData['categorySliders']>('/events/category-sliders/'),
+    fetchPublicData<NonNullable<HomePageData['categorySliders']>>('/events/category-sliders/'),
     fetchPublicData<{ fields: ClassificationDimension[] }>('/classification/'),
   ]);
 
   return {
-    goldEvents: goldEvents ?? EMPTY_HOME_PAGE_DATA.goldEvents,
-    promotedEvents: promotedEvents ?? EMPTY_HOME_PAGE_DATA.promotedEvents,
-    latestEvents: latestEvents ?? EMPTY_HOME_PAGE_DATA.latestEvents,
-    top10Events: top10Events ?? EMPTY_HOME_PAGE_DATA.top10Events,
-    categorySliders: categorySliders ?? EMPTY_HOME_PAGE_DATA.categorySliders,
-    classification: classification?.fields ?? EMPTY_HOME_PAGE_DATA.classification,
+    // [] oznacza poprawną, pustą sekcję. Tylko brak odpowiedzi wymaga pobrania po hydracji.
+    goldEvents: Array.isArray(goldEvents) ? goldEvents : null,
+    promotedEvents: Array.isArray(promotedEvents) ? promotedEvents : null,
+    latestEvents: Array.isArray(latestEvents) ? latestEvents : null,
+    top10Events: Array.isArray(top10Events) ? top10Events : null,
+    categorySliders: Array.isArray(categorySliders) ? categorySliders : null,
+    classification: Array.isArray(classification?.fields) ? classification.fields : null,
   };
 }
 

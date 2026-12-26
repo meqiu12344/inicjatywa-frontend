@@ -1,6 +1,5 @@
 'use client';
 
-import { useEffect } from 'react';
 import { HomeSearch } from '@/components/events/HomeSearch';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -19,39 +18,37 @@ import { useRestoreListingScroll } from '@/lib/returnContext';
 const HeroPolandMap = dynamic(() => import('@/components/layout/HeroPolandMap'), { ssr: false });
 
 export interface HomePageData {
-  goldEvents: EventListItem[];
-  promotedEvents: EventListItem[];
-  latestEvents: EventListItem[];
-  top10Events: EventListItem[];
+  goldEvents: EventListItem[] | null;
+  promotedEvents: EventListItem[] | null;
+  latestEvents: EventListItem[] | null;
+  top10Events: EventListItem[] | null;
   // Slidery po Rodzaju wydarzenia i siatki Rodzaj / Dla kogo (słowniki z liczbą aktualnych wydarzeń)
-  categorySliders: CategorySlider[];
-  classification: ClassificationDimension[];
+  categorySliders: CategorySlider[] | null;
+  classification: ClassificationDimension[] | null;
 }
 
-function useHomePageData(data: HomePageData): HomePageData {
-  const goldEvents = useGoldEvents();
-  const promotedEvents = usePromotedEvents();
-  const latestEvents = useLatestEvents(15);
-  const top10Events = useTop10Events();
-  const categorySliders = useCategorySliders();
-  const classification = useQuery({ queryKey: ['classification'], queryFn: classificationApi.getDimensions, initialData: data.classification.length ? data.classification : undefined });
+function useHomePageData(data: HomePageData) {
+  const gold = useGoldEvents(data.goldEvents);
+  const promoted = usePromotedEvents(data.promotedEvents);
+  const latest = useLatestEvents(15, data.latestEvents);
+  const top10 = useTop10Events(data.top10Events);
+  const categories = useCategorySliders(data.categorySliders);
+  const classification = useQuery({
+    queryKey: ['classification'],
+    queryFn: classificationApi.getDimensions,
+    initialData: data.classification ?? undefined,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
 
-  useEffect(() => {
-    if (data.goldEvents.length === 0) goldEvents.refetch();
-    if (data.promotedEvents.length === 0) promotedEvents.refetch();
-    if (data.latestEvents.length === 0) latestEvents.refetch();
-    if (data.top10Events.length === 0) top10Events.refetch();
-    if (data.categorySliders.length === 0) categorySliders.refetch();
-    if (data.classification.length === 0) classification.refetch();
-  }, []);
-
+  // Po odświeżeniu renderuj odpowiedź z pamięci zapytania, także gdy lista stała się pusta.
   return {
-    goldEvents: data.goldEvents.length ? data.goldEvents : goldEvents.data || [],
-    promotedEvents: data.promotedEvents.length ? data.promotedEvents : promotedEvents.data || [],
-    latestEvents: data.latestEvents.length ? data.latestEvents : latestEvents.data || [],
-    top10Events: data.top10Events.length ? data.top10Events : top10Events.data || [],
-    categorySliders: data.categorySliders.length ? data.categorySliders : categorySliders.data || [],
-    classification: data.classification.length ? data.classification : classification.data || [],
+    goldEvents: gold.data ?? [],
+    promotedEvents: promoted.data ?? [],
+    latestEvents: latest.data ?? [],
+    top10Events: top10.data ?? [],
+    categorySliders: categories.data ?? [],
+    classification: classification.data ?? [],
   };
 }
 

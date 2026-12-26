@@ -1,7 +1,10 @@
+'use client';
+
 import Image from 'next/image';
+import { useState } from 'react';
 import { clsx } from 'clsx';
 import { ArrowRight, CalendarDays, MapPin, Medal, Ticket, Wifi } from 'lucide-react';
-import { EventPoster } from '@/components/events/EventPoster';
+import { EventPoster, posterLoader } from '@/components/events/EventPoster';
 import { TrackedEventLink } from '@/components/events/TrackedEventLink';
 import { getPlaceLabel, getRemoteLabel } from '@/lib/eventUtils';
 import { formatEventWhen } from '@/lib/eventWhen';
@@ -25,6 +28,8 @@ export function PromotedEventCard({ event, count, price }: PromotedEventCardProp
   const expanded = single || pair;
   const badge = event.promotion_level && badges[event.promotion_level];
   const image = event.image || event.image_thumbnail;
+  const [failed, setFailed] = useState<string>();
+  const loader = image && failed !== image ? posterLoader(image) : undefined;
   const when = formatEventWhen(event);
   const remote = getRemoteLabel(event);
   const place = getPlaceLabel(event, single);
@@ -60,6 +65,9 @@ export function PromotedEventCard({ event, count, price }: PromotedEventCardProp
           )}>
             <Image
               src={image}
+              loader={loader}
+              onError={loader ? () => setFailed(image) : undefined}
+              loading="lazy"
               alt=""
               width={960}
               height={1200}

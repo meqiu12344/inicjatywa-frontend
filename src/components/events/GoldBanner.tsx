@@ -31,6 +31,7 @@ export function GoldBanner({ events }: GoldBannerProps) {
 
   return (
     <section className="mb-10">
+      <h2 className="sr-only">Wydarzenia Gold</h2>
       <div className="space-y-5">
         {uniqueEvents.map((event) => (
           <GoldBannerCard key={event.id} event={event} />
@@ -71,8 +72,7 @@ function GoldBannerCard({ event }: { event: EventListItem }) {
                 <EventPoster
                   src={event.image_thumbnail}
                   alt={event.title}
-                  sizes="(max-width: 768px) 100vw, 224px"
-                  priority
+                  sizes="(min-width: 1024px) 224px, (min-width: 768px) 192px, calc(100vw - 80px)"
                 />
               ) : (
                 <div className="absolute inset-0 bg-gradient-to-br from-amber-100 to-amber-200 flex items-center justify-center">

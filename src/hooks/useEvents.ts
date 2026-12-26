@@ -3,9 +3,9 @@
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
 import { useAuthStore } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-import { eventsApi, categoriesApi, classificationApi } from '@/lib/api/events';
+import { eventsApi, categoriesApi, classificationApi, type CategorySlider } from '@/lib/api/events';
 import { getErrorMessage } from '@/lib/api/client';
-import type { Event, EventFilters, CreateEventData } from '@/types';
+import type { Event, EventFilters, EventListItem, CreateEventData } from '@/types';
 
 // Query keys
 export const eventKeys = {
@@ -79,36 +79,47 @@ export function useUpcomingEvents(limit?: number) {
   });
 }
 
-export function useLatestEvents(limit?: number) {
+// Nie ponawiaj świeżego odczytu serwera. Po minucie wróć po dane przy wejściu
+// na stronę, odzyskaniu połączenia lub ponownym uaktywnieniu karty.
+function homeSection<T>(items: T[] | null | undefined) {
+  return { initialData: items ?? undefined, staleTime: 60_000, refetchOnWindowFocus: true };
+}
+
+export function useLatestEvents(limit?: number, initial?: EventListItem[] | null) {
   return useQuery({
-    queryKey: eventKeys.latest(),
+    ...homeSection(initial),
+    queryKey: [...eventKeys.latest(), limit],
     queryFn: () => eventsApi.getLatestEvents(limit),
   });
 }
 
-export function useTop10Events() {
+export function useTop10Events(initial?: EventListItem[] | null) {
   return useQuery({
+    ...homeSection(initial),
     queryKey: eventKeys.top10(),
     queryFn: eventsApi.getTop10Events,
   });
 }
 
-export function useGoldEvents() {
+export function useGoldEvents(initial?: EventListItem[] | null) {
   return useQuery({
+    ...homeSection(initial),
     queryKey: eventKeys.gold(),
     queryFn: eventsApi.getGoldEvents,
   });
 }
 
-export function usePromotedEvents() {
+export function usePromotedEvents(initial?: EventListItem[] | null) {
   return useQuery({
+    ...homeSection(initial),
     queryKey: eventKeys.promoted(),
     queryFn: eventsApi.getPromotedEvents,
   });
 }
 
-export function useCategorySliders() {
+export function useCategorySliders(initial?: CategorySlider[] | null) {
   return useQuery({
+    ...homeSection(initial),
     queryKey: eventKeys.categorySliders(),
     queryFn: eventsApi.getCategorySliders,
   });
