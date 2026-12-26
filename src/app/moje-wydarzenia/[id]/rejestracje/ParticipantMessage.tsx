@@ -113,14 +113,14 @@ export function ParticipantMessage({ eventId, recipients }: { eventId: string; r
           <div>
             <label htmlFor="registration-subject" className={light.label}>Temat wiadomości</label>
             <input id="registration-subject" value={subject} maxLength={200} readOnly={locked} onChange={(e) => setSubject(e.target.value)}
-              placeholder="np. Ważna informacja dotycząca wydarzenia" aria-describedby="registration-subject-info" className={light.input} />
-            <p id="registration-subject-info" className="mt-1 text-xs text-slate-600">Minimum 5 znaków</p>
+              placeholder="np. Ważna informacja dotycząca wydarzenia" aria-describedby={locked ? undefined : 'registration-subject-info'} className={light.input} />
+            {!locked && <p id="registration-subject-info" className="mt-1 text-xs text-slate-600">Minimum 5 znaków</p>}
           </div>
           <div>
             <label htmlFor="registration-body" className={light.label}>Treść wiadomości</label>
             <textarea id="registration-body" value={message} readOnly={locked} onChange={(e) => setMessage(e.target.value)}
-              placeholder="Napisz wiadomość do wszystkich uczestników..." aria-describedby="registration-body-info" rows={6} className={light.input} />
-            <p id="registration-body-info" className="mt-1 text-xs text-slate-600">Minimum 20 znaków</p>
+              placeholder="Napisz wiadomość do wszystkich uczestników..." aria-describedby={locked ? undefined : 'registration-body-info'} rows={locked ? 3 : 5} className={light.input} />
+            {!locked && <p id="registration-body-info" className="mt-1 text-xs text-slate-600">Minimum 20 znaków</p>}
           </div>
         </div>
         {feedback && !pending && (

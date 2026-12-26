@@ -54,6 +54,21 @@ async function openRegistrations(page: Page, id: number, confirmed: number, canc
   return { path, requests };
 }
 
+test('CSV z lokalnego API zawiera zapis testowego uczestnika', async ({ page, api, seed }) => {
+  const { organizer, admin, user } = seed.users;
+  const event = await api.createPublicEvent(organizer, admin);
+  await api.post(`/api/events/${event.id}/register/`, {}, user);
+  await page.goto(`/moje-wydarzenia/${event.id}/rejestracje`);
+  await expect(page.getByLabel('Podsumowanie rejestracji').locator('dd')).toHaveText(['1', '1', '0', '0']);
+  const [file] = await Promise.all([
+    page.waitForEvent('download'), page.getByRole('button', { name: 'CSV' }).click(),
+  ]);
+  const rows = (await readFile(await file.path(), 'utf8')).trim().split(/\r?\n/);
+  expect(rows).toHaveLength(2);
+  expect(rows[1]).toContain(user.email);
+  expect(rows[1]).toContain('Potwierdzona');
+});
+
 for (const size of [101, 201]) {
   test(`pełna lista CSV i liczniki dla ${size} zapisów`, async ({ page, seed }) => {
     const { requests } = await openRegistrations(page, seed.events.retreat.id, size);
