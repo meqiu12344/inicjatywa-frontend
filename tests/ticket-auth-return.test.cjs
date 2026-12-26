@@ -83,6 +83,8 @@ function authPage(path, authenticated = false) {
       }), Controller: () => null,
     },
     '@/lib/auth/returnPath': paths, '@/lib/api/client': {},
+    '@/hooks/useEmailVerification': { currentSession: () => false },
+    '@/lib/api/auth': { authApi: {} },
     '@/hooks/useAuth': { useAuth: () => ({
       isAuthenticated: authenticated, isLoading: false,
       register: (payload, handlers) => {
