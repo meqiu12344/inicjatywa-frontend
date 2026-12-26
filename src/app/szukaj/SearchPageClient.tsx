@@ -5,8 +5,7 @@ import { WatchableEventLink } from '@/components/initiative/WatchButtons';
 import { Fragment, useState, useEffect, useMemo, useCallback, Suspense, useRef } from 'react';
 import { useSearchParams, usePathname } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { format, addDays, startOfWeek, endOfMonth } from 'date-fns';
-import { pl } from 'date-fns/locale';
+import { format, addDays, startOfWeek, endOfMonth, parseISO } from 'date-fns';
 import { 
   Search, MapPin, Calendar, X, 
   SlidersHorizontal, Grid, List,
@@ -24,18 +23,26 @@ import { EventCard, EventCardSkeleton } from '@/components/events/EventCard';
 import { EventPoster } from '@/components/events/EventPoster';
 import { getLocationTypeLabel, getPlaceLabel, getRemoteLabel } from '@/lib/eventUtils';
 import { formatEventWhen } from '@/lib/eventWhen';
+import { warsawToday } from '@/lib/eventCalendar';
 import { rememberView, savedView, searchPrice, validView, type SearchView } from '@/lib/searchView';
 import { useRestoreListingScroll } from '@/lib/returnContext';
 import {
   PARTICIPATION_FILTERS, readParticipation, readSearchLocation, resourceSectionIndex, searchLocationFilters,
-  writeSearchLocation, searchFiltersKey, searchPlaceKey,
+  writeSearchLocation, searchFiltersKey, searchPlaceKey, searchDateRange,
 } from '@/lib/searchFilters';
 import type { ClassificationChoice, ClassificationDimension, EventListItem, EventFilters, EventType, LocationType } from '@/types';
 import { EVENT_FORMS, pluralPl } from '@/lib/utils/polish';
 
-// Date presets
-const getDatePresets = () => {
-  const today = new Date();
+const dateLabel = new Intl.DateTimeFormat('pl-PL', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+
+function rangeLabel(from: string, to: string) {
+  const label = (day: string) => dateLabel.format(new Date(day + 'T00:00:00Z'));
+  if (from && from === to) return label(from);
+  return [from && `od ${label(from)}`, to && `do ${label(to)}`].filter(Boolean).join(' – ');
+}
+
+const getDatePresets = (warsawDay: string) => {
+  const today = parseISO(warsawDay);
   const tomorrow = addDays(today, 1);
   const weekendStart = startOfWeek(today, { weekStartsOn: 1 });
   const saturday = addDays(weekendStart, 5);
@@ -94,12 +101,13 @@ const VOIVODESHIPS = [
 ];
 
 interface SearchPageContentProps {
+  today: string;
   initialResults: PaginatedResponse<EventListItem>;
   initialResultsKey: string;
   initialClassification: ClassificationDimension[];
 }
 
-function SearchPageContent({ initialResults, initialResultsKey, initialClassification }: SearchPageContentProps) {
+function SearchPageContent({ today: initialDay, initialResults, initialResultsKey, initialClassification }: SearchPageContentProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const initialLocation = readSearchLocation(searchParams);
@@ -111,9 +119,12 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
   const [classification, setClassification] = useState<ClassificationChoice>(() => readChoiceFromParams(searchParams));
   // Stare linki (?categories=ID z Google, newslettera) — backend tłumaczy je na nowe pola.
   const [legacyCategories, setLegacyCategories] = useState<number[]>(() => readLegacyCategories(searchParams));
-  const [dateFrom, setDateFrom] = useState(searchParams.get('date_from') || '');
-  const [dateTo, setDateTo] = useState(searchParams.get('date_to') || '');
-  const [datePreset, setDatePreset] = useState(searchParams.get('preset') || '');
+  const [today, setToday] = useState(initialDay);
+  const [dates, setDates] = useState(() => searchDateRange(searchParams.get('date_from') || '', searchParams.get('date_to') || ''));
+  const [draftDates, setDraftDates] = useState<{ dateFrom: string; dateTo: string } | null>(null);
+  const [requestedPreset, setRequestedPreset] = useState(searchParams.get('preset') || '');
+  const dateFrom = dates?.dateFrom || '';
+  const dateTo = dates?.dateTo || '';
   const [eventType, setEventType] = useState<EventType | ''>(
     (searchParams.get('event_type') as EventType) || ''
   );
@@ -171,7 +182,27 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     includeNationwide, nationwideOnly, onlineOnly,
   }), [selectedCity, selectedRegion, useRadius, radiusKm, radiusCity, includeNationwide, nationwideOnly, onlineOnly]);
 
-  const datePresets = useMemo(() => getDatePresets(), []);
+  const datePresets = useMemo(() => getDatePresets(today), [today]);
+  // Zapisany link wskazuje konkretne daty. Skrót jest tylko ich bieżącym opisem.
+  const datePreset = datePresets.find(p => p.value === requestedPreset && p.dateFrom === dateFrom && p.dateTo === dateTo)?.value;
+
+  useEffect(() => {
+    // Pierwszy render używa dnia z SSR. Aktualizuj przy zmianie minuty i po uśpieniu karty.
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => setToday(warsawToday());
+    const tick = () => {
+      refresh();
+      timer = setTimeout(tick, 60_000 - Date.now() % 60_000);
+    };
+    tick();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedCitySearch(cityTerm), 300);
@@ -235,10 +266,11 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     queryKey: ['search', filters],
     enabled: !editingCity,
     queryFn: () => eventsApi.getEvents(filters),
-    // Po zmianie miejsca pokaż ładowanie zamiast wydarzeń z poprzedniego regionu.
+    // Po zmianie miejsca lub daty nie pokazuj wyników z poprzedniego zakresu.
     placeholderData: (previousData, previousQuery) => {
       const previousFilters = previousQuery?.queryKey[1] as EventFilters | undefined;
       return previousFilters && previousFilters.promoted === filters.promoted &&
+        previousFilters.date_from === filters.date_from && previousFilters.date_to === filters.date_to &&
         searchPlaceKey(previousFilters) === searchPlaceKey(filters) ? previousData : undefined;
     },
     // Wyników dla poprzedniego województwa nie traktujemy jako świeżych danych nowego filtra.
@@ -303,21 +335,18 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     setPage(1);
   };
 
-  // Apply date preset
-  const applyDatePreset = useCallback((preset: typeof datePresets[0]) => {
-    setDatePreset(preset.value);
-    setDateFrom(preset.dateFrom);
-    setDateTo(preset.dateTo);
+  const updateDates = useCallback((from: string, to: string, preset = '') => {
+    const range = searchDateRange(from, to);
+    if (!range) {
+      setDraftDates({ dateFrom: from, dateTo: to });
+      return;
+    }
+    setDraftDates(null);
+    setDates(range);
+    setRequestedPreset(preset);
     setPage(1);
   }, []);
-
-  // Clear date preset
-  const clearDatePreset = useCallback(() => {
-    setDatePreset('');
-    setDateFrom('');
-    setDateTo('');
-    setPage(1);
-  }, []);
+  const clearDatePreset = useCallback(() => updateDates('', ''), [updateDates]);
 
   const updateClassification = useCallback((next: ClassificationChoice) => {
     setClassification(next);
@@ -351,15 +380,12 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
     setClassification(emptyChoice());
     setLegacyCategories([]);
     setParticipation([]);
-    setDateFrom('');
-    setDateTo('');
-    setDatePreset('');
+    clearDatePreset();
     setEventType('');
     setOnlineOnly(false);
     setPromotedOnly(false);
     setOrdering('start_date');
-    setPage(1);
-  }, []);
+  }, [clearDatePreset]);
 
   const activeFilterCount = [
     query, !useRadius && selectedCity, selectedRegion, useRadius,
@@ -575,7 +601,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
             <Wifi className="hidden sm:inline w-4 h-4" /> Online
           </button>
 
-          {(hasActiveFilters || editingCity) && (
+          {(hasActiveFilters || editingCity || draftDates || !dates) && (
             <button
               onClick={clearFilters}
               aria-label="Wyczyść filtry"
@@ -592,7 +618,7 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                 key={preset.value}
                 aria-label={preset.label}
                 aria-pressed={datePreset === preset.value}
-                onClick={() => datePreset === preset.value ? clearDatePreset() : applyDatePreset(preset)}
+                onClick={() => datePreset === preset.value ? clearDatePreset() : updateDates(preset.dateFrom, preset.dateTo, preset.value)}
                 className={`flex-1 px-1.5 sm:px-3 py-2.5 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
                   datePreset === preset.value
                     ? 'bg-primary-100 text-primary-700 ring-1 ring-primary-200'
@@ -718,23 +744,32 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
                 </label>
                 <div className="space-y-3">
                   <div>
-                    <label className="block text-xs text-slate-500 mb-1">Od</label>
+                    <label htmlFor="search-date-from" className="block text-xs text-slate-500 mb-1">Od</label>
                     <input
-                      type="date"
-                      value={dateFrom}
-                      onChange={(e) => { setDateFrom(e.target.value); setDatePreset(''); setPage(1); }}
+                      type="date" id="search-date-from"
+                      value={draftDates?.dateFrom ?? dateFrom}
+                      aria-invalid={Boolean(draftDates)}
+                      aria-describedby={draftDates ? 'date-range-error' : undefined}
+                      onChange={(e) => updateDates(e.target.value, draftDates?.dateTo ?? dateTo)}
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-slate-500 mb-1">Do</label>
+                    <label htmlFor="search-date-to" className="block text-xs text-slate-500 mb-1">Do</label>
                     <input
-                      type="date"
-                      value={dateTo}
-                      onChange={(e) => { setDateTo(e.target.value); setDatePreset(''); setPage(1); }}
+                      type="date" id="search-date-to"
+                      value={draftDates?.dateTo ?? dateTo}
+                      aria-invalid={Boolean(draftDates)}
+                      aria-describedby={draftDates ? 'date-range-error' : undefined}
+                      onChange={(e) => updateDates(draftDates?.dateFrom ?? dateFrom, e.target.value)}
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
                     />
                   </div>
+                  {draftDates && (
+                    <p id="date-range-error" role="alert" className="text-sm text-red-700">
+                      Sprawdź daty. Początek nie może być późniejszy niż koniec. Wyniki pozostają bez zmian.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -838,6 +873,11 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
         </p>
       )}
       <div hidden={editingCity} className="container mx-auto px-4 py-8" aria-busy={isFetching}>
+        {!dates && (
+          <p role="status" className="mb-4 text-sm text-amber-900">
+            Pominięto nieprawidłowy zakres dat z linku. Wybierz nowy termin w filtrach.
+          </p>
+        )}
         <p className="mb-4 text-sm text-slate-600">
           {nationwideOnly ? 'Tylko wydarzenia ogólnopolskie / w wielu lokalizacjach. Nie są przypisane do jednego województwa.'
             : hasPlaceFilter ? includeNationwide && !onlineOnly
@@ -993,10 +1033,8 @@ function SearchPageContent({ initialResults, initialResultsKey, initialClassific
             {!datePreset && (dateFrom || dateTo) && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary-50 text-primary-700 rounded-full text-sm font-medium">
                 <Calendar className="w-3.5 h-3.5" />
-                {dateFrom && `od ${format(new Date(dateFrom), 'd MMM', { locale: pl })}`}
-                {dateFrom && dateTo && ' – '}
-                {dateTo && `do ${format(new Date(dateTo), 'd MMM', { locale: pl })}`}
-                <button aria-label="Usuń zakres dat" onClick={() => { setDateFrom(''); setDateTo(''); setPage(1); }} className="hover:text-primary-900">
+                {rangeLabel(dateFrom, dateTo)}
+                <button aria-label="Usuń zakres dat" onClick={clearDatePreset} className="hover:text-primary-900">
                   <X className="w-4 h-4" />
                 </button>
               </span>
@@ -1206,7 +1244,7 @@ function EventListItemCard({ event }: { event: EventListItem }) {
 }
 
 // Main export with Suspense boundary
-export default function SearchPage({ initialResults, initialResultsKey, initialClassification }: SearchPageContentProps) {
+export default function SearchPage(props: SearchPageContentProps) {
   return (
     <Suspense fallback={
       <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
@@ -1230,7 +1268,7 @@ export default function SearchPage({ initialResults, initialResultsKey, initialC
         </div>
       </div>
     }>
-      <SearchPageContent initialResults={initialResults} initialResultsKey={initialResultsKey} initialClassification={initialClassification} />
+      <SearchPageContent {...props} />
     </Suspense>
   );
 }

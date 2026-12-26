@@ -76,11 +76,25 @@ export function searchPlaceKey(filters: EventFilters): string {
   return JSON.stringify(keys.map(key => filters[key] ?? null));
 }
 
+// API przyjmuje dni kalendarzowe, bez godziny i przesunięcia strefy urządzenia.
+function isCalendarDay(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function searchDateRange(dateFrom: string, dateTo: string) {
+  if ((dateFrom && !isCalendarDay(dateFrom)) || (dateTo && !isCalendarDay(dateTo))) return null;
+  if (dateFrom && dateTo && dateFrom > dateTo) return null;
+  return { dateFrom, dateTo };
+}
+
 export function searchFiltersFromParams(parameters: SearchParameters): EventFilters {
   const get = (key: string) => {
     const value = parameters[key];
     return Array.isArray(value) ? value[0] : value;
   };
+  const dates = searchDateRange(get('date_from') || '', get('date_to') || '');
   return {
     search: get('q') || undefined,
     promoted: get('promoted')?.toLowerCase() === 'true' || undefined,
@@ -88,7 +102,7 @@ export function searchFiltersFromParams(parameters: SearchParameters): EventFilt
     ...choiceToFilters(readChoiceFromParams({ get })),
     categories: readLegacyCategories({ get }),
     participation: readParticipation(get('participation')),
-    date_from: get('date_from') || undefined, date_to: get('date_to') || undefined,
+    date_from: dates?.dateFrom || undefined, date_to: dates?.dateTo || undefined,
     event_type: (get('event_type') || undefined) as EventFilters['event_type'],
     ordering: get('ordering') || 'start_date', page: Number(get('page')) || 1, page_size: 12,
   };
