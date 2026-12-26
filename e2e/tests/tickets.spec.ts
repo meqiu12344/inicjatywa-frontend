@@ -171,10 +171,10 @@ test.describe('Bilety — kupujący', () => {
     await expect(page.getByRole('link', { name: /Zgłoś zwrot|Zwróć zamówienie/ })).toHaveCount(0);
   });
 
-  test('decyzja serwera i godzina warszawska obowiązują za granicą', async ({ browser, seed }) => {
-    const context = await browser.newContext({ baseURL: E2E.baseURL, storageState: storageStateFor('user'), timezoneId: 'America/New_York' });
-    try {
-      const page = await context.newPage();
+  test.describe('Poza Polską', () => {
+    test.use({ timezoneId: 'America/New_York' });
+
+    test('decyzja serwera i godzina warszawska obowiązują za granicą', async ({ page, seed }) => {
       const order_number = 'TKT-E2E-DATE';
       let can_refund = false;
       await page.route(`**/api/tickets/order/${order_number}/`, route => route.fulfill({ json: {
@@ -189,9 +189,7 @@ test.describe('Bilety — kupujący', () => {
       await page.reload();
       await expect(page.getByRole('link', { name: 'Zgłoś zwrot' })).toBeVisible();
       await expect(page.getByText(/Zgłoś zwrot przed.*18:00.*czas polski/)).toBeVisible();
-    } finally {
-      await context.close();
-    }
+    });
   });
 });
 
@@ -225,12 +223,23 @@ test.describe('Bilety — dostęp', () => {
     });
   });
 
-  test('API biletu i zamówienia wymaga zalogowania', async ({ api, seed }) => {
+  test('gość nie pobiera biletu ani zamówienia i wraca do logowania', async ({ page, api, seed }) => {
     const ticket = `/api/tickets/ticket/${seed.tickets.ticketCode}/`;
     const order = `/api/tickets/order/${seed.tickets.orderNumber}/`;
     for (const url of [ticket, order, order + '?buyer=1']) {
       const response = await api.request.get(url);
       expect(response.status()).toBe(401);
+    }
+    const main = page.getByRole('main');
+    for (const target of [`/bilety/${seed.tickets.ticketCode}`, `/bilety/zamowienie/${seed.tickets.orderNumber}`]) {
+      await page.goto(target);
+      await page.waitForURL(url => url.pathname === '/logowanie');
+      await expect(main.getByLabel('E-mail lub nazwa użytkownika')).toBeVisible();
+      expect(new URL(page.url()).searchParams.get('redirect') === target).toBe(true);
+      await expect(main.getByRole('img', { name: 'Kod QR biletu' })).toHaveCount(0);
+      const content = await main.innerText();
+      expect([seed.tickets.ticketCode, seed.tickets.orderNumber, seed.users.user.email]
+        .some(value => content.includes(value))).toBe(false);
     }
   });
 });
