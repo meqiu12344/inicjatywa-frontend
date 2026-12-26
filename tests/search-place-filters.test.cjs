@@ -29,6 +29,7 @@ function loader(overrides = {}, globals = {}) {
         if (name === '@/lib/utils/polish') return load('lib/utils/polish.ts');
         if (name === '@/lib/searchView') return load('lib/searchView.ts');
         if (name === '@/lib/searchFilters') return load('lib/searchFilters.ts');
+        if (name === '@/lib/eventCalendar') return load('lib/eventCalendar.ts');
         if (name === '@/lib/eventUtils') return load('lib/eventUtils.ts');
         if (name === '@/lib/eventWhen') return load('lib/eventWhen.ts');
         if (name === '@/lib/returnContext') return load('lib/returnContext.ts');
@@ -107,7 +108,7 @@ function textOf(node) {
   return typeof node === 'string' || typeof node === 'number' ? String(node) : '';
 }
 
-function searchView(query = '', initialOverrides = {}, classificationState = {}, cities = {}) {
+function searchView(query = '', initialOverrides = {}, classificationState = {}, cities = {}, now = '2026-12-25T23:15:00Z') {
   const states = [];
   const nodes = [];
   const effects = [];
@@ -159,8 +160,15 @@ function searchView(query = '', initialOverrides = {}, classificationState = {},
       return { data: [] };
     } },
   };
-  const Page = loader(overrides, { window: { location, history } })('app/szukaj/SearchPageClient.tsx').default;
-  const props = { initialResults: emptyResults, initialResultsKey: apiQuery(query).toString(), initialClassification: [], ...initialOverrides };
+  class Clock extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return Date.parse(now); }
+  }
+  const callbacks = {};
+  const window = { location, history, addEventListener(name, fn) { callbacks[name] = fn; }, removeEventListener() {} };
+  const load = loader(overrides, { window, document: window, Date: Clock });
+  const Page = load('app/szukaj/SearchPageClient.tsx').default;
+  const props = { initialResults: emptyResults, initialResultsKey: apiQuery(query).toString(), initialClassification: [], today: load('lib/eventCalendar.ts').warsawToday(), ...initialOverrides };
   let html;
   function render() {
     stateIndex = 0; nodes.length = 0; effects.length = 0;
@@ -177,6 +185,11 @@ function searchView(query = '', initialOverrides = {}, classificationState = {},
     },
     editCity(value) {
       nodes.find(node => node.type === 'input' && node.props['aria-label'] === 'Miasto').props.onChange({ target: { value } });
+      render();
+    },
+    focusAt(instant) { now = instant; callbacks.focus?.(); render(); },
+    editDate(index, value) {
+      nodes.filter(node => node.type === 'input' && node.props.type === 'date')[index].props.onChange({ target: { value } });
       render();
     },
     submit() {
@@ -258,6 +271,75 @@ test('server-rendered search passes the exact filter key used to request regiona
     const view = searchView(query, { initialResultsKey: element.props.initialResultsKey });
     assert.equal(view.options.initialData, emptyResults);
   }
+});
+
+test('Zapisana data ma pierwszeństwo przed nieaktualnym lub nieznanym skrótem terminu', () => {
+  for (const preset of ['today', 'tomorrow', 'weekend', 'month', 'obcy']) {
+    const view = searchView('date_from=2026-12-24&date_to=2026-12-24&preset=' + preset + '&q=Msza&page=2');
+    assert.doesNotMatch(view.url, /preset=/);
+    assert.match(view.html, /24 gru 2026/);
+    assert.doesNotMatch(view.html, /aria-label="Dziś" aria-pressed="true"/);
+    assert.equal(view.options.queryKey[1].date_from, '2026-12-24');
+    assert.equal(view.options.queryKey[1].date_to, '2026-12-24');
+    assert.equal(view.options.queryKey[1].search, 'Msza');
+    assert.equal(view.options.queryKey[1].page, 2);
+    assert.equal(view.options.initialData, emptyResults);
+  }
+});
+
+test('Skróty liczą daty według Warszawy również w otwartej karcie i podczas zmiany czasu', () => {
+  const view = searchView('city=Kraków&page=3');
+  const previous = { queryKey: view.options.queryKey };
+  view.click('Dziś');
+  assert.equal(view.options.placeholderData(emptyResults, previous), undefined);
+  assert.equal(view.options.queryKey[1].date_from, '2026-12-26');
+  assert.equal(view.options.queryKey[1].page, 1);
+  assert.match(view.url, /preset=today/);
+  view.focusAt('2026-12-26T23:01:00Z');
+  assert.doesNotMatch(view.url, /preset=/);
+  assert.match(view.html, /26 gru 2026/);
+  view.click('Dziś');
+  assert.equal(view.options.queryKey[1].date_to, '2026-12-27');
+  view.focusAt('2027-03-28T22:01:00Z');
+  view.click('Jutro');
+  assert.equal(view.options.queryKey[1].date_from, '2027-03-30');
+  view.click('Ten miesiąc');
+  assert.equal(view.options.queryKey[1].date_from, '2027-03-29');
+  assert.equal(view.options.queryKey[1].date_to, '2027-03-31');
+  view.click('Ten weekend');
+  assert.equal(view.options.queryKey[1].date_from, '2027-04-03');
+  assert.equal(view.options.queryKey[1].date_to, '2027-04-04');
+});
+
+test('Błędny zakres w adresie nie trafia do API ani z SSR, ani z przeglądarki', () => {
+  for (const range of ['date_from=nie-data', 'date_to=2026-02-29', 'date_from=0000-01-01', 'date_from=2026-02-30', 'date_from=2026-02-28&date_to=2026-02-01']) {
+    const query = range + '&city=Kraków&preset=today';
+    const view = searchView(query);
+    assert.equal(view.options.initialData, emptyResults);
+    assert.equal(view.options.queryKey[1].date_from, undefined);
+    assert.equal(view.options.queryKey[1].date_to, undefined);
+    assert.equal(view.options.queryKey[1].city, 'Kraków');
+    assert.doesNotMatch(apiQuery(query).toString(), /date_from|date_to/);
+    assert.doesNotMatch(view.url, /date_from|date_to|preset/);
+    assert.match(view.html, /Pominięto nieprawidłowy zakres dat/);
+  }
+  assert.equal(apiQuery('date_to=2028-02-29').get('date_to'), '2028-02-29');
+});
+
+test('Wpisanie początku po końcu zachowuje oba pola, bez zmiany zapytania do poprawienia zakresu', () => {
+  const view = searchView('date_from=2026-12-24&date_to=2026-12-25&page=2');
+  view.click('Więcej filtrów');
+  const before = view.url;
+  view.editDate(0, '2026-12-28');
+  assert.match(view.html, /value="2026-12-28"/);
+  assert.match(view.html, /value="2026-12-25"/);
+  assert.match(view.html, /role="alert"/);
+  assert.equal(view.url, before);
+  assert.equal(view.options.queryKey[1].date_from, '2026-12-24');
+  view.editDate(1, '2026-12-30');
+  assert.equal(view.options.queryKey[1].date_from, '2026-12-28');
+  assert.equal(view.options.queryKey[1].date_to, '2026-12-30');
+  assert.equal(view.options.queryKey[1].page, 1);
 });
 
 test('participation form is a separate filter from categories and ignores unknown forms', () => {

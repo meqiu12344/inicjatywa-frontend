@@ -1,5 +1,6 @@
 import SearchPageClient from './SearchPageClient';
 import { getBackendUrl } from '@/lib/env';
+import { warsawToday } from '@/lib/eventCalendar';
 import type { PaginatedResponse } from '@/lib/api/client';
 import type { ClassificationDimension, EventListItem } from '@/types';
 import { searchFiltersFromParams, searchFiltersKey, type SearchParameters } from '@/lib/searchFilters';
@@ -25,5 +26,5 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     fetchData<{ fields: ClassificationDimension[] }>('/classification/'),
   ]);
 
-  return <SearchPageClient initialResults={initialResults ?? EMPTY_RESULTS} initialResultsKey={initialResultsKey} initialClassification={classification?.fields ?? []} />;
+  return <SearchPageClient today={warsawToday()} initialResults={initialResults ?? EMPTY_RESULTS} initialResultsKey={initialResultsKey} initialClassification={classification?.fields ?? []} />;
 }
