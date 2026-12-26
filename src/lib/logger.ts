@@ -1,23 +1,18 @@
-/**
- * Browser console logger with backend sync
- * Captures all console logs and sends them to the backend
- */
-
+/** Diagnostics never contain console arguments, access links or query parameters. */
 import { getPublicApiBaseUrl } from '@/lib/env';
+import { readConsent, subscribeConsent } from '@/lib/consent';
 
 interface LogEntry {
-  type: 'log' | 'error' | 'warn' | 'info';
-  message: any[];
+  type: 'error';
+  message: 'console.error' | 'error' | 'unhandledrejection';
   timestamp: string;
   url: string;
-  userAgent: string;
 }
 
 class ConsoleLogger {
   private logs: LogEntry[] = [];
   private maxLogs = 100;
   private backendUrl = getPublicApiBaseUrl();
-  private originalError?: (...args: any[]) => void;
 
   constructor() {
     this.initializeLogger();
@@ -28,56 +23,23 @@ class ConsoleLogger {
       return;
     }
 
-    const originalLog = console.log;
     const originalError = console.error;
-    const originalWarn = console.warn;
-    const originalInfo = console.info;
-
-    this.originalError = originalError;
-
-    console.log = (...args: any[]) => {
-      originalLog(...args);
-      this.captureLog('log', args);
-    };
-
-    console.error = (...args: any[]) => {
+    console.error = (...args: unknown[]) => {
       originalError(...args);
-      this.captureLog('error', args);
+      this.captureLog('console.error');
     };
-
-    console.warn = (...args: any[]) => {
-      originalWarn(...args);
-      this.captureLog('warn', args);
-    };
-
-    console.info = (...args: any[]) => {
-      originalInfo(...args);
-      this.captureLog('info', args);
-    };
-
-    // Capture unhandled errors
-    window.addEventListener('error', (event) => {
-      this.captureLog('error', [
-        `Unhandled Error: ${event.error?.message || event.message}`,
-        event.error,
-      ]);
-    });
-
-    // Capture unhandled promise rejections
-    window.addEventListener('unhandledrejection', (event) => {
-      this.captureLog('error', [
-        `Unhandled Rejection: ${event.reason}`,
-      ]);
-    });
+    window.addEventListener('error', () => this.captureLog('error'));
+    window.addEventListener('unhandledrejection', () => this.captureLog('unhandledrejection'));
+    subscribeConsent(() => { if (!readConsent()?.analytics) this.clearLogs(); });
   }
 
-  private captureLog(type: 'log' | 'error' | 'warn' | 'info', message: any[]) {
+  private captureLog(message: LogEntry['message']) {
+    if (!readConsent()?.analytics) return;
     const entry: LogEntry = {
-      type,
+      type: 'error',
       message,
       timestamp: new Date().toISOString(),
-      url: typeof window !== 'undefined' ? window.location.href : '',
-      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+      url: window.location.origin,
     };
 
     this.logs.push(entry);
@@ -87,29 +49,28 @@ class ConsoleLogger {
       this.logs = this.logs.slice(-this.maxLogs);
     }
 
-    // Send error logs immediately to backend
-    if (type === 'error') {
-      this.sendToBackend([entry]);
-    }
+    void this.sendToBackend([entry]);
   }
 
   private async sendToBackend(entries: LogEntry[]) {
+    if (!entries.length || !readConsent()?.analytics) return;
     try {
       await fetch(`${this.backendUrl}/api/logs/`, {
         method: 'POST',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
         headers: {
           'Content-Type': 'application/json',
+          'X-IK-Analytics': '1',
         },
-        body: JSON.stringify({ logs: entries }),
+        // The API timestamps receipt using the portal's time zone.
+        body: JSON.stringify({ logs: entries.map(({ type, message, url }) => ({ type, message, url })) }),
       });
-    } catch (err) {
-      // Fail silently - don't create recursive errors
-      this.originalError?.('Failed to send logs to backend:', err);
-    }
+    } catch { /* Do not report the logger's own failures. */ }
   }
 
   public getLogs(): LogEntry[] {
-    return this.logs;
+    return this.logs.map(entry => ({ ...entry }));
   }
 
   public downloadLogs() {

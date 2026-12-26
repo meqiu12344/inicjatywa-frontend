@@ -1,4 +1,5 @@
 import { getPublicApiBaseUrl } from '@/lib/env';
+import { readConsent, subscribeConsent } from '@/lib/consent';
 import { useAuthStore } from '@/stores/authStore';
 
 export interface TrackableEvent {
@@ -9,21 +10,48 @@ export interface TrackableEvent {
   promotion_id?: number;
 }
 
-let memorySession: string | undefined;
+let session: { id: string; controller: AbortController; unsubscribe: () => void } | undefined;
 
-export function trackingSession(): string {
-  if (memorySession) return memorySession;
+function forgetSession() {
+  session?.controller.abort();
+  session?.unsubscribe();
+  session = undefined;
+}
+
+function sessionId(): string {
   try {
     const stored = sessionStorage.getItem('ik-event-session');
-    if (stored && /^[a-zA-Z0-9_-]{16,64}$/.test(stored)) return memorySession = stored;
+    if (stored && /^[a-zA-Z0-9_-]{16,64}$/.test(stored)) return stored;
   } catch { /* Private browsers can disable storage; the in-memory session still works. */ }
-  memorySession = typeof crypto !== 'undefined' && crypto.randomUUID
+  const id = typeof crypto !== 'undefined' && crypto.randomUUID
     ? crypto.randomUUID() : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`;
-  try { sessionStorage.setItem('ik-event-session', memorySession); } catch { /* Optional persistence. */ }
-  return memorySession;
+  try { sessionStorage.setItem('ik-event-session', id); } catch { /* Optional persistence. */ }
+  return id;
+}
+
+export function trackingSession(): string {
+  if (!readConsent()?.analytics) {
+    forgetSession();
+    return '';
+  }
+  session ??= {
+    id: sessionId(),
+    controller: new AbortController(),
+    unsubscribe: subscribeConsent(() => { if (!readConsent()?.analytics) forgetSession(); }),
+  };
+  return session.id;
+}
+
+function referrerOrigin(): string {
+  if (!document.referrer) return '';
+  try {
+    const url = new URL(document.referrer);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : '';
+  } catch { return ''; }
 }
 
 export function canTrackEvent(event: TrackableEvent): boolean {
+  if (!readConsent()?.analytics) return false;
   const user = useAuthStore.getState().user;
   return (!event.status || ['public', 'closed'].includes(event.status))
     && !user?.is_staff && (!user || user.id !== (event.organizer_id ?? event.user?.id));
@@ -31,7 +59,9 @@ export function canTrackEvent(event: TrackableEvent): boolean {
 
 async function send(path: string, data: object): Promise<boolean> {
   try {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const id = trackingSession();
+    if (!id) return false;
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-IK-Analytics': '1' };
     const token = useAuthStore.getState().tokens?.access;
     if (token) {
       try {
@@ -41,7 +71,8 @@ async function send(path: string, data: object): Promise<boolean> {
     }
     const response = await fetch(`${getPublicApiBaseUrl()}/api/statistics/track/${path}/`, {
       method: 'POST', headers, credentials: 'omit', keepalive: true,
-      body: JSON.stringify({ ...data, session_id: trackingSession(), referrer: document.referrer.slice(0, 2000) }),
+      referrerPolicy: 'no-referrer', signal: session?.controller.signal,
+      body: JSON.stringify({ ...data, session_id: id, referrer: referrerOrigin() }),
     });
     return response.ok;
   } catch { return false; }

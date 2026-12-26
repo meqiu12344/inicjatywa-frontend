@@ -21,19 +21,30 @@ const event = { id: 7, organizer_id: 9, status: 'public', promotion_id: 12 };
 function network({ blocked = false, state = { user: null, tokens: null }, id = 'session_uuid_12345678' } = {}) {
   const requests = [];
   const storage = new Map();
+  let choice = { analytics: true, marketing: false };
+  let notify;
   const api = load('lib/event-tracking.ts', {
+    URL, AbortController,
     crypto: { randomUUID: () => id }, atob: text => Buffer.from(text, 'base64').toString(),
-    document: { referrer: 'https://example.org/source' },
+    document: { referrer: 'https://example.org/source?token=private#hidden' },
     sessionStorage: {
       getItem: key => { if (blocked) throw Error('disabled'); return storage.get(key); },
       setItem: (key, value) => { if (blocked) throw Error('disabled'); storage.set(key, value); },
     },
     fetch: async (url, options) => { requests.push({ url, ...options, body: JSON.parse(options.body) }); return { ok: true }; },
   }, {
+    '@/lib/consent': {
+      readConsent: () => choice,
+      subscribeConsent: fn => { notify = fn; return () => { notify = null; }; },
+    },
     '@/lib/env': { getPublicApiBaseUrl: () => 'https://api.example.org' },
     '@/stores/authStore': { useAuthStore: { getState: () => state } },
   });
-  return { api, requests, storage, state };
+  return { api, requests, storage, state, setConsent: value => {
+    choice = value;
+    if (!choice?.analytics) storage.delete('ik-event-session');
+    notify?.();
+  } };
 }
 
 test('detail views, card exposure and clicks use separate endpoints with one session and keepalive', async () => {
@@ -47,6 +58,9 @@ test('detail views, card exposure and clicks use separate endpoints with one ses
     assert.equal(request.method, 'POST');
     assert.equal(request.keepalive, true);
     assert.equal(request.credentials, 'omit');
+    assert.equal(request.headers['X-IK-Analytics'], '1');
+    assert.equal(request.referrerPolicy, 'no-referrer');
+    assert.equal(request.body.referrer, 'https://example.org');
   }
   assert.deepEqual(h.requests[1].body.events, [{ event_id: 7, promotion_id: 12 }]);
 });
@@ -59,6 +73,153 @@ test('blocked storage in private mode still records using a stable in-memory ses
   const privateWindow = network({ blocked: true, id: 'private_uuid_12345678' });
   await privateWindow.api.trackEventView(event);
   assert.notEqual(h.requests[0].body.session_id, privateWindow.requests[0].body.session_id);
+});
+
+test('no IK events or session without analytics, including marketing-only and withdrawal', async () => {
+  const h = network();
+  for (const grant of [null, { analytics: false, marketing: false }, { analytics: false, marketing: true }]) {
+    h.setConsent(grant);
+    await h.api.trackEventView(event);
+    await h.api.trackCard(event, 'card_click');
+    await h.api.trackEventInteraction(event, 'registration_view');
+    assert.equal(h.api.trackingSession(), '');
+    assert.equal(h.storage.size, 0);
+    assert.equal(h.requests.length, 0);
+  }
+  h.setConsent({ analytics: true, marketing: false });
+  h.storage.set('ik-event-session', 'previous_session_12345678');
+  await h.api.trackEventView(event);
+  assert.equal(h.requests[0].body.session_id, 'previous_session_12345678');
+  h.setConsent(null);
+  assert.equal(h.requests[0].signal.aborted, true);
+  await h.api.trackCard(event, 'card_impression');
+  assert.equal(h.requests.length, 1);
+  h.setConsent({ analytics: true, marketing: false });
+  await h.api.trackEventView(event);
+  assert.notEqual(h.requests[0].body.session_id, h.requests[1].body.session_id);
+});
+
+test('card navigation works even when an analytics observer must not start', () => {
+  const remembered = [];
+  const { TrackedEventLink } = load('components/events/TrackedEventLink.tsx', {}, {
+    react: { useEffect: fn => fn(), useRef: () => ({ current: {} }) },
+    'next/link': { default: 'a' },
+    '@/hooks/useAnalyticsConsent': { useAnalyticsConsent: () => false },
+    '@/stores/authStore': { useHydration: () => true, useAuthStore: select => select({ user: null }) },
+    '@/lib/event-visibility': { observeEventCard: () => assert.fail('Observer without consent') },
+    '@/lib/event-tracking': { canTrackEvent: () => true, trackCard: () => assert.fail('Tracked without consent') },
+    '@/lib/returnContext': { rememberReturnContext: id => remembered.push(id) },
+  });
+  const link = TrackedEventLink({ event, href: '/wydarzenia/test' });
+  link.props.onClick({ defaultPrevented: false });
+  link.props.onAuxClick({ button: 1, defaultPrevented: false });
+  assert.deepEqual(remembered, [event.id, event.id]);
+});
+
+test('IK and GA ad counters check the current grant again in delayed callbacks', () => {
+  const calls = [];
+  let choice;
+  let impression;
+  const { useAdTracking } = load('hooks/useAdTracking.ts', {}, {
+    react: { useEffect: fn => fn(), useRef: () => ({ current: {} }) },
+    '@/hooks/useAnalyticsConsent': { useAnalyticsConsent: () => !!choice?.analytics },
+    '@/lib/consent': { readConsent: () => choice },
+    '@/lib/analytics': { trackAdvertisement: name => calls.push(name) },
+    '@/lib/api/client': { apiClient: { post: async (url, _, config) => {
+      assert.equal(config.headers['X-IK-Analytics'], '1');
+      calls.push(url);
+    } } },
+    '@/lib/ad-visibility': { observeAdImpression: (_, fn) => { impression = fn; } },
+  });
+  const card = { id: '32' };
+  useAdTracking(card, 'home').recordClick();
+  assert.equal(impression, undefined);
+  choice = { analytics: true };
+  const first = useAdTracking(card, 'home');
+  choice = { analytics: false, marketing: true };
+  impression();
+  first.recordClick();
+  assert.deepEqual(calls, []);
+  choice = { analytics: true };
+  const second = useAdTracking(card, 'home');
+  impression();
+  second.recordClick();
+  assert.deepEqual(calls, [
+    'advertisement_impression', '/advertisements/public/32/record_impression/',
+    'advertisement_click', '/advertisements/public/32/record_click/',
+  ]);
+});
+
+test('registration always works, but only analytics enables its extra metric and promotion counters', async () => {
+  let choice;
+  const calls = [];
+  const { eventsApi } = load('lib/api/events.ts', {}, {
+    '@/lib/api/client': { post: async (url, _, config) => calls.push([url, config?.headers['X-IK-Analytics']]) },
+    '@/lib/consent': { readConsent: () => choice },
+  });
+  for (const value of [null, { analytics: true }, { analytics: false, marketing: true }]) {
+    choice = value;
+    await eventsApi.registerForEvent(42);
+    eventsApi.recordClick(9);
+    eventsApi.recordImpressions([9]);
+  }
+  assert.deepEqual(calls, [
+    ['/events/42/register/', undefined],
+    ['/events/42/register/', '1'], ['/events/record-click/', '1'], ['/events/record-impression/', '1'],
+    ['/events/42/register/', undefined],
+  ]);
+});
+
+test('Axios refresh replay cannot resurrect a counter or cancel the registration after a consent change', () => {
+  let intercept;
+  let choice = { analytics: true };
+  const client = { interceptors: { request: { use: fn => { intercept = fn; } }, response: { use() {} } } };
+  load('lib/api/client.ts', { console: { log() {} }, window: {}, localStorage: { getItem: () => null } }, {
+    axios: { default: { create: () => client, CanceledError: Error } },
+    '@/lib/consent': { readConsent: () => choice },
+    '@/stores/authStore': { useAuthStore: { getState: () => ({ user: null }) } },
+    '@/lib/auth/returnPath': {},
+    '@/lib/env': { getPublicApiBaseUrl: () => 'https://api.example.org' },
+  });
+  const first = url => intercept({ method: 'post', url, headers: { 'X-IK-Analytics': '1' } });
+  for (const missing of [null, { analytics: false, marketing: true }]) {
+    choice = { analytics: true };
+    const signup = first('/events/42/register/');
+    const click = first('/advertisements/public/32/record_click/');
+    assert.equal(signup.headers['X-IK-Analytics'], '1');
+    choice = missing;
+    assert.equal(intercept(signup).headers['X-IK-Analytics'], undefined);
+    assert.throws(() => intercept(click), /Wycofano/);
+  }
+});
+
+test('browser logs omit private content, route tokens and user agent even after consent', () => {
+  const requests = [];
+  let choice, notify;
+  const window = target({ location: { href: 'https://ik.test/bilety/secret?code=private', origin: 'https://ik.test' } });
+  const console = { log() {}, warn() {}, info() {}, error() {} };
+  load('lib/logger.ts', {
+    window, console, process: { env: {} }, navigator: { userAgent: 'secret' },
+    fetch: async (_, options) => requests.push(options),
+  }, {
+    '@/lib/env': { getPublicApiBaseUrl: () => 'https://api.example.org' },
+    '@/lib/consent': { readConsent: () => choice, subscribeConsent: fn => { notify = fn; } },
+  });
+  console.error('private');
+  assert.equal(requests.length, 0);
+  choice = { analytics: true };
+  console.log('secret');
+  console.error('private');
+  window.emit('error');
+  window.emit('unhandledrejection');
+  assert.equal(requests.length, 3);
+  assert.doesNotMatch(JSON.stringify(requests), /secret|private|bilety/);
+  assert.doesNotMatch(JSON.stringify(window.logger.getLogs()), /secret|private|bilety/);
+  choice = null;
+  notify();
+  window.logger.sendAllLogs();
+  assert.equal(window.logger.getLogs().length, 0);
+  assert.equal(requests.length, 3);
 });
 
 test('own events, staff visits and private events never send audience metrics', async () => {
@@ -162,6 +323,7 @@ test('detail tracking waits for hydration and a visible tab, and cleans up on na
   let effect;
   let views = 0;
   const { useEventViewTracking } = load('hooks/useEventViewTracking.ts', { document }, {
+    '@/hooks/useAnalyticsConsent': { useAnalyticsConsent: () => true },
     react: { useEffect: fn => { effect = fn; } },
     '@/stores/authStore': { useHydration: () => true, useAuthStore: select => select({ user: null }) },
     '@/lib/event-tracking': { canTrackEvent: () => true, trackEventView: () => views++ },
@@ -180,6 +342,7 @@ test('card link tracks normal, keyboard and middle-button activation and respect
   const calls = [];
   const remembered = [];
   const { TrackedEventLink } = load('components/events/TrackedEventLink.tsx', {}, {
+    '@/hooks/useAnalyticsConsent': { useAnalyticsConsent: () => true },
     react: { useEffect() {}, useRef: () => ({ current: null }) }, 'next/link': { default: 'a' },
     '@/stores/authStore': { useHydration: () => true, useAuthStore: select => select({ user: null }) },
     '@/lib/event-visibility': {},

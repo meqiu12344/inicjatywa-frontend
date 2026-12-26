@@ -17,6 +17,7 @@ function load(file, overrides = {}) {
     exports: module.exports, module, Date, Intl, URLSearchParams,
     require: (name) => {
       if (name in overrides) return overrides[name];
+      if (name === '@/lib/consent') return { readConsent: () => null };
       if (name === '@/lib/eventUtils') return load('lib/eventUtils.ts');
       if (name === '@/lib/organizerStatus') return load('lib/organizerStatus.ts');
       if (name === './PromotionStatus') return load('components/events/PromotionStatus.tsx');

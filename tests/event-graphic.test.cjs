@@ -70,6 +70,7 @@ function eventApi(client) {
   const module = { exports: {} };
   vm.runInNewContext(code, { module, exports: module.exports, FormData, URLSearchParams,
     require: name => {
+      if (name === '@/lib/consent') return { readConsent: () => null };
       assert.equal(name, '@/lib/api/client');
       return client;
     },

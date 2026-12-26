@@ -128,6 +128,7 @@ function session(refresh) {
     if (rotated) values.set('refresh_token', rotated);
   };
   load('lib/api/client.ts', {
+    '@/lib/consent': { readConsent: () => null },
     axios: { default: { create: () => client, post: refresh, isAxiosError: () => true } },
     '@/stores/authStore': { useAuthStore: { getState: () => account } },
     '@/lib/auth/returnPath': paths, '@/lib/env': { getPublicApiBaseUrl: () => '' },
