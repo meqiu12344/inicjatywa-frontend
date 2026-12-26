@@ -48,6 +48,7 @@ import { OrganizerEventStatus } from '@/components/events/OrganizerEventStatus';
 import { useEventViewTracking } from '@/hooks/useEventViewTracking';
 import { trackEventInteraction } from '@/lib/event-tracking';
 import { affiliateHref, affiliateTicketHref } from '@/lib/affiliate';
+import { useMarketingConsent } from '@/hooks/useAnalyticsConsent';
 import {
   isEventExpired,
   isEventOngoing,
@@ -119,6 +120,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
   const router = useRouter();
 
   const { data: event, isLoading } = useEvent(slug, initialEvent);
+  const marketing = useMarketingConsent();
   // A sales window can open or close while the visitor stays on the page.
   const [saleClock, setSaleClock] = useState(() => Date.now());
   useEffect(() => {
@@ -360,7 +362,7 @@ export default function EventPage({ params, initialEvent }: EventPageProps) {
   // Wydarzenie dodane przez redakcję — nie jesteśmy jego organizatorem.
   const isPlatformEvent = Boolean(organizerProfile?.is_platform);
   const organizerSiteHref = event.organizer_website || organizerHref;
-  const affiliateUrl = event.event_type === 'paid' && event.ticket_url
+  const affiliateUrl = marketing && event.event_type === 'paid' && event.ticket_url
     ? affiliateTicketHref(event.id, event.affiliate_path) : null;
   const opensSeller = affiliateUrl && affiliateUrl === affiliateHref(event.id, 'network');
 

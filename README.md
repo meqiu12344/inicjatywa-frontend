@@ -85,23 +85,42 @@ npm run start
 
 ## 🔧 Konfiguracja
 
-### Google Analytics 4 i pomiar reklam
+### Wybór pomiarów i reklam
 
-Wspólny `MarketingTags` w głównym layoucie ładuje jeden `gtag.js` dla GA4
-`G-Y2T7MLDZX1` i dotychczasowego Google Ads. ID GA4 można nadpisać przez
-`NEXT_PUBLIC_GA_MEASUREMENT_ID` przed zbudowaniem frontendu. Kolejka zdarzeń
-powstaje przed załadowaniem biblioteki; ponowne montowanie komponentów nie
-inicjalizuje ponownie pomiaru. Stare strony Django również korzystają z jednego
-loadera, z zachowaniem dotychczasowych identyfikatorów.
+Baner i przycisk „Ustawienia cookies” w stopce korzystają z `src/lib/consent.ts`.
+Domyślnie obie opcje są wyłączone. Wybór jest zapisywany na 180 dni w pamięci
+lokalnej przeglądarki dla danej domeny. Przy niedostępnej pamięci działa tylko
+w otwartym dokumencie. Zamknięcie banera bez wyboru nie włącza pomiarów.
 
-Odsłony obsługuje automatyczny pomiar GA4. W panelu **Administracja → Strumienie
+| Wybór | Pomiary w portalu produkcyjnym |
+| --- | --- |
+| Brak decyzji lub odmowa | Bez opcjonalnych pomiarów IK, Google i Meta. |
+| Analityka | Statystyki IK, ograniczona diagnostyka przeglądarki i Google Analytics 4. |
+| Marketing | Google Ads i Meta Pixel. |
+| Obie opcje | Obie grupy pomiarów. |
+
+`MarketingTags` uruchamia jeden skrypt Google dla dozwolonych usług. Konfiguracja
+korzysta z [podstawowego trybu zgody Google](https://developers.google.com/tag-platform/security/concepts/consent-mode).
+Identyfikatory można nadpisać przez `NEXT_PUBLIC_GA_MEASUREMENT_ID`,
+`NEXT_PUBLIC_GOOGLE_ADS_ID` i `NEXT_PUBLIC_META_PIXEL_ID` przed kompilacją.
+Skrypty zewnętrzne pozostają wyłączone na teście i lokalnie. Cofnięcie zgody
+usuwa powiązane dostępne ciasteczka. Jeśli uruchomiono już kod dostawcy,
+strona przeładowuje się, aby zatrzymać jego dalsze działanie.
+
+Zgoda analityczna pozwala dołączać `X-IK-Analytics: 1` do właściwych żądań
+API. Serwer pomija pomiar bez tego sygnału. Logowanie, zapisy na wydarzenia,
+wyświetlanie reklam, zakup i wydawanie biletów nie wymagają tego nagłówka.
+Starsze strony Django nie wczytują tagów, a obsługa płatności bez bieżącej
+informacji o zgodzie nie wysyła konwersji do Meta.
+
+Po zgodzie analitycznej odsłony obsługuje automatyczny pomiar GA4. W panelu **Administracja → Strumienie
 danych → inicjatywakatolicka.pl → Pomiar zaawansowany → Wyświetlenia strony →
 Ustawienia zaawansowane** opcja **Zmiany strony na podstawie zdarzeń historii
 przeglądarki** musi być włączona. Obejmuje to nawigację Next.js oraz Wstecz/Dalej.
 Nie należy dodawać drugiego taga ani ręcznych `page_view`, które dublowałyby
 odsłony. [Dokumentacja Google](https://developers.google.com/analytics/devguides/collection/ga4/views).
 
-Banery i popup wysyłają `advertisement_impression` oraz `advertisement_click`
+Po zgodzie analitycznej banery i popup wysyłają `advertisement_impression` oraz `advertisement_click`
 wyłącznie do wskazanego GA4, równolegle z dotychczasowymi licznikami API.
 Wyświetlenie jest naliczane raz dla danej emisji, gdy poprawnie załadowany obraz
 jest widoczny w co najmniej 50% przez nieprzerwaną sekundę w aktywnej karcie.
@@ -127,21 +146,17 @@ zdarzeń. Prefiks `ad_` odróżnia te identyfikatory od kampanii pozyskania ruch
 dla strumieni aplikacji ([reguły Google](https://support.google.com/analytics/answer/13316687)).
 Raport CTR: liczba `advertisement_click` / liczba `advertisement_impression` × 100%.
 
-Wdrożenie wymaga migracji backendu przed uruchomieniem nowego frontendu:
+Najpierw wdrażaj serwer z obsługą nagłówka CORS, następnie stronę.
+Zmiana zgód nie wymaga migracji modeli. W profilu lokalnym uruchom poniższe polecenia.
 
 ```bash
-python manage.py migrate AdvertisementService
-cd frontend
-npm run test:analytics
-npm run build
+node --test tests/analytics.test.cjs tests/event-tracking.test.cjs
+npx playwright test --project=desktop --workers=1 cookie-choice.spec.ts consent-network.spec.ts
 ```
 
-Po wdrożeniu sprawdź w Tag Assistant / GA4 DebugView oraz Realtime: pierwszą
-odsłonę, przejścia między stronami bez przeładowania, Wstecz/Dalej i kliknięcia
-reklam. W DevTools filtr `g/collect` powinien pokazać `tid=G-Y2T7MLDZX1`.
-Weryfikację wykonuj bez blokera reklam; nie należy obchodzić odmowy zgody
-użytkownika. Testy automatyczne używają lokalnej kolejki i zegara, bez wysyłania
-testowych zdarzeń do Google.
+Próby dostawców korzystają z atrap bez dostępu do sieci. Sprawdź pierwsze
+wejście, odmowę, każdy z dwóch wyborów, zgodę na obie grupy, zmianę strony,
+wycofanie i ponowne otwarcie. Nie wysyłaj kontrolnych zdarzeń do dostawców.
 
 ### Zmienne środowiskowe
 
