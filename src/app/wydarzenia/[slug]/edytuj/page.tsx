@@ -486,6 +486,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
   };
 
   const onSubmit = (data: EventFormData) => {
+    if (currentStep !== TOTAL_STEPS || updateMutation.isPending) return;
     // Porzucenie Karty IK bez nowego pliku zostawiłoby wydarzenie bez grafiki.
     if (!event?.needs_poster && graphicType === 'poster' && event?.graphic_type === 'ik_card' && !imageFile) {
       toast.error('Prześlij plik plakatu albo zostaw gotową Kartę IK.');
@@ -1513,6 +1514,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
 
               {currentStep < TOTAL_STEPS ? (
                 <button
+                  key="next-step"
                   type="button"
                   onClick={nextStep}
                   className="flex items-center gap-2 px-6 py-3 bg-primary-500 text-black rounded-xl font-medium hover:bg-primary-600 transition-all shadow-lg shadow-primary-500/30"
@@ -1522,6 +1524,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                 </button>
               ) : (
                 <button
+                  key="save-event"
                   type="submit"
                   disabled={updateMutation.isPending}
                   className="flex items-center gap-2 px-6 py-3 bg-green-500 text-black rounded-xl font-medium hover:bg-green-600 transition-all shadow-lg shadow-green-500/30 disabled:opacity-50"

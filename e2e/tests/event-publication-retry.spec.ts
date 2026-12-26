@@ -103,7 +103,12 @@ for (const bySlug of [false, true]) {
     const link = page.locator('input[name="ticket_url"]');
     await expect(link).toHaveValue(original);
     await link.fill('');
-    if (bySlug) await next(page);
+    if (bySlug) {
+      await next(page);
+      await expect(page.getByRole('heading', { name: 'Podsumowanie wydarzenia' })).toBeVisible();
+      // Przejście do podsumowania samo nie może zapisać zmiany.
+      expect((await api.get('/api/events/' + event.id + '/')).ticket_url).toBe(original);
+    }
     await page.getByRole('button', { name: 'Zapisz zmiany' }).click();
     await expect(page).toHaveURL('/wydarzenia/' + event.slug);
     await expect(page.locator('a[href="' + original + '"]')).toHaveCount(0);
