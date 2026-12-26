@@ -50,7 +50,9 @@ export function ParticipantMessage({ eventId, recipients }: { eventId: string; r
     sending.current = true;
     setPending(true);
     try {
-      const result = await post<MessageResult>(`/events/${eventId}/registrations/send-message/`, request);
+      const result = await post<MessageResult>(`/events/${eventId}/registrations/send-message/`, request, {
+        timeout: 120_000,
+      });
       if (!dialog.current) return;
       const outcome = messageResult(request, result);
       if (!outcome) {
@@ -110,7 +112,7 @@ export function ParticipantMessage({ eventId, recipients }: { eventId: string; r
         <div className={`${light.form} my-5`}>
           <div>
             <label htmlFor="registration-subject" className={light.label}>Temat wiadomości</label>
-            <input id="registration-subject" value={subject} readOnly={locked} onChange={(e) => setSubject(e.target.value)}
+            <input id="registration-subject" value={subject} maxLength={200} readOnly={locked} onChange={(e) => setSubject(e.target.value)}
               placeholder="np. Ważna informacja dotycząca wydarzenia" aria-describedby="registration-subject-info" className={light.input} />
             <p id="registration-subject-info" className="mt-1 text-xs text-slate-600">Minimum 5 znaków</p>
           </div>

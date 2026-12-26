@@ -70,13 +70,14 @@ test('anulowanych zapisów nie kwalifikuj do ponowienia', () => {
   const final = messageResult(original, reply(original, 'skipped', 100, 0, 1));
   assert.equal(final.kind, 'skipped');
   assert.equal(final.retry, null);
-  assert.match(final.text, /Pominięto 1/);
+  assert.match(final.text, /Pominięto.*\(1\)/);
 });
 
 test('niepotwierdzony wynik nie oznacza sukcesu i nie tworzy nowej próby', () => {
   const success = reply(original, 'sent', 101, 0);
   for (const malformed of [undefined, {}, { ...success, message_id: 'other' }, { ...success, attempt: 2 },
-    { ...success, total: 102 }, { ...success, success_count: 102, fail_count: -1 }, { ...success, status: 'failed' }]) {
+    { ...success, total: 102 }, { ...success, success_count: 102, fail_count: -1 }, { ...success, status: 'failed' },
+    reply(original, 'sent', 99, 2), reply(original, 'partial', 0, 101), reply(original, 'skipped', 0, 100, 1)]) {
     assert.equal(messageResult(original, malformed), null);
   }
 });

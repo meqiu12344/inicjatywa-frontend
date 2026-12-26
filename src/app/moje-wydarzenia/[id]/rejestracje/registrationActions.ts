@@ -37,11 +37,12 @@ export function registrationSummary(data?: { active_count: number; status_counts
 export function messageResult(attempt: MessageAttempt, result: MessageResult) {
   if (result?.message_id !== attempt.message_id || result.attempt !== attempt.attempt) return null;
   const { success_count: accepted, fail_count: failed, skipped_count: skipped, total } = result;
-  if (![accepted, failed, skipped, total].every(count) || total !== accepted + failed + skipped
-    || !['sent', 'partial', 'failed', 'skipped'].includes(result.status)) return null;
+  if (![accepted, failed, skipped, total].every(count) || total !== accepted + failed + skipped || !total) return null;
+  const expected = failed ? (accepted ? 'partial' : 'failed') : skipped ? 'skipped' : 'sent';
+  if (result.status !== expected) return null;
 
   const summary = `Przekazano do wysyłki ${accepted} z ${total} wiadomości.` +
-    (skipped ? ` Pominięto ${skipped} nieaktywnych zapisów.` : '');
+    (skipped ? ` Pominięto nieaktywne zapisy lub konta (${skipped}).` : '');
   if (failed) {
     return {
       kind: accepted ? 'partial' : 'failed',
@@ -49,8 +50,7 @@ export function messageResult(attempt: MessageAttempt, result: MessageResult) {
       retry: { ...attempt, attempt: attempt.attempt + 1 },
     } as const;
   }
-  if (skipped || !total) return { kind: 'skipped', text: summary, retry: null } as const;
-  if (result.status !== 'sent') return null;
+  if (skipped) return { kind: 'skipped', text: summary, retry: null } as const;
   return { kind: 'sent', text: summary, retry: null } as const;
 }
 
