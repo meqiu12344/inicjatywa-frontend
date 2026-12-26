@@ -4,6 +4,35 @@ import { expect, test } from '../support/fixtures';
 test.skip(!E2E.isLocal, 'Edytujemy wyłącznie lokalne szkice prasowe.');
 test.use({ storageState: storageStateFor('admin') });
 
+test.describe('Terminy warszawskie poza Polską', () => {
+  test.use({ timezoneId: 'America/New_York' });
+
+  test('zmiana tytułu zachowuje sekundy i przesunięcie strefy czasowej', async ({ page, api, seed }) => {
+    const admin = seed.users.admin;
+    const dates = {
+      available_from: '2027-03-28T01:59:47+01:00',
+      embargo_until: '2027-03-28T03:01:13+02:00',
+      license_expires_at: '2027-10-31T02:25:11+02:00',
+    };
+    const item = await api.post('/api/press/materials/', {
+      title: 'Próba terminu', description: 'Koncert', author: 'IK', kind: 'package',
+      license: 'Do publikacji', credit: 'Serwis', contact_email: 'redakcja@example.com',
+      published: false, ...dates,
+    }, admin);
+    await page.goto(`/dla-mediow?pressTab=mine&material=${item.id}`);
+    const detail = page.locator('.press-detail');
+    await detail.getByRole('button', { name: 'Edytuj materiał' }).click();
+    const form = page.locator('form.press-material-form');
+    for (const [name, value] of Object.entries(dates)) {
+      await expect(form.locator(`[name=${name}]`)).toHaveValue(value.slice(0, 19));
+    }
+    await form.locator('[name=title]').fill('Nowy tytuł koncertu');
+    await form.getByRole('button', { name: 'Zapisz materiał' }).click();
+    await expect(detail.getByRole('heading', { name: 'Nowy tytuł koncertu' })).toBeVisible();
+    expect(await api.get(`/api/press/materials/${item.id}/`, admin)).toMatchObject(dates);
+  });
+});
+
 test('Korekta własnego szkicu zachowuje odbiorców i nie nadpisuje nowszej licencji', async ({
   page, api, seed,
 }) => {
