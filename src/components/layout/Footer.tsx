@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Facebook, Instagram, Mail, Youtube } from 'lucide-react';
 import { newsletterApi, NewsletterApiError, NEWSLETTER_ARCHIVE_PATH } from '@/lib/api/newsletter';
+import { openConsentSettings } from '@/lib/consent';
 import toast from 'react-hot-toast';
 
 const footerLinks = {
@@ -145,6 +146,16 @@ export function Footer() {
                   </Link>
                 </li>
               ))}
+              <li>
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  onClick={openConsentSettings}
+                  className="rounded-sm text-left text-sm text-slate-300 underline underline-offset-4 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-300"
+                >
+                  Ustawienia cookies
+                </button>
+              </li>
             </ul>
           </div>
 
