@@ -71,11 +71,6 @@ export function searchFiltersKey(filters: EventFilters): string {
   return params.toString();
 }
 
-export function searchPlaceKey(filters: EventFilters): string {
-  const keys = ['city', 'region', 'radius_km', 'radius_city', 'location_type', 'include_nationwide', 'online'] as const;
-  return JSON.stringify(keys.map(key => filters[key] ?? null));
-}
-
 // API przyjmuje dni kalendarzowe, bez godziny i przesunięcia strefy urządzenia.
 function isCalendarDay(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;

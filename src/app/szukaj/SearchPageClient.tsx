@@ -28,7 +28,7 @@ import { rememberView, savedView, searchPrice, validView, type SearchView } from
 import { useRestoreListingScroll } from '@/lib/returnContext';
 import {
   PARTICIPATION_FILTERS, readParticipation, readSearchLocation, resourceSectionIndex, searchLocationFilters,
-  writeSearchLocation, searchFiltersKey, searchPlaceKey, searchDateRange,
+  writeSearchLocation, searchFiltersKey, searchDateRange,
 } from '@/lib/searchFilters';
 import type { ClassificationChoice, ClassificationDimension, EventListItem, EventFilters, EventType, LocationType } from '@/types';
 import { EVENT_FORMS, pluralPl } from '@/lib/utils/polish';
@@ -82,6 +82,7 @@ const sortOptions = [
   { value: 'start_date', label: 'Data (najwcześniej)' },
   { value: '-start_date', label: 'Data (najpóźniej)' },
   { value: '-created_at', label: 'Najnowsze' },
+  { value: '-views_count', label: 'Najczęściej oglądane' },
 ];
 
 // Event type options
@@ -102,7 +103,7 @@ const VOIVODESHIPS = [
 
 interface SearchPageContentProps {
   today: string;
-  initialResults: PaginatedResponse<EventListItem>;
+  initialResults: PaginatedResponse<EventListItem> | null;
   initialResultsKey: string;
   initialClassification: ClassificationDimension[];
 }
@@ -261,21 +262,28 @@ function SearchPageContent({ today: initialDay, initialResults, initialResultsKe
     page_size: 12,
   }), [debouncedQuery, promotedOnly, locationFilters, classification, legacyCategories, participation, dateFrom, dateTo, eventType, ordering, page]);
 
-  // Search events
-  const { data: searchResults, isLoading, isFetching, refetch } = useQuery({
+  // Pokazujemy tylko odpowiedź dla aktualnych filtrów i strony.
+  const { data: searchResults, isPending, isFetching, isError, error, refetch } = useQuery({
     queryKey: ['search', filters],
     enabled: !editingCity,
-    queryFn: () => eventsApi.getEvents(filters),
-    // Po zmianie miejsca lub daty nie pokazuj wyników z poprzedniego zakresu.
-    placeholderData: (previousData, previousQuery) => {
-      const previousFilters = previousQuery?.queryKey[1] as EventFilters | undefined;
-      return previousFilters && previousFilters.promoted === filters.promoted &&
-        previousFilters.date_from === filters.date_from && previousFilters.date_to === filters.date_to &&
-        searchPlaceKey(previousFilters) === searchPlaceKey(filters) ? previousData : undefined;
+    retry: false,
+    queryFn: async () => {
+      const result = await eventsApi.getEvents(filters);
+      if (!Array.isArray(result?.results) || typeof result.count !== 'number') {
+        throw new Error('Nieprawidłowa odpowiedź wyszukiwarki.');
+      }
+      return result;
     },
-    // Wyników dla poprzedniego województwa nie traktujemy jako świeżych danych nowego filtra.
-    initialData: searchFiltersKey(filters) === initialResultsKey ? initialResults : undefined,
+    initialData: searchFiltersKey(filters) === initialResultsKey && Array.isArray(initialResults?.results)
+      && typeof initialResults.count === 'number' ? initialResults : undefined,
   });
+
+  const isLoading = isPending || isFetching;
+  const errorCode = (error as { response?: { data?: { code?: string } } } | null)?.response?.data?.code;
+  const searchError = errorCode === 'radius_center_unavailable'
+    ? 'Nie udało się ustalić środka wyszukiwania. Sprawdź nazwę miasta lub wyłącz promień.'
+    : errorCode === 'invalid_radius' ? 'Wybierz poprawny promień wyszukiwania.'
+      : 'Nie udało się pobrać wyników wyszukiwania.';
 
   // Deduplicate events by ID
   const events = useMemo(() => {
@@ -857,7 +865,7 @@ function SearchPageContent({ today: initialDay, initialResults, initialResultsKe
             <div className="mt-6 flex justify-end border-t border-slate-200 pt-4">
               <button type="button" onClick={toggleFilters}
                 className="w-full sm:w-auto rounded-xl bg-primary-600 px-5 py-3 text-sm font-semibold text-white hover:bg-primary-700">
-                {editingCity ? 'Wybierz miasto' : isFetching ? 'Pokaż wyniki' : `Pokaż wyniki (${totalCount})`}
+                {editingCity ? 'Wybierz miasto' : isLoading || isError ? 'Pokaż wyniki' : `Pokaż wyniki (${totalCount})`}
               </button>
             </div>
           </div>
@@ -894,15 +902,12 @@ function SearchPageContent({ today: initialDay, initialResults, initialResultsKe
                   <Loader2 className="w-5 h-5 animate-spin" />
                   Szukam...
                 </span>
-              ) : (
+              ) : isError ? 'Wyniki wyszukiwania' : (
                 <>
                   Znaleziono <span className="text-primary-600">{totalCount}</span> {pluralPl(totalCount, EVENT_FORMS)}
                 </>
               )}
             </h2>
-            {isFetching && !isLoading && (
-              <RefreshCw className="w-4 h-4 animate-spin text-slate-400" />
-            )}
           </div>
 
           <div className="flex min-w-0 flex-col gap-2 min-[450px]:flex-row min-[450px]:items-center min-[450px]:justify-between">
@@ -1070,6 +1075,14 @@ function SearchPageContent({ today: initialDay, initialResults, initialResultsKe
                 ? <div key={i} className="h-40 animate-pulse rounded-2xl bg-slate-100" aria-hidden />
                 : <EventCardSkeleton key={i} />
             ))}
+          </div>
+        ) : isError ? (
+          <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center text-slate-900">
+            <p>{searchError}</p>
+            <button type="button" onClick={() => void refetch()}
+              className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary-700 px-5 font-semibold text-white hover:bg-primary-800">
+              <RefreshCw className="size-4" aria-hidden /> Spróbuj ponownie
+            </button>
           </div>
         ) : events.length > 0 ? (
           <>

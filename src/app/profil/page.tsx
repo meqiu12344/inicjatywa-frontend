@@ -116,13 +116,16 @@ export default function ProfilePage() {
   });
 
   // Pobierz historię wydarzeń
-  const { data: eventHistory } = useQuery({
-    queryKey: ['event-history'],
+  const { data: eventHistory, isPending: historyPending, isFetching: historyFetching,
+    isError: historyError, refetch: retryHistory } = useQuery({
+    queryKey: ['event-history', user?.id],
+    retry: false,
     queryFn: async () => {
       const response = await apiClient.get('/auth/event-history/');
+      if (!Array.isArray(response.data)) throw new Error('Nieprawidłowa odpowiedź historii wydarzeń.');
       return response.data as EventRegistration[];
     },
-    enabled: isAuthenticated && activeTab === 'history',
+    enabled: isAuthenticated && !!user?.id && activeTab === 'history',
   });
 
   // Pobierz historię zakupów promocji
@@ -725,7 +728,16 @@ export default function ProfilePage() {
                   Moja historia wydarzeń
                 </h3>
 
-                {eventHistory && eventHistory.length > 0 ? (
+                {historyPending || historyFetching ? (
+                  <p role="status">Wczytuję historię wydarzeń…</p>
+                ) : historyError ? (
+                  <div role="alert" className="space-y-3">
+                    <p>Nie udało się pobrać historii wydarzeń.</p>
+                    <button type="button" className={account.primary} onClick={() => void retryHistory()}>
+                      Spróbuj ponownie
+                    </button>
+                  </div>
+                ) : eventHistory.length > 0 ? (
                   <div className="space-y-4">
                     {eventHistory.map((registration) => (
                       <div

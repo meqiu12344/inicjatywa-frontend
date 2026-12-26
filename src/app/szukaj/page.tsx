@@ -7,12 +7,10 @@ import { searchFiltersFromParams, searchFiltersKey, type SearchParameters } from
 
 export const revalidate = 60;
 
-const EMPTY_RESULTS: PaginatedResponse<EventListItem> = { count: 0, next: null, previous: null, results: [] };
-
 async function fetchData<T>(path: string): Promise<T | null> {
   try {
     const response = await fetch(`${getBackendUrl()}/api${path}`, { next: { revalidate } });
-    return response.ok ? (response.json() as Promise<T>) : null;
+    return response.ok ? (await response.json() as T) : null;
   } catch {
     return null;
   }
@@ -26,5 +24,5 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     fetchData<{ fields: ClassificationDimension[] }>('/classification/'),
   ]);
 
-  return <SearchPageClient today={warsawToday()} initialResults={initialResults ?? EMPTY_RESULTS} initialResultsKey={initialResultsKey} initialClassification={classification?.fields ?? []} />;
+  return <SearchPageClient today={warsawToday()} initialResults={initialResults} initialResultsKey={initialResultsKey} initialClassification={classification?.fields ?? []} />;
 }
