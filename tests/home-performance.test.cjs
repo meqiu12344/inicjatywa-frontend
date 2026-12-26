@@ -38,6 +38,7 @@ function setup() {
     '@/components/ads/AdBanner': { default: nothing },
     '@/components/ads/PopupAd': { default: nothing },
     '@/components/initiative/HomeDiscovery': { HomeDiscovery: nothing },
+    './useAuth': { useAuth: () => ({}) },
     '@/hooks/useAuth': { useAuth: () => ({}) }, '@/stores/authStore': { useAuthStore: () => null },
     '@/lib/api/events': {
       eventsApi: {
