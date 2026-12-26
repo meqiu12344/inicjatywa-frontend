@@ -9,11 +9,11 @@ import {
   pressError,
   pressExtendedFeaturesEnabled,
   pressKinds,
-  pressLocalDate,
   splitPressValues,
   PressMaterial,
   PressPage,
 } from '@/lib/api/press';
+import { preparePressTimes, pressLocalDate } from '@/lib/pressTime';
 import { AudienceFields, useRecipients } from './PressAudience';
 import { useMaterialGuard } from './useMaterialGuard';
 import { PressLabels } from './PressLabels';
@@ -183,6 +183,11 @@ export function MaterialEditor({
     event.preventDefault();
     if (busy || recipients.blocked) return;
     const form = new FormData(event.currentTarget);
+    const timeError = preparePressTimes(form, material);
+    if (timeError) {
+      setError(timeError);
+      return;
+    }
     const values = Object.fromEntries(form.entries());
     const payload = {
       ...values,
@@ -191,11 +196,9 @@ export function MaterialEditor({
       tags: splitPressValues(form.get('tags')),
       ...(admin ? { selected_partners: audience === 'selected' ? ids : [] } : {}),
       ...(pressExtendedFeaturesEnabled ? { urgent: values.urgent === 'on' } : {}),
-      license_expires_at: values.license_expires_at ? new Date(String(values.license_expires_at)).toISOString() : null,
-      embargo_until: values.embargo_until ? new Date(String(values.embargo_until)).toISOString() : null,
-      available_from: values.available_from
-        ? new Date(String(values.available_from)).toISOString()
-        : new Date().toISOString(),
+      license_expires_at: values.license_expires_at || null,
+      embargo_until: values.embargo_until || null,
+      available_from: values.available_from || new Date().toISOString(),
     };
     setBusy(true);
     setError('');
@@ -267,7 +270,8 @@ export function MaterialEditor({
         </label>
         <label>
           Dostępny od (opcjonalne, domyślnie teraz)
-          <input name="available_from" type="datetime-local" defaultValue={pressLocalDate(material?.available_from)} />
+          <input name="available_from" type="datetime-local" step="1" defaultValue={pressLocalDate(material?.available_from)} />
+          <small>Czas w Warszawie.</small>
         </label>
         <PressLabels name="region" label="Region (opcjonalne)" initial={material?.region} choices={regions} />
         <label>
@@ -309,7 +313,8 @@ export function MaterialEditor({
       <div className="press-fields">
         <label>
           Embargo do (opcjonalne)
-          <input name="embargo_until" type="datetime-local" defaultValue={pressLocalDate(material?.embargo_until)} />
+          <input name="embargo_until" type="datetime-local" step="1" defaultValue={pressLocalDate(material?.embargo_until)} />
+          <small>Czas w Warszawie.</small>
         </label>
         <label>
           Tryb embarga (opcjonalne, domyślnie blokada)

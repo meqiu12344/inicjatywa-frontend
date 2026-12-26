@@ -3,6 +3,7 @@
 import { FormEvent, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Archive, Bell, Download, FileText, Trash2, Upload, X } from 'lucide-react';
+import { pressStamp } from '@/lib/pressTime';
 import { apiClient } from '@/lib/api/client';
 import {
   downloadPressFile,
@@ -90,7 +91,7 @@ function AttachmentItem({
         </p>
         <p>Media: {media.map(value => pressMedia[value]).join(', ') || 'Zgodnie z licencją'}</p>
         {attachment.license_expires_at && (
-          <p>Ważna do: {new Date(attachment.license_expires_at).toLocaleString('pl-PL')}</p>
+          <p>Ważna do: {pressStamp(attachment.license_expires_at)}</p>
         )}
       </div>
       {editable && <AttachmentRights attachment={attachment} refresh={refresh} />}
@@ -183,7 +184,7 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
       {material.event_title && <p>Wydarzenie: {material.event_title}</p>}
       {embargo && (
         <p className="press-embargo">
-          Embargo do {new Date(material.embargo_until!).toLocaleString('pl-PL')}.{' '}
+          Embargo do {pressStamp(material.embargo_until!)}.{' '}
           {material.embargo_mode === 'block'
             ? 'Pobieranie zablokowane dla partnerów.'
             : 'Materiał dostępny przed terminem. Zakaz wcześniejszej publikacji.'}
@@ -225,10 +226,16 @@ export function MaterialDetail({ material, admin, mine, userId, refresh, close, 
               : 'Zgodnie z warunkami licencji'}
           </dd>
         </div>
+        {material.available_from && (
+          <div>
+            <dt>Dostępny od</dt>
+            <dd>{pressStamp(material.available_from)}</dd>
+          </div>
+        )}
         {material.license_expires_at && (
           <div>
             <dt>Licencja ważna do</dt>
-            <dd>{new Date(material.license_expires_at).toLocaleString('pl-PL')}</dd>
+            <dd>{pressStamp(material.license_expires_at)}</dd>
           </div>
         )}
         {material.contact_name && (

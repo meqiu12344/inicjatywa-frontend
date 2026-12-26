@@ -45,7 +45,6 @@ export const pressPartnerToolsEnabled = false;
 export const pressWorkflow: Record<string, string> = { draft: 'Szkic', review: 'Do weryfikacji', approved: 'Zaakceptowany', published: 'Opublikowany', archived: 'Archiwalny', rejected: 'Odrzucony' };
 export const pressMedia: Record<string, string> = { radio: 'Radio', tv: 'Telewizja', internet: 'Internet', social: 'Social media', print: 'Druk' };
 export const splitPressValues = (value: FormDataEntryValue | null) => String(value ?? '').split(',').map(item => item.trim()).filter(Boolean);
-export const pressLocalDate = (value?: string | null) => value ? new Date(new Date(value).getTime() - new Date(value).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
 export const pressStatuses = { pending: 'Oczekuje na weryfikację', approved: 'Dostęp aktywny', rejected: 'Wniosek odrzucony', suspended: 'Dostęp zawieszony' };
 
 export function pressError(error: unknown): string {

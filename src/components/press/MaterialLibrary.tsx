@@ -325,7 +325,7 @@ export function Library({
                 <span className="press-item-meta">
                   {material.author} · Dostępny od{' '}
                   <time dateTime={material.available_from}>
-                    {new Date(material.available_from).toLocaleDateString('pl-PL')}
+                    {new Date(material.available_from).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' })}
                   </time>
                 </span>
                 <span className="press-item-summary">{material.description}</span>
