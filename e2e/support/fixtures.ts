@@ -38,6 +38,11 @@ export const test = base.extend<Fixtures>({
   },
 
   page: async ({ page, pageErrors }, use, testInfo) => {
+    if (process.env.E2E_TICKET_SUITE === '1') {
+      // Atrapy zarejestrowane przez page.route mają pierwszeństwo. Reszta ruchu zostaje lokalnie.
+      const local = [new URL(E2E.baseURL).origin, new URL(E2E.apiURL).origin];
+      await page.context().route(url => !local.includes(url.origin), route => route.abort());
+    }
     await page.route(TRACKERS, (route) => route.abort());
     if (!E2E.isLocal) await page.route(PORTAL_TRACKING, (route) => route.abort());
     page.on('pageerror', (error) => pageErrors.push(`${page.url()}: ${error.message}`));

@@ -9,6 +9,7 @@
     "lint": "next lint",
     "test:analytics": "node --test tests/analytics.test.cjs",
     "test:e2e": "playwright test",
+    "test:e2e:tickets": "node e2e/scripts/tickets.mjs",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:report": "playwright show-report",
     "e2e:backend": "node e2e/scripts/backend.mjs",
