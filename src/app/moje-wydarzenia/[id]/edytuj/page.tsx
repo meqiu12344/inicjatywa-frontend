@@ -24,6 +24,7 @@ import {
   AI_DRAFT_STATUS,
   EVENT_TYPE_CHOICES,
   LOCATION_TYPE_CHOICES,
+  externalTicketPatch,
   buildEventEnd,
   buildEventStart,
   getLocationType,
@@ -596,9 +597,7 @@ export default function EditEventPage({ params }: Props) {
           latitude: data.location_lat ?? undefined,
           longitude: data.location_lng ?? undefined,
         } : undefined,
-        ticket_price: data.event_type === 'paid' ? (data.ticket_price || undefined) : null,
-        ticket_url: data.event_type === 'paid' ? data.ticket_url || undefined
-          : event?.event_type === 'paid' && data.event_type === 'platform' ? '' : undefined,
+        ...externalTicketPatch(event?.event_type, data),
         // Brak miejsc można oznaczyć ręcznie bez kasowania limitu uczestników.
         participant_limit: data.participant_limit || null,
         is_limited: !data.participant_limit,
@@ -612,7 +611,7 @@ export default function EditEventPage({ params }: Props) {
     onSuccess: (_data, submitted) => {
       // Inwaliduj cache dla tego wydarzenia
       queryClient.invalidateQueries({ queryKey: ['event', eventId] });
-      queryClient.invalidateQueries({ queryKey: ['events', 'detail', event?.slug] });
+      queryClient.invalidateQueries({ queryKey: ['event', event?.slug] });
       queryClient.invalidateQueries({ queryKey: ['events'] });
       queryClient.invalidateQueries({ queryKey: ['my-events'] });
       queryClient.invalidateQueries({ queryKey: ['organizer-dashboard'] });
@@ -1193,11 +1192,11 @@ export default function EditEventPage({ params }: Props) {
                           />
                         </div>
                         <div {...qualitySection('tickets')}>
-                          <label className="block text-sm font-medium text-gray-700 mb-2">Link do biletów zewnętrznych</label>
+                          <label htmlFor="ticket-url" className="block text-sm font-medium text-gray-700 mb-2">Link do biletów zewnętrznych</label>
                           <div className="flex items-center gap-2">
                             <input
-                              {...register('ticket_url', {
-                              })}
+                              id="ticket-url"
+                              {...register('ticket_url')}
                               className="input w-full"
                             />
                             <div className="px-3 py-3 bg-gray-100 rounded-lg border border-gray-200">

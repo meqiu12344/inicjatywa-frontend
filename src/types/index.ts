@@ -169,7 +169,7 @@ export interface Event extends RecurrenceInfo, EventClassification {
   is_limited: boolean;
   available_from?: string;
   available_to?: string;
-  ticket_url?: string;
+  ticket_url?: string | null;
   location_type?: LocationType;
   online_event: boolean;
   online_link?: string;
@@ -355,7 +355,7 @@ export interface CreateEventData {
   needs_poster?: boolean;
   graphic_type?: GraphicType;
   ik_card_variant?: string;
-  ticket_url?: string;
+  ticket_url?: string | null;
   location_type?: LocationType;
   online_event?: boolean;
   online_link?: string;

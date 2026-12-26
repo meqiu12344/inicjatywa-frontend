@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, KeyboardEvent, ChangeEvent, ClipboardEvent } from 'react';
+import { useState, useEffect, useRef, KeyboardEvent, ChangeEvent, ClipboardEvent } from 'react';
 import { useForm } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
@@ -19,7 +19,7 @@ import { useClassification } from '@/hooks/useEvents';
 import { ClassificationPicker } from '@/components/events/ClassificationPicker';
 import { EVENT_FIELDS, emptyChoice, validateEventChoice } from '@/lib/classification';
 import { authApi } from '@/lib/api/auth';
-import { paymentsApi } from '@/lib/api/payments';
+import { paymentsApi, type EventCreatedResponse, type PaymentCheckoutResponse } from '@/lib/api/payments';
 import { locationsApi, normalizeAddressQuery } from '@/lib/api/locations';
 import { getBackendUrl, getPublicApiBaseUrl } from '@/lib/env';
 import { MIN_NEW_TICKET_PRICE, supportsTicketMode, TICKET_SALES_ENABLED, TICKET_TEST_ENABLED, TICKET_LIVE_ENABLED } from '@/lib/ticketSales';
@@ -39,6 +39,7 @@ import { RecurrenceFields } from '@/components/events/RecurrenceFields';
 import { DEFAULT_IK_CARD_VARIANT, EventGraphicPicker, IkCardPreview } from '@/components/events/EventGraphicPicker';
 import { getErrorMessage } from '@/lib/api/client';
 import { defaultDonation, eventSubmission } from './eventSubmission';
+import { PosterRecovery } from './PosterRecovery';
 import { EventStepHelp } from './EventStepHelp';
 
 // Dynamic import for CKEditor (uses window)
@@ -459,6 +460,11 @@ const formStyles = `
 // ==========================================
 // MAIN COMPONENT
 // ==========================================
+type SavedEvent = {
+  response: EventCreatedResponse | PaymentCheckoutResponse;
+  toTickets: boolean;
+};
+
 export default function CreateEventPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -680,181 +686,107 @@ export default function CreateEventPage() {
     return `${digits.slice(0, 2)}-${digits.slice(2, 5)}`;
   };
 
-  // Create mutation - WITH PAYMENT
-  const createWithPaymentMutation = useMutation({
-    mutationFn: async (data: EventFormData) => {
-      // Double-check authentication before attempting payment
-      if (!isAuthenticated) {
-        throw new Error('Musisz być zalogowany aby dokonać płatności');
-      }
+  const creationStarted = useRef(false);
 
-      if (!data.start_date) {
-        throw new Error('Data rozpoczęcia jest wymagana');
-      }
-
-      const availableFrom = data.available_from_date && data.available_from_time
-        ? `${data.available_from_date}T${data.available_from_time}`
-        : undefined;
-      const availableTo = data.available_to_date && data.available_to_time
-        ? `${data.available_to_date}T${data.available_to_time}`
-        : undefined;
-
-      const amount = data.needs_poster ? data.ai_poster_amount : data.donation_amount;
-      const paymentType: 'donation' | 'ai_poster' = data.needs_poster ? 'ai_poster' : 'donation';
-
-      const payload = {
-        event_data: {
-          title: data.title,
-          description: acceptsRegistration(data.event_type) ? withRegistration(data.description, data.registration_url) : data.description,
-          ...buildEventStart(data.start_date, data.start_time),
-          ...formEventEnd(data),
-          is_permanent: data.is_permanent,
-          recurrence: data.is_permanent ? '' : data.recurrence,
-          recurrence_weekdays: data.recurrence_weekdays,
-          location: needsVenue(data.location_type) ? {
-            address: data.location_address,
-            city: data.location_city,
-            postal_code: data.location_postal_code,
-            region: data.location_region,
-            latitude: data.location_lat,
-            longitude: data.location_lng,
-          } : undefined,
-          event_type: data.event_type,
-          participant_limit: data.is_limited ? null : data.participant_limit,
-          is_limited: data.is_limited,
-          ticket_price: data.event_type === 'paid' ? data.ticket_price : null,
-          ticket_url: data.event_type === 'paid' ? data.ticket_url || undefined : undefined,
-          organizer: data.organizer || undefined,
-          organizer_website: data.organizer_website || undefined,
-          available_from: data.event_type === 'paid' ? availableFrom : undefined,
-          available_to: data.event_type === 'paid' ? availableTo : undefined,
-          location_type: data.location_type,
-          online_event: needsOnlineLink(data.location_type),
-          online_link: needsOnlineLink(data.location_type) ? data.online_link || undefined : undefined,
-          graphic_type: data.needs_poster ? 'poster' : data.graphic_type,
-          ik_card_variant: data.ik_card_variant,
-        },
-        payment_type: paymentType,
-        amount: amount,
-        ...classification,
-        tags: data.tags,
-        ticket_types: data.event_type === 'platform' ? data.ticket_types.map(tt => ({
-          name: tt.name || '',
-          price: tt.price || 0,
-          quantity: tt.quantity || 100,
-          description: tt.description,
-          required_document: tt.required_document?.trim() ?? '',
-          max_per_order: tt.max_per_order,
-        })) : undefined,
-      };
-
-      return paymentsApi.createEventWithPayment(payload);
-    },
-    onSuccess: async (response) => {
-      // Upload image if selected
-      if (uploadsPoster && imageFile && response.event_id) {
-        try {
-          await eventsApi.uploadImage(response.event_id, imageFile);
-        } catch {
-          // Don't block payment flow if image upload fails
-        }
-      }
+  const finish = ({ response, toTickets }: SavedEvent, skipped = false) => {
+    queryClient.invalidateQueries({ queryKey: ['my-events'] });
+    queryClient.invalidateQueries({ queryKey: ['ticket-setup', user?.id] });
+    if ('checkout_url' in response) {
       toast.loading('Przekierowuję do płatności...', { duration: 3000 });
-      // Redirect to Stripe checkout — event is saved as draft until payment confirmed
       window.location.href = response.checkout_url;
-    },
-    onError: (error: any) => {
-      const message = getErrorMessage(error, 'Nie udało się utworzyć wydarzenia');
-      toast.error(message);
-    },
-  });
-
-  // Create mutation - FREE (no payment)
-  const createFreeMutation = useMutation({
-    mutationFn: async (data: EventFormData) => {
-      // Double-check authentication before attempting event creation
-      if (!isAuthenticated) {
-        throw new Error('Musisz być zalogowany aby dodać wydarzenie');
-      }
-
-      if (!data.start_date) {
-        throw new Error('Data rozpoczęcia jest wymagana');
-      }
-
-      const availableFrom = data.available_from_date && data.available_from_time
-        ? `${data.available_from_date}T${data.available_from_time}`
-        : undefined;
-      const availableTo = data.available_to_date && data.available_to_time
-        ? `${data.available_to_date}T${data.available_to_time}`
-        : undefined;
-
-      const payload = {
-        event_data: {
-          title: data.title,
-          description: acceptsRegistration(data.event_type) ? withRegistration(data.description, data.registration_url) : data.description,
-          ...buildEventStart(data.start_date, data.start_time),
-          ...formEventEnd(data),
-          is_permanent: data.is_permanent,
-          recurrence: data.is_permanent ? '' : data.recurrence,
-          recurrence_weekdays: data.recurrence_weekdays,
-          location: needsVenue(data.location_type) ? {
-            address: data.location_address,
-            city: data.location_city,
-            postal_code: data.location_postal_code,
-            region: data.location_region,
-            latitude: data.location_lat,
-            longitude: data.location_lng,
-          } : undefined,
-          event_type: data.event_type,
-          participant_limit: data.is_limited ? null : data.participant_limit,
-          is_limited: data.is_limited,
-          ticket_price: data.event_type === 'paid' ? data.ticket_price : null,
-          ticket_url: data.event_type === 'paid' ? data.ticket_url || undefined : undefined,
-          organizer: data.organizer || undefined,
-          organizer_website: data.organizer_website || undefined,
-          available_from: data.event_type === 'paid' ? availableFrom : undefined,
-          available_to: data.event_type === 'paid' ? availableTo : undefined,
-          location_type: data.location_type,
-          online_event: needsOnlineLink(data.location_type),
-          online_link: needsOnlineLink(data.location_type) ? data.online_link || undefined : undefined,
-          graphic_type: data.needs_poster ? 'poster' : data.graphic_type,
-          ik_card_variant: data.ik_card_variant,
-        },
-        ...classification,
-        tags: data.tags,
-        ticket_types: data.event_type === 'platform' ? data.ticket_types.map(tt => ({
-          name: tt.name || '',
-          price: tt.price || 0,
-          quantity: tt.quantity || 100,
-          description: tt.description,
-          required_document: tt.required_document?.trim() ?? '',
-          max_per_order: tt.max_per_order,
-        })) : undefined,
-      };
-
-      return paymentsApi.createEventFree(payload);
-    },
-    onSuccess: async (response) => {
-      // Upload image if selected
-      if (uploadsPoster && imageFile && response.event_id) {
-        try {
-          await eventsApi.uploadImage(response.event_id, imageFile);
-        } catch {
-          // Image upload failed but event was created
-        }
-      }
+      return;
+    }
+    if (!skipped) {
       toast.success(response.message || (response.status === 'public'
         ? 'Wydarzenie zostało opublikowane!'
         : 'Wydarzenie zostało utworzone i czeka na zatwierdzenie!'));
-      queryClient.invalidateQueries({ queryKey: ['my-events'] });
-      queryClient.invalidateQueries({ queryKey: ['ticket-setup', user?.id] });
-      router.push(TICKET_LIVE_ENABLED && (openTicketCenter || watchEventType === 'platform') && response.event_id && !watchIsPermanent && !watchRecurrence
-        ? '/bilety/organizator/centrum?event=' + response.event_id : '/moje-wydarzenia');
+    }
+    router.push(toTickets ? '/bilety/organizator/centrum?event=' + response.event_id : '/moje-wydarzenia');
+  };
+
+  // Ponowienie dotyczy tylko pliku. Zachowujemy wynik zapisu, w tym pierwotną sesję płatności.
+  const poster = useMutation({
+    mutationFn: ({ saved, file }: { saved: SavedEvent; file: File }) =>
+      eventsApi.uploadImage(saved.response.event_id, file),
+    onSuccess: (_, { saved }) => finish(saved),
+    onError: () => { queryClient.invalidateQueries({ queryKey: ['my-events'] }); },
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+  });
+
+  const createEvent = useMutation({
+    mutationFn: async ({ data }: { data: EventFormData; file: File | null; toTickets: boolean }) => {
+      if (!data.start_date) throw new Error('Data rozpoczęcia jest wymagana');
+
+      const availableFrom = data.available_from_date && data.available_from_time
+        ? `${data.available_from_date}T${data.available_from_time}`
+        : undefined;
+      const availableTo = data.available_to_date && data.available_to_time
+        ? `${data.available_to_date}T${data.available_to_time}`
+        : undefined;
+
+      const payload = {
+        event_data: {
+          title: data.title,
+          description: acceptsRegistration(data.event_type) ? withRegistration(data.description, data.registration_url) : data.description,
+          ...buildEventStart(data.start_date, data.start_time),
+          ...formEventEnd(data),
+          is_permanent: data.is_permanent,
+          recurrence: data.is_permanent ? '' : data.recurrence,
+          recurrence_weekdays: data.recurrence_weekdays,
+          location: needsVenue(data.location_type) ? {
+            address: data.location_address,
+            city: data.location_city,
+            postal_code: data.location_postal_code,
+            region: data.location_region,
+            latitude: data.location_lat,
+            longitude: data.location_lng,
+          } : undefined,
+          event_type: data.event_type,
+          participant_limit: data.is_limited ? null : data.participant_limit,
+          is_limited: data.is_limited,
+          ticket_price: data.event_type === 'paid' ? data.ticket_price : null,
+          ticket_url: data.event_type === 'paid' ? data.ticket_url || undefined : undefined,
+          organizer: data.organizer || undefined,
+          organizer_website: data.organizer_website || undefined,
+          available_from: data.event_type === 'paid' ? availableFrom : undefined,
+          available_to: data.event_type === 'paid' ? availableTo : undefined,
+          location_type: data.location_type,
+          online_event: needsOnlineLink(data.location_type),
+          online_link: needsOnlineLink(data.location_type) ? data.online_link || undefined : undefined,
+          graphic_type: data.needs_poster ? 'poster' : data.graphic_type,
+          ik_card_variant: data.ik_card_variant,
+        },
+        ...classification,
+        tags: data.tags,
+        ticket_types: data.event_type === 'platform' ? data.ticket_types.map(tt => ({
+          name: tt.name || '',
+          price: tt.price || 0,
+          quantity: tt.quantity || 100,
+          description: tt.description,
+          required_document: tt.required_document?.trim() ?? '',
+          max_per_order: tt.max_per_order,
+        })) : undefined,
+      };
+
+      const choice = eventSubmission(data, publishesWithoutModeration);
+      if (choice.kind === 'choose_donation') throw new Error('Wybierz kwotę darowizny');
+      return choice.kind === 'free'
+        ? paymentsApi.createEventFree(payload)
+        : paymentsApi.createEventWithPayment({ ...payload, payment_type: choice.kind, amount: choice.amount });
     },
-    onError: (error: any) => {
-      const message = getErrorMessage(error, 'Nie udało się utworzyć wydarzenia');
-      toast.error(message);
+    onSuccess: (response, { file, toTickets }) => {
+      const saved = { response, toTickets };
+      if (file) poster.mutate({ saved, file });
+      else finish(saved);
     },
+    onError: (error) => {
+      creationStarted.current = false;
+      toast.error(getErrorMessage(error, 'Nie udało się utworzyć wydarzenia'));
+    },
+    retry: false,
+    gcTime: 0,
   });
 
   // Handlers
@@ -1044,17 +976,17 @@ export default function CreateEventPage() {
 
     const choice = eventSubmission(data, publishesWithoutModeration);
     if (choice.kind === 'choose_donation') return;
-    if (choice.amount > 0) {
-      // Create event with payment - redirect to Stripe
-      createWithPaymentMutation.mutate(data);
-    } else {
-      // Create free event - no payment needed
-      createFreeMutation.mutate(data);
-    }
+    if (creationStarted.current) return;
+    creationStarted.current = true;
+    createEvent.mutate({
+      data,
+      file: !data.needs_poster && data.graphic_type === 'poster' ? imageFile : null,
+      toTickets: TICKET_LIVE_ENABLED && (openTicketCenter || data.event_type === 'platform')
+        && !data.is_permanent && !data.recurrence,
+    });
   };
 
-  // Check if any mutation is pending
-  const isSubmitting = createWithPaymentMutation.isPending || createFreeMutation.isPending;
+  const isSubmitting = createEvent.isPending || createEvent.isSuccess;
 
   // Location validation functions
   const validatePostalCode = async (postalCode: string): Promise<boolean> => {
@@ -1257,6 +1189,25 @@ export default function CreateEventPage() {
 
   if (!accountChecked || !isOrganizer) {
     return <div className="container mx-auto px-4 py-12 text-center" role="status">Sprawdzanie uprawnień...</div>;
+  }
+
+  if (poster.variables) {
+    const { saved, file } = poster.variables;
+    if (!poster.isError) {
+      return (
+        <div className="container mx-auto px-4 py-12 text-center" role="status">
+          {poster.isPending ? 'Wydarzenie zapisane. Przesyłanie plakatu…' : 'Plakat przesłany. Przekierowanie…'}
+        </div>
+      );
+    }
+    return (
+      <PosterRecovery
+        file={file}
+        status={'checkout_url' in saved.response ? 'draft' : saved.response.status ?? 'pending'}
+        onRetry={selected => poster.mutate({ saved, file: selected })}
+        onSkip={() => finish(saved, true)}
+      />
+    );
   }
 
   const steps = [

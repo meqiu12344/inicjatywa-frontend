@@ -23,7 +23,7 @@ import { TAG_MAX_LENGTH, TAG_TOO_LONG_MESSAGE, mergeTags, parsePastedDateTime } 
 import { getBackendUrl, getPublicApiBaseUrl } from '@/lib/env';
 import { useAuthStore, useHydration } from '@/stores/authStore';
 import toast from 'react-hot-toast';
-import { LOCATION_TYPE_CHOICES, buildEventEnd, buildEventStart, getLocationType, getLocationTypeLabel, needsOnlineLink, needsVenue } from '@/lib/eventUtils';
+import { LOCATION_TYPE_CHOICES, buildEventEnd, buildEventStart, getLocationType, getLocationTypeLabel, externalTicketPatch, needsOnlineLink, needsVenue } from '@/lib/eventUtils';
 import { LOCATION_TYPE_ICONS } from '@/components/events/locationTypeIcons';
 import { ClassificationChoice, ClassificationField, Event, EventType, GraphicType, LocationType, RecurrenceRule } from '@/types';
 import { RecurrenceFields } from '@/components/events/RecurrenceFields';
@@ -313,8 +313,7 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
         participant_limit: data.is_limited ? undefined : data.participant_limit,
         is_limited: data.is_limited,
         is_fully_booked: data.is_fully_booked,
-        ticket_price: data.event_type === 'paid' ? (data.ticket_price || undefined) : null,
-        ticket_url: data.ticket_url || undefined,
+        ...externalTicketPatch(event?.event_type, data),
         available_from: availableFrom,
         available_to: availableTo,
         location_type: data.location_type,
@@ -330,6 +329,8 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
     onSuccess: async (data) => {
       toast.success('Wydarzenie zostało zaktualizowane!');
       queryClient.invalidateQueries({ queryKey: ['event', resolvedParams.slug] });
+      queryClient.invalidateQueries({ queryKey: ['event', eventId] });
+      queryClient.invalidateQueries({ queryKey: ['events'] });
       queryClient.invalidateQueries({ queryKey: ['my-events'] });
       queryClient.invalidateQueries({ queryKey: ['ticket-setup', user?.id] });
       queryClient.invalidateQueries({ queryKey: ['ticket-catalog', eventId] });
@@ -1339,13 +1340,12 @@ export default function EditEventPage({ params }: { params: Promise<{ slug: stri
                         </div>
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-600 mb-2">
-                          Link do zakupu biletów *
+                        <label htmlFor="ticket-url" className="block text-sm font-medium text-gray-600 mb-2">
+                          Link do zakupu biletów
                         </label>
                         <input
-                          {...register('ticket_url', {
-                            required: watchEventType === 'paid' ? 'Link do biletów jest wymagany' : false
-                          })}
+                          id="ticket-url"
+                          {...register('ticket_url')}
                           className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:border-primary-500 focus:ring-0"
                           placeholder="https://..."
                         />
