@@ -112,3 +112,51 @@ test('choosing an IK card keeps the ordinary JSON update without a poster upload
   assert.equal(calls[0][0], '/events/7/');
   assert.equal(calls[0][1], data);
 });
+
+function sourceModule(pathname) {
+  const source = fs.readFileSync(path.join(__dirname, '../src', pathname), 'utf8');
+  const js = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const exports = {};
+  new Function('exports', 'require', js)(exports, require);
+  return exports;
+}
+
+const { externalTicketPatch } = sourceModule('lib/eventUtils.ts');
+const { PosterRecovery } = sourceModule('app/wydarzenia/dodaj/PosterRecovery.tsx');
+
+test('wyczyszczenie linku usuwa go z płatnego wydarzenia w JSON i multipart, bez nadpisania ukrytej kwoty', async () => {
+  const received = [];
+  const api = eventApi({ patch: async (url, body) => {
+    assert.equal(url, '/events/7/');
+    received.push(JSON.parse(body instanceof FormData ? body.get('event_data') : JSON.stringify(body)));
+  } });
+  for (const ticket_url of ['', '   ']) {
+    const data = externalTicketPatch('paid', { event_type: 'paid', ticket_url, ticket_price: null });
+    await api.updateEvent(7, data);
+    await api.updateEvent(7, data, new File(['image'], 'nowy.png'));
+  }
+  assert.deepEqual(received, Array(4).fill({ ticket_url: null }));
+});
+
+test('zapis zewnętrznej oferty zachowuje poprawny link, przejście na bilety IK usuwa go', () => {
+  const data = { event_type: 'paid', ticket_url: '  https://example.org/oferta  ', ticket_price: 25 };
+  assert.deepEqual(externalTicketPatch('paid', data), { ticket_price: 25, ticket_url: 'https://example.org/oferta' });
+  assert.deepEqual(externalTicketPatch('paid', { ...data, event_type: 'platform' }), { ticket_url: null, ticket_price: null });
+  assert.equal(externalTicketPatch('free', { ...data, event_type: 'free' }).ticket_url, undefined);
+});
+
+test('po błędzie plakatu pokazujemy stan zapisanego wydarzenia i dalsze kroki bez następnego formularza', () => {
+  for (const [status, message] of [['pending', 'czeka na sprawdzenie'], ['public', 'już publiczne'], ['draft', 'Płatność czeka na dokończenie']]) {
+    const html = renderToStaticMarkup(React.createElement(PosterRecovery, {
+      status, file: new File(['poster'], 'plakat.png'), onRetry() {}, onSkip() {},
+    }));
+    assert.match(html, /role="alert"/);
+    assert.ok(html.includes(message));
+    assert.ok(html.includes('plakat.png'));
+    assert.ok(html.includes('Prześlij ponownie tylko plakat'));
+    assert.ok(html.includes(status === 'draft' ? 'Przejdź do płatności bez plakatu' : 'Kontynuuj bez plakatu'));
+    assert.doesNotMatch(html, /type="submit"|<form/);
+  }
+});

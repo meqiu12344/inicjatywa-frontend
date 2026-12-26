@@ -7,6 +7,18 @@
 
 import type { Event, EventOccurrence, EventStatus, EventType, LocationType, RecurrenceRule } from '@/types';
 
+// PATCH pomija nieznaną cenę (np. import w obcej walucie), ale puste pole linku usuwa stary adres.
+export function externalTicketPatch(
+  previous: EventType | undefined,
+  data: { event_type: EventType; ticket_price: number | null; ticket_url: string },
+) {
+  return {
+    ticket_price: data.event_type === 'paid' ? data.ticket_price || undefined : null,
+    ticket_url: data.event_type === 'paid' ? data.ticket_url.trim() || null
+      : previous === 'paid' ? null : undefined,
+  };
+}
+
 // ========================
 // Status Choices & Labels
 // ========================
