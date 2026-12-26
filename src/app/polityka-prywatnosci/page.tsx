@@ -2,15 +2,16 @@
 
 import Link from 'next/link';
 import { Shield } from 'lucide-react';
+import { openConsentSettings } from '@/lib/consent';
 
 export default function PrivacyPolicyPage() {
   return (
     <div className="min-h-screen bg-gray-50 py-12 px-4">
       <div className="max-w-3xl mx-auto">
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8">
+        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-5 sm:p-8">
           <div className="flex items-center gap-3 mb-6">
-            <Shield className="w-8 h-8 text-indigo-600" />
-            <h1 className="text-3xl font-bold text-gray-900">Polityka prywatności</h1>
+            <Shield className="h-8 w-8 shrink-0 text-indigo-600" aria-hidden />
+            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Polityka prywatności</h1>
           </div>
 
           <p className="text-gray-700 mb-6">
@@ -60,7 +61,9 @@ export default function PrivacyPolicyPage() {
             <section>
               <h2 className="text-xl font-bold text-gray-900 mb-3">5. Udostępnianie danych</h2>
               <p className="text-gray-700">
-                Dane nie są udostępniane osobom trzecim, z wyjątkiem podmiotów realizujących usługi techniczne (hosting, newsletter, płatności) – tylko w zakresie niezbędnym do realizacji usług.
+                Do działania portalu korzystamy z usług dostawców hostingu, newslettera i płatności.
+                W zależności od Twoich ustawień dane związane z pomiarem ruchu i skuteczności reklam
+                mogą również trafiać do Google i Meta. Szczegóły znajdziesz w punkcie 7.
               </p>
             </section>
 
@@ -76,11 +79,29 @@ export default function PrivacyPolicyPage() {
               </ul>
             </section>
 
-            <section>
-              <h2 className="text-xl font-bold text-gray-900 mb-3">7. Pliki cookies</h2>
-              <p className="text-gray-700">
-                Serwis wykorzystuje pliki cookies w celu zapewnienia prawidłowego działania strony, analizy statystyk oraz personalizacji treści. Możesz zarządzać cookies w ustawieniach swojej przeglądarki.
+            <section id="cookies" className="scroll-mt-32 space-y-3 text-gray-700">
+              <h2 className="text-xl font-bold text-gray-900">7. Pliki cookies i pamięć przeglądarki</h2>
+              <p>
+                Niezbędne dane pozwalają m.in. utrzymać sesję po zalogowaniu i zapamiętać wybór dotyczący
+                cookies. Możesz korzystać z portalu, w tym kupować bilety, bez zgody na opcjonalne pomiary.
               </p>
+              <ul className="list-disc space-y-2 pl-5">
+                <li><strong>Analityka.</strong> Statystyki portalu i Google Analytics pomagają sprawdzić, które treści i funkcje są przydatne.</li>
+                <li><strong>Marketing.</strong> Google Ads i Meta pomagają mierzyć skuteczność reklam.</li>
+              </ul>
+              <p>
+                Obie opcje są domyślnie wyłączone. Wybór zapisujemy na 180 dni w pamięci lokalnej
+                przeglądarki dla tej domeny. Na innym urządzeniu lub po usunięciu danych strony zapytamy ponownie.
+                W każdej chwili możesz zmienić ustawienia lub wycofać zgodę, także przez „Ustawienia cookies” w stopce.
+              </p>
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                className="btn min-h-11 bg-primary-700 text-white hover:bg-primary-800"
+                onClick={openConsentSettings}
+              >
+                Zmień ustawienia cookies
+              </button>
             </section>
 
             <section>
