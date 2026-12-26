@@ -56,7 +56,7 @@ test('brak odpowiedzi zachowuje klucz próby, 101 błędów nie wyświetla sukce
   await page.getByLabel('Tytuł newslettera').fill(title);
   await page.locator('.ck-editor__editable').fill('Przykładowa treść newslettera.');
   await page.getByRole('button', { name: 'Wyślij newsletter' }).click();
-  await expect(page.getByRole('alert')).toContainText('Nie udało się potwierdzić');
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('Nie udało się potwierdzić');
   await page.getByRole('button', { name: 'Ponów tę samą próbę' }).click();
   await expect(page.getByText('Nie przekazano żadnej wiadomości')).toBeVisible();
   await expect(page.getByText(/Przyjęte do wysyłki: 0 z 101 · Błędy: 101/)).toBeVisible();

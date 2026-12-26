@@ -39,7 +39,7 @@ export function useNewsletterSend() {
   const busy = useRef(false);
   const mutation = useMutation({
     mutationFn: async (request: SendRequest & { send_key: string }) => {
-      const result = await post<Delivery>('/newsletter/admin/send/', request);
+      const result = await post<Delivery>('/newsletter/admin/send/', request, { timeout: 120_000 });
       if (!validDelivery(result) || ('retry_id' in request && result.id !== request.retry_id)) {
         throw new UnknownDelivery();
       }
