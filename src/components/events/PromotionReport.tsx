@@ -14,6 +14,14 @@ const day = new Intl.DateTimeFormat('pl-PL', {
   timeZone: 'Europe/Warsaw', day: 'numeric', month: 'long', year: 'numeric',
 });
 
+// Przy przejściu z listy nagłówek pojawia się dopiero po pobraniu raportu.
+function focusLinkedReport(heading: HTMLHeadingElement | null) {
+  if (heading && window.location.hash === '#' + heading.id) {
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: 'start' });
+  }
+}
+
 export function PromotionReport({ eventId, userId, promotionId }: {
   eventId: string;
   userId: number;
@@ -49,7 +57,7 @@ export function PromotionReport({ eventId, userId, promotionId }: {
   return (
     <section aria-labelledby="campaign-results" className="mb-8 rounded-xl border border-slate-200 bg-white p-5 text-slate-900 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="campaign-results" className="text-xl font-bold">
+        <h2 id="campaign-results" ref={focusLinkedReport} tabIndex={-1} className="scroll-mt-28 text-xl font-bold">
           {promotion.is_expired ? 'Wyniki zakończonej promocji' : 'Statystyki promocji'}
         </h2>
         <Link href={`/moje-wydarzenia/${eventId}/statystyki`} className="text-sm font-semibold text-sky-800 underline">

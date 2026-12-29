@@ -10,7 +10,7 @@ import {
   Calendar, MapPin, Users, Edit, Trash2, Eye,
   Plus, Search, Star, AlertCircle, Clock,
   ChevronLeft, ChevronRight, CalendarX, Megaphone,
-  FileText, EyeOff, Lock, CheckCircle, Ticket,
+  FileText, FileChartColumn, EyeOff, Lock, CheckCircle, Ticket,
   ChevronDown, BarChart3, Settings, ScanLine
 } from 'lucide-react';
 import Link from 'next/link';
@@ -28,6 +28,34 @@ type TabType = OrganizerFilter;
 
 const ITEMS_PER_PAGE = 10;
 const EMPTY_EVENTS: EventListItem[] = [];
+
+function PromotionReportLink({ event, userId }: { event: EventListItem; userId: number }) {
+  const promo = event.promotion;
+  const listedId = promo?.payment_status === 'paid' && (promo.status === 'active' || promo.status === 'expired')
+    ? promo.promotion_id : null;
+
+  // Kolejna próba zakupu może zasłonić zakończoną kampanię na liście wydarzeń.
+  const { data } = useQuery({
+    queryKey: ['event-promotion', String(event.id), userId],
+    queryFn: async () => (await apiClient.get<{ report_promotion_id: number | null }>(`/events/${event.id}/promote/`)).data,
+    enabled: !!promo && !listedId,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const reportId = listedId ?? data?.report_promotion_id;
+  if (!reportId || !Number.isSafeInteger(reportId) || reportId < 1) return null;
+
+  return (
+    <Link
+      href={`/moje-wydarzenia/${event.id}/promuj?raport=${reportId}#campaign-results`}
+      prefetch={false}
+      className={account.primary}
+    >
+      <FileChartColumn className="h-4 w-4 shrink-0" aria-hidden />
+      Raport promocji
+    </Link>
+  );
+}
 
 export default function MyEventsPage() {
   const router = useRouter();
@@ -361,6 +389,9 @@ export default function MyEventsPage() {
                         <BarChart3 className="w-4 h-4" />
                         Statystyki
                       </Link>
+                      {isOrganizer() && user?.id && event.promotion && (
+                        <PromotionReportLink event={event} userId={user.id} />
+                      )}
                       {event.event_type === 'platform' && <Link
                         href={`/bilety/organizator/zarzadzaj/${event.id}/bramki`}
                         prefetch={false}
